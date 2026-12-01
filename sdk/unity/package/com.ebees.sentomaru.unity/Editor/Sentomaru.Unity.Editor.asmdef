@@ -1,0 +1,12 @@
+{
+  "name": "Sentomaru.Unity.Editor",
+  "rootNamespace": "Sentomaru.Unity.Editor",
+  "references": ["Sentomaru.Unity"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": []
+}

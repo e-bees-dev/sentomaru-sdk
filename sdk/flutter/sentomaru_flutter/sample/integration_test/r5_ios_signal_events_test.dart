@@ -1,5 +1,4 @@
 // R-5: on iOS the plugin has no `signal` events. No network is needed.
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

@@ -34,8 +34,17 @@ O app nunca fala com a API privada do Sentomaru; só o seu backend tem a credenc
 | URL pública do seu backend (`PublicBaseUrl`, https) | você | é a URL que o app assina; atrás de proxy, use `KnownProxies` |
 | Login do usuário no seu backend | você | o desafio é emitido para o sujeito e o tenant da sua sessão (seção 4) |
 | App Android com `minSdk` 28 e o SDK Sentomaru | você | contrato do SDK: `contracts/sdk/sdk-api-v1.md` |
+| Pacote `Sentomaru.AspNetCore` (o adaptador) | operador, pelo feed privado AWS CodeArtifact (domínio `sentomaru`, repositório `nuget`) | **não está no nuget.org nem no GitHub Packages**. Sem acesso ao feed, peça ao operador uma credencial de leitura; os passos de login e a URL do feed estão no README do adaptador (`integrations/aspnetcore/README.md`) e no README da raiz, §4.2. O pacote publicado pode estar atrás do código-fonte: confira no README do adaptador até qual versão há publicação. O sample deste guia usa referência de projeto ao código-fonte, o que só serve a quem tem o repositório; o caminho por pacote NuGet foi exercitado em 30/11/2026 a partir de **uma pasta local**, não do CodeArtifact: `dotnet pack integrations/aspnetcore/Sentomaru.AspNetCore.csproj -c Release -o <pasta>` gera o `.nupkg`; no projeto do backend, `<PackageReference Include="Sentomaru.AspNetCore" Version="<versão do .csproj>" />` no lugar da `ProjectReference` e um `nuget.config` ao lado com `<clear />` e `<add key="sentomaru-local" value="<pasta>" />`; `dotnet build` restaura só dessa pasta (o adaptador só depende do `Microsoft.AspNetCore.App`, que vem com o SDK) e o `Sentomaru.AspNetCore.dll` do build tem o mesmo SHA-256 do pacote. Com o feed autenticado do CodeArtifact o passo é o mesmo, com a fonte e o login do README do adaptador |
 
 ## 3. Configurar o adaptador
+
+> **O exemplo desta seção é só de laboratório: não tem autenticação nem TLS.** O sample
+> `integrations/samples/aspnetcore-third-party` não registra esquema de autenticação (as rotas protegidas e o desafio
+> respondem 401 até você registrar o seu) e sobe em HTTP, e o app Android só fala HTTPS. Para o laboratório use um esquema
+> de demonstração e um certificado autoassinado que o app de teste fixa; **nenhum dos dois é modelo**. Um backend real
+> precisa do seu esquema de autenticação (de onde sai quem chama, seção "Quem é o chamador"), de TLS com certificado de uma
+> autoridade confiável, da credencial de workload no cofre de segredos e de persistência própria. Lista completa:
+> `integrations/samples/aspnetcore-third-party/README.md`.
 
 <!-- source: integrations/samples/aspnetcore-third-party/SampleApp.cs#registration -->
 ```csharp
@@ -205,6 +214,13 @@ credencial.
 
 ## 4. Rotas de inscrição no seu backend
 
+> **No app, o cliente da inscrição não leva o interceptor de assinatura.** O cliente HTTP com `addSentomaru` (ou
+> `SentomaruUrlConnection`) assina todo pedido a um host de `allowedHosts` com a chave da instalação; sem concessão o
+> pedido nem sai (`SentomaruException` com `NotEnrolled` ou `EnrollmentRequired`). As três rotas abaixo que **criam** a
+> concessão (desafio, inscrição e renovação) usam por isso um segundo `OkHttpClient` **sem** o interceptor; o cliente com
+> `addSentomaru` fica para as demais chamadas. Com um cliente só, a inscrição falha com `EnrollmentRequired` logo depois do
+> 201 do desafio. Detalhe: `docs/devsecops/GUIA_TERCEIRO.md`, seção 2.
+
 **Desafio.** O app chama `POST <PublicBaseUrl>/integrity/challenges` com a sessão do usuário (o cabeçalho de login do
 seu app) e corpo JSON `{"publicKeyPem": null}` (a chave nasce depois, com o `attestationChallenge`). A resposta 201
 é o desafio do Sentomaru, repassado como veio (`ChallengeResponseDto`):
@@ -213,7 +229,7 @@ seu app) e corpo JSON `{"publicKeyPem": null}` (a chave nasce depois, com o `att
 |---|---|
 | `challengeId` | UUID; é o `keyid` da assinatura da inscrição e volta como `keyId` do vínculo (o SDK recusa um vínculo com `keyId` diferente do `challengeId`) |
 | `challenge` | token aleatório (base64 de 32 bytes) que entra no corpo assinado da inscrição |
-| `attestationChallenge` | 32 bytes em base64url, passados crus ao Keystore (`setAttestationChallenge`) |
+| `attestationChallenge` | 32 bytes em **base64 padrão** (com `+`, `/` e `=`; não é base64url), passados crus ao Keystore (`setAttestationChallenge`) |
 | `expiresAt` | validade (120 s pelo relógio do servidor) |
 
 Sem login a rota responde 401 sem chamar o Sentomaru; com login mas sem sujeito ou tenant, 403
@@ -281,7 +297,7 @@ val json = JSONObject(http.newCall(Request.Builder().url("$base/integrity/challe
 val challenge = EnrollmentChallenge(
     id = json.getString("challengeId"),
     token = json.getString("challenge"),
-    attestationChallenge = Base64.getUrlDecoder().decode(json.getString("attestationChallenge")),
+    attestationChallenge = Base64.getDecoder().decode(json.getString("attestationChallenge")) // base64 padrão, não base64url,
     expiresAt = Instant.parse(json.getString("expiresAt")),
 )
 
@@ -547,6 +563,10 @@ Numa rota `observe`, o verificador sempre responde 200: a passagem não dependeu
 
 O tempo limite de cada chamada ao Sentomaru é `Timeout` (padrão 2 s), uma chamada por requisição.
 
+**Um 503 `store-unavailable` esporádico num laboratório local costuma ser esse prazo.** Medido em 30/11/2026: quando a máquina que roda a pilha local está sobrecarregada (a de teste chegou a carga 45, com várias pilhas e builds de outras sessões), a resposta do Sentomaru passa de 2 s, o adaptador estoura o `Timeout` (`System.TimeoutException: Sentomaru did not answer within 2000 ms` no log do seu backend) e devolve 503 ao app, embora nada esteja errado. Para laboratório numa máquina compartilhada, suba `Sentomaru__Timeout` (por exemplo `00:00:10`); em produção, o teto de 2 s é o que o seu orçamento de latência decide. O Sentomaru tem um roteiro interno que reproduz o 503 (congelando a API por 3 s) e mostra que com 10 s a chamada passa; peça ao operador se quiser rodá-lo.
+
+**`challenge-required` em operação sensível sem sinais.** Se a operação consta em `sensitiveOperations` da política do escopo e a política cita um sinal do cliente que o snapshot não traz, o servidor soma a regra embutida `builtin_sensitive_signals` (challenge, prioridade 0, razão `SIGNALS_MISSING`) e o adaptador responde `401 challenge-required`, sem `challengeKind`. Os três sinais de integridade do app (`app_signer_mismatch`, `installer_class`, `code_integrity`) só entram no snapshot quando o app os pede, e o `app_signer_mismatch` só sai `NOT_DETECTED` num app saudável com a lista `expectedSignerDigests` (SHA-256 em hexadecimal do certificado que assina o app; mais de um quando há rotação). Portanto, se a política do escopo cita `app_signer_mismatch` (a regra `rule_deny_app_mismatch` da política do lab cita), um app que não pede esse sinal recebe `401 challenge-required` em toda operação sensível, mesmo num aparelho saudável e com assinatura válida. Operações fora de `sensitiveOperations` não são afetadas; se a política não cita esses sinais, a lista é opcional. Pergunte ao dono do escopo quais sinais a política cita antes de ir para produção. Medido em 28/11/2026 num aparelho Android de teste: sem a lista, as duas operações sensíveis do lab deram `401 challenge-required`; com ela, 200.
+
 **Qual política vale.** A avaliação traz `policySource`: `published` (uma política publicada para o escopo) ou
 `default` (a política embutida, quando o escopo não tem nenhuma publicada), junto de `policyId` e `policyVersion`;
 `GET …/policy` traz o cabeçalho `Sentomaru-Policy-Source`. O adaptador registra um log Warning, uma vez por processo,
@@ -565,6 +585,14 @@ O SDK monta e assina tudo; o app escolhe a operação e, se quiser efeito único
 | `x-sentomaru-operation` | o nome da operação (o mesmo de `[SentomaruIntegrity("...")]`) | sim |
 | `x-sentomaru-operation-id` (opcional) | 16–64 caracteres `[A-Za-z0-9-]`, gerado uma vez por operação e repetido nas novas tentativas | sim |
 | `x-sentomaru-signals` (opcional) | observações do aparelho (catálogo `contracts/sdk/signals-catalog-v1.json`); nunca valem como prova | sim, quando presente |
+
+**Consumidor: repasse os bytes que recebeu, não uma reserialização.** A assinatura cobre o `content-digest`, que é o SHA-256
+dos bytes exatos que o app enviou. Se o seu backend lê o JSON para um objeto (DTO) e o escreve de novo (outra ordem das chaves,
+outros espaços, outra codificação de números ou de caracteres), os dados são os mesmos e os bytes não: o resumo muda e a API recusa
+a requisição como prova inválida (`401 proof-invalid`; a auditoria registra o componente `content-digest` quando o seu cabeçalho
+`Content-Digest` fica o do app, e `signature` quando a sua pilha HTTP calcula um novo). Nenhuma inscrição nem operação é criada.
+O adaptador (`request.body`) pede o corpo **cru**: leia o corpo como bytes antes de qualquer desserialização, guarde-os e
+envie-os ao Sentomaru sem alteração; use o DTO só para a sua lógica de negócio.
 
 Android (Kotlin, OkHttp): `OkHttpClient.Builder().addSentomaru(client)` assina as requisições aos hosts de
 `SentomaruConfig.allowedHosts` (https, sem redirecionamento para fora da lista). Flutter: plugin `sentomaru_flutter`

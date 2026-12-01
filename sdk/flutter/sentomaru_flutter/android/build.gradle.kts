@@ -23,7 +23,7 @@ buildscript {
 //   (a consumer without the Sentomaru source extracts the published Maven zip instead: verify_sdk.py --dest <new dir>
 //   verifies it and extracts <dir>/maven, the SDK distribution notes)
 // Location override: Gradle property `sentomaru.sdkRepo` or env SENTOMARU_SDK_REPO (absolute path).
-val sentomaruSdkVersion = "0.2.0-rc.6"
+val sentomaruSdkVersion = "1.0.0-rc.1"
 val sentomaruSdkRepo: File = run {
     val override = (findProperty("sentomaru.sdkRepo") as String?) ?: System.getenv("SENTOMARU_SDK_REPO")
     val dir = override?.let { File(it) } ?: File(projectDir, "../../../android/build/repo")
@@ -54,6 +54,12 @@ rootProject.allprojects {
     }
 }
 
+// D-22a1: the bridge core shared with the hybrid layers. In this repository it is sdk/hybrid-core; the published plugin
+// tarball carries a copy under android/hybrid-core (plano 37 etapa 3: a host builds from the tarball, without this repository).
+val hybridCore: File = listOf(File(projectDir, "hybrid-core/src/main/kotlin"), File(projectDir, "../../../hybrid-core/src/main/kotlin"))
+    .firstOrNull { it.isDirectory }
+    ?: throw GradleException("Sentomaru bridge core not found (android/hybrid-core in the published plugin, or sdk/hybrid-core in the repository)")
+
 plugins {
     id("com.android.library")
     id("kotlin-android")
@@ -71,7 +77,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            java.srcDirs("src/main/kotlin", "../../../hybrid-core/src/main/kotlin") // D-22a1: the bridge core shared with the hybrid layers
+            java.srcDirs("src/main/kotlin", hybridCore) // D-22a1: the bridge core shared with the hybrid layers
         }
         getByName("test") {
             java.srcDirs("src/test/kotlin")

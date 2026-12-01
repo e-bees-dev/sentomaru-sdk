@@ -119,3 +119,17 @@ test('the file is not part of the npm package and has no integrity entry (labora
   assert.equal(JSON.stringify(pack.exports).includes('signals'), false);
   assert.equal(readFileSync(new URL('../SRI.json', import.meta.url), 'utf8').includes('signals'), false);
 });
+
+// W-22 (27/11/2026): why the unautomated Firefox and Chromium on desktop Linux come back 100 % UNKNOWN. S4 compares only the closed pairs (Windows, Macintosh, mobile agents); a Linux desktop agent
+// matches none, so S4 is null by design and the hint can never be NOT_DETECTED there. No alternative reading is added (decision of 21/11/2026: document only). This test pins the cause; it changes no behaviour.
+test('S4 is null for a coherent Linux desktop agent, in Firefox and in Chromium, and still reads the closed pairs elsewhere', () => {
+  const base = vectors.collector[0].env;
+  const s4 = env => collectSignals({ enabled: true, scope: simulate({ ...base, ...env }) }).signals.s4;
+  const firefoxLinux = { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0', platform: 'Linux x86_64', maxTouchPoints: 0 };
+  const chromiumLinux = { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36', platform: 'Linux x86_64', maxTouchPoints: 0 };
+  assert.equal(s4(firefoxLinux), null);
+  assert.equal(s4(chromiumLinux), null);
+  assert.equal(s4({ ...chromiumLinux, platform: 'Win32' }), null, 'an incoherent Linux agent is not read either: no pair covers it');
+  assert.equal(s4({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/149.0.0.0', platform: 'Win32', maxTouchPoints: 0 }), false);
+  assert.equal(s4({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/149.0.0.0', platform: 'Linux x86_64', maxTouchPoints: 0 }), true);
+});

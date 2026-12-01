@@ -1,0 +1,198 @@
+# Sentomaru Shield, second step of `signing: private` (plano 37): after YOUR signing step, declare the final artifact
+# in the Shield registry (POST /shield/builds + /shield/sboms through `sentomaru declare`) and attest it with the SBOM.
+# The keystore never passes through Sentomaru. Guide: docs/devsecops/ACAO_UNICA.md.
+#
+#   - uses: e-bees-dev/sentomaru-shield@<sha>           # protect (private): outputs the unsigned protected file
+#     id: shield
+#     with: { scope: org/app/env, app-file: app-release.apk }
+#   - run: apksigner sign ... ${{ steps.shield.outputs.protected-file }}   # your signing, as today
+#   - uses: e-bees-dev/sentomaru-shield/declare@<sha>
+#     with: { app-file: <the signed file> }
+#
+# Web or backend scope (no APK): `source: web|backend` declares the shipped file by the git commit (GITHUB_SHA) and its
+# SHA-256 (POST /shield/source-builds, server migration 0277) and sends the SBOM your build produced (`sbom:`, CycloneDX
+# JSON, for example from cyclonedx-npm or the CycloneDX dotnet tool); no protect step, no Shield profile, no signer.
+#
+#   - uses: e-bees-dev/sentomaru-shield/declare@<sha>
+#     with: { scope: org/app/env, source: web, app-file: dist.tar.gz, sbom: sbom.cdx.json }
+#
+# In the same job everything else comes from the first step (scope, SBOM, Shield profile, protect report, API, the
+# verified CLI) through the job environment; in another job pass scope, sbom and profile, and the CLI is downloaded and
+# verified again (attestation, or the release-key pin). Credential: the GitHub OIDC exchange (id-token: write), or
+# SENTOMARU_BUILDER_TOKEN in the step env. Copied byte for byte to distribution/sentomaru-shield/declare/action.yml.
+name: Sentomaru Shield declare
+description: Declare the signed protected artifact in the Sentomaru Shield registry and attest it with its SBOM.
+inputs:
+  app-file:
+    description: The final, signed artifact (APK or AAB); with source, the file the pipeline ships
+    required: true
+  source:
+    description: 'Empty (default) for an app build; web or backend declares a web/backend scope build by commit and artifact digest'
+    required: false
+    default: ""
+  scope:
+    description: org/app/env (default the one of the protect step of this job)
+    required: false
+    default: ""
+  sbom:
+    description: The SBOM of the build (default the one of the protect step of this job)
+    required: false
+    default: ""
+  profile:
+    description: Shield profile id (default the one of the protect step of this job)
+    required: false
+    default: ""
+  build-version:
+    description: Declared build version (default the versionCode of the artifact)
+    required: false
+    default: ""
+  api:
+    description: Sentomaru API base URL (default the protect step's, else production)
+    required: false
+    default: ""
+  attest:
+    description: '"true" (default) emits a GitHub artifact attestation of the signed file with the SBOM'
+    required: false
+    default: "true"
+  cli-version:
+    description: CLI release used when the protect step did not run in this job
+    required: false
+    default: 0.6.4
+  release-repository:
+    required: false
+    default: e-bees-dev/sentomaru-shield
+  release-key-sha256:
+    description: Fallback (Q4) release-key pin instead of the attestation, when the CLI is downloaded here
+    required: false
+    default: ""
+outputs:
+  build-id:
+    description: Id of the build record in the Shield registry
+    value: ${{ steps.declare.outputs.build-id }}
+  artifact-sha256:
+    description: SHA-256 of the declared artifact
+    value: ${{ steps.declare.outputs.sha256 }}
+runs:
+  using: composite
+  steps:
+    - name: Inputs
+      id: inputs
+      shell: bash
+      env:
+        APP: ${{ inputs.app-file }}
+        SCOPE: ${{ inputs.scope }}
+        SBOM: ${{ inputs.sbom }}
+        PROFILE: ${{ inputs.profile }}
+        API: ${{ inputs.api }}
+        SOURCE: ${{ inputs.source }}
+      run: |
+        set -euo pipefail
+        case "$SOURCE" in ""|web|backend) ;; *) echo "::error::source must be empty, web or backend"; exit 2 ;; esac
+        scope=${SCOPE:-${SENTOMARU_SHIELD_SCOPE:-}}
+        sbom=${SBOM:-${SENTOMARU_SHIELD_SBOM:-}}
+        profile=${PROFILE:-${SENTOMARU_SHIELD_PROFILE:-}}
+        api=${API:-${SENTOMARU_SHIELD_API:-https://api.sentomaru.com.br}}
+        [[ -f "$APP" ]] || { echo "::error::app-file not found: $APP"; exit 2; }
+        [[ "$scope" =~ ^[a-z0-9_-]{2,32}/[a-z0-9_-]{2,32}/[a-z0-9_-]{2,32}$ ]] || { echo "::error::scope missing (run the protect step first or pass scope)"; exit 2; }
+        [[ -f "$sbom" ]] || { echo "::error::sbom missing (run the protect step first or pass sbom)"; exit 2; }
+        if [[ -n "$SOURCE" ]]; then
+          # A web/backend build has no Shield profile and no protect report; its SBOM must be given (no protect step ran).
+          [[ -n "$SBOM" ]] || { echo "::error::source: $SOURCE needs the sbom input"; exit 2; }
+          profile=""
+        else
+          [[ -n "$profile" ]] || { echo "::error::profile missing (run the protect step first or pass profile)"; exit 2; }
+        fi
+        { echo "scope=$scope"; echo "sbom=$sbom"; echo "profile=$profile"; echo "api=$api"; } >> "$GITHUB_OUTPUT"
+        # The protect report only when it is this job's and of the same scope (declare checks the scope again).
+        if [[ -z "$SOURCE" && "$scope" == "${SENTOMARU_SHIELD_SCOPE:-}" ]]; then echo "report=${SENTOMARU_SHIELD_REPORT:-}" >> "$GITHUB_OUTPUT"; fi
+        if [[ -n "${SENTOMARU_SHIELD_CLI:-}" && -x "${SENTOMARU_SHIELD_CLI}" ]]; then echo "cli=$SENTOMARU_SHIELD_CLI" >> "$GITHUB_OUTPUT"; fi
+
+    - name: CLI (attestation, or the release-key pin), when the protect step did not run in this job
+      id: cli
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REUSED: ${{ steps.inputs.outputs.cli }}
+        REPO: ${{ inputs.release-repository }}
+        CLI_VERSION: ${{ inputs.cli-version }}
+        KEY_SHA256: ${{ inputs.release-key-sha256 }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$REUSED" ]]; then echo "launcher=$REUSED" >> "$GITHUB_OUTPUT"; exit 0; fi
+        [[ "$CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::cli-version must be x.y.z"; exit 2; }
+        if [[ ! -f "$GITHUB_ACTION_PATH/../.sentomaru-dist" && -f "$GITHUB_ACTION_PATH/../../../tools/devsecops/verify_cli.py" ]]; then
+          root=$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)
+        else
+          work="$RUNNER_TEMP/sentomaru-tools-$GITHUB_RUN_ID-$RANDOM"
+          mkdir -p "$work/dl" "$work/root"
+          bundle="sentomaru-shield-tools-$CLI_VERSION.tar.gz"
+          gh release download "cli-v$CLI_VERSION" --repo "$REPO" --pattern "$bundle" --dir "$work/dl"
+          gh attestation verify "$work/dl/$bundle" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" \
+            --source-ref refs/heads/main --deny-self-hosted-runners > /dev/null \
+            || { echo "::error::tools bundle not attested by $REPO"; exit 1; }
+          tar -xzf "$work/dl/$bundle" -C "$work/root" --no-same-owner --no-same-permissions
+          root="$work/root"
+        fi
+        dist="$RUNNER_TEMP/sentomaru-dist-$GITHUB_RUN_ID-$RANDOM"
+        dest="$RUNNER_TEMP/sentomaru-cli-$GITHUB_RUN_ID-$RANDOM"
+        errors="$RUNNER_TEMP/sentomaru-cli-$GITHUB_RUN_ID-$RANDOM.err"
+        mkdir -p "$dist"
+        if [[ -z "$KEY_SHA256" ]]; then
+          gh release download "cli-v$CLI_VERSION" --repo "$REPO" --pattern "sentomaru-protect-$CLI_VERSION.zip" --dir "$dist"
+          if ! launcher=$(python3 "$root/tools/devsecops/unpack_attested_cli.py" --zip "$dist/sentomaru-protect-$CLI_VERSION.zip" \
+            --version "$CLI_VERSION" --repository "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" --dest "$dest" 2> "$errors"); then
+            echo "::error::cli-distribution-not-verified:$(tail -n 1 "$errors" | tr -cd 'a-z0-9:-')"; exit 1
+          fi
+        else
+          gh release download "cli-v$CLI_VERSION" --repo "$REPO" --dir "$dist" --pattern "sentomaru-protect-$CLI_VERSION.zip" \
+            --pattern SHA256SUMS --pattern statement.json --pattern signature.sigstore.json --pattern 'shield-cli-release-*.pub'
+          key=$(ls "$dist"/shield-cli-release-*.pub | head -1)
+          cosign="$RUNNER_TEMP/sentomaru-cosign-$RANDOM/cosign"
+          mkdir -p "$(dirname "$cosign")"
+          curl -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-amd64 -o "$cosign"
+          chmod +x "$cosign"
+          if ! launcher=$(python3 "$root/tools/devsecops/verify_cli.py" --dist "$dist" --version "$CLI_VERSION" --key "$key" \
+            --key-sha256 "$KEY_SHA256" --cosign "$cosign" \
+            --cosign-sha256 4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71 --dest "$dest" 2> "$errors"); then
+            echo "::error::cli-distribution-not-verified:$(tail -n 1 "$errors" | tr -cd 'a-z0-9:-')"; exit 1
+          fi
+        fi
+        echo "launcher=$launcher" >> "$GITHUB_OUTPUT"
+
+    - name: sentomaru declare
+      id: declare
+      shell: bash
+      env:
+        LAUNCHER: ${{ steps.cli.outputs.launcher }}
+        APP: ${{ inputs.app-file }}
+        SCOPE: ${{ steps.inputs.outputs.scope }}
+        SBOM: ${{ steps.inputs.outputs.sbom }}
+        PROFILE: ${{ steps.inputs.outputs.profile }}
+        REPORT: ${{ steps.inputs.outputs.report }}
+        BUILD_VERSION: ${{ inputs.build-version }}
+        SOURCE: ${{ inputs.source }}
+        SENTOMARU_API: ${{ steps.inputs.outputs.api }}
+      run: |
+        set -euo pipefail
+        out="$RUNNER_TEMP/sentomaru-declared-$GITHUB_RUN_ID-$RANDOM.json"
+        if [[ -n "$SOURCE" ]]; then
+          # The commit is GITHUB_SHA (read by the CLI); the artifact is only hashed.
+          args=(declare --source "$SOURCE" --scope "$SCOPE" --artifact "$APP" --sbom "$SBOM" --out "$out")
+        else
+          args=(declare --scope "$SCOPE" --artifact "$APP" --sbom "$SBOM" --profile-id "$PROFILE" --out "$out")
+          [[ -n "$REPORT" && -f "$REPORT" ]] && args+=(--protect-report "$REPORT")
+        fi
+        [[ -n "$BUILD_VERSION" ]] && args+=(--build-version "$BUILD_VERSION")
+        "$LAUNCHER" "${args[@]}" > /dev/null
+        python3 -c 'import json,sys
+        d = json.load(open(sys.argv[1]))
+        print("build-id=" + (d.get("buildId") or ""))
+        print("sha256=" + d["artifactSha256"])' "$out" >> "$GITHUB_OUTPUT"
+        echo "### Sentomaru Shield: build declarado em $SCOPE" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Attest the signed artifact with the SBOM
+      if: inputs.attest == 'true'
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-path: ${{ inputs.app-file }}
+        sbom-path: ${{ steps.inputs.outputs.sbom }}

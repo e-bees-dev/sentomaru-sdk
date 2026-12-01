@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@drawable/showcase_launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/showcase_navy</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/showcase_splash_icon</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@color/showcase_navy</item>
+    </style>
+</resources>

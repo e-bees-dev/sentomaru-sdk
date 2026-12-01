@@ -39,3 +39,13 @@ Without Docker: `dotnet run --project integrations/samples/aspnetcore-rasp-lab-h
 `assembleRaspLabAndroidTest`). Arguments: `host` (`https://<address>:8443`), `hostCertSha256`, optional `signals`,
 `expectedSigner`, `deadlineMs`, `warmup`. The test trusts only that certificate, holds no token and reports statuses
 `d06iCase`: `enroll`, `step-up-old-login`, `step-up-recent-login`.
+
+## Local run on a real device (item 35)
+
+`verification/run_item35_reattest_host.py --device` starts this host against the C-06 two-replica cluster and runs
+`RaspLabStepUpInstrumentedTest#reattestChallengeViaHost` on one adb device: 401 `challenge-required` `reattest`, one
+`reattest()` through the host routes, and the repeated operation answered 200. Local only; nothing is written to the HML.
+
+### Certificado fixo para o sample Flutter (item 35, passo 2)
+
+`Lab__CertificateFile` (PKCS#12) e `Lab__CertificatePassword` fazem o host usar o certificado da execução, em vez de gerar um novo a cada início; é o que permite ao build de debug do sample Flutter confiar nele por `network_security_config` (`-Psentomaru.labTls`). Quem os fornece é `verification/run_item35_flutter_device.py`, num diretório temporário; nenhum certificado ou chave vai ao repositório.

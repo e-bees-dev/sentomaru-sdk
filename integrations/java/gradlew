@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# Reaproveita o wrapper do SDK Android (mesma distribuição Gradle fixada por checksum): nenhum jar novo no repositório.
+here=$(cd "$(dirname "$0")" && pwd)
+exec "$here/../../sdk/android/gradlew" -p "$here" "$@"

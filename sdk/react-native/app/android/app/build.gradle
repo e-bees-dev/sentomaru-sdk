@@ -87,7 +87,9 @@ android {
     // The namespace is the module's package so that its BuildConfig.IS_NEW_ARCHITECTURE_ENABLED resolves as in a library build.
     namespace "br.com.ebees.sentomaru.reactnative"
     defaultConfig {
-        applicationId "br.com.ebees.sentomaru.rnapp"
+        // Laboratório de eventos (app/lab): app único `br.com.ebees.sentomaru.lab` (o mesmo pacote nos SDKs; instalar um
+        // substitui o anterior). Só com -Psentomaru.lab=true; sem a propriedade fica o pacote do app de montagem (CI, D-22a).
+        applicationId (project.findProperty("sentomaru.appId") ?: (project.findProperty("sentomaru.lab") == "true" ? "br.com.ebees.sentomaru.lab" : "br.com.ebees.sentomaru.rnapp"))
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -104,22 +106,37 @@ android {
     // ~/.android/debug.keystore. O release fica sem assinatura; este app só prova a compilação.
     buildTypes {
         release {
+            // D-05d (RASP no emulador): `-Psentomaru.debuggable=true` faz o release (JS embutido, sem Metro) sair depurável, para o cenário do depurador.
+            debuggable project.findProperty("sentomaru.debuggable") == "true"
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
     }
 }
 
+// Laboratório de eventos: se app/lab-config.json existir (ignorado pelo Git, valores do HML), entra como asset do APK e o
+// módulo SentomaruLab o lê. Sem o arquivo, o app mostra a recusa e aceita um lab-config.json no aparelho.
+def labConfigFile = file("../../lab-config.json")
+if (labConfigFile.exists()) {
+    def labAssets = layout.buildDirectory.dir("generated/labAssets")
+    tasks.register("copyLabConfig", Copy) {
+        from(labConfigFile)
+        into(labAssets)
+    }
+    android.sourceSets.main.assets.srcDir(labAssets)
+    tasks.matching { it.name == "preBuild" }.configureEach { dependsOn("copyLabConfig") }
+}
+
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
     // Same SDK artifacts the library module uses (published to sdk/android/build/repo by the SDK build).
-    implementation("br.com.ebees.sentomaru:sdk:0.2.0-rc.6")
-    implementation("br.com.ebees.sentomaru:signals:0.2.0-rc.6")
-    implementation("br.com.ebees.sentomaru:core:0.2.0-rc.6")
+    implementation("br.com.ebees.sentomaru:sdk:1.0.0-rc.1")
+    implementation("br.com.ebees.sentomaru:signals:1.0.0-rc.1")
+    implementation("br.com.ebees.sentomaru:core:1.0.0-rc.1")
     // D-14b: SentomaruModule.kt's sealed reader (sealedConfigure/sealedLoad/sealedString); same artifact the
     // standalone library build (sdk/react-native/android/build.gradle.kts) already declares.
-    implementation("br.com.ebees.sentomaru:sealed:0.2.0-rc.6")
+    implementation("br.com.ebees.sentomaru:sealed:1.0.0-rc.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     if (hermesEnabled.toBoolean()) {

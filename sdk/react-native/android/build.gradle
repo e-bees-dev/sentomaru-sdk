@@ -1,0 +1,156 @@
+// React Native layer over the Android SDK. No logic of its own: every call goes to the shared bridge core
+// (sdk/hybrid-core) with the arguments of contracts/sdk/hybrid-bridge-v1.json.
+//
+// Groovy and `apply plugin` on purpose (R1, the Capacitor C2 pattern): React Native autolinking includes this folder as a SUBPROJECT
+// of the app, whose root build already has the Android Gradle plugin and the Kotlin plugin on its classpath. A `plugins { id(...)
+// version ... }` block (what this file had before) is refused there ("plugin is already on the classpath with an unknown version").
+// The `buildscript` classpath below exists only when this folder is the ROOT project (the JVM tests), so inside an app the app's own
+// AGP and KGP are the ones in use.
+//
+// Standalone build and test (JVM tests of the bridge):
+//   cd <Sentomaru>/sdk/android && ./gradlew publishAllPublicationsToLocalRepoRepository
+//   cd <Sentomaru>/sdk/react-native/android && <gradle 8.14> testDebugUnitTest
+// AGP 8.11.1 does not run on the Gradle 9 of sdk/android; use the 8.14 wrapper that `flutter build apk` generates in
+// sdk/flutter/sentomaru_flutter/sample/android (the plugin's own host build).
+buildscript {
+    if (project == rootProject) {
+        repositories {
+            google()
+            mavenCentral()
+        }
+        dependencies {
+            classpath 'com.android.tools.build:gradle:8.11.1'
+            classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'
+        }
+    }
+}
+
+apply plugin: 'com.android.library'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+// Same single source as the Flutter plugin (the vendor's test sdk registry check keeps them equal).
+def sentomaruSdkVersion = "1.0.0-rc.1"
+
+// The module reads two things that live next to it in the repository: the Maven repository built from sdk/android, and the bridge core
+// (sdk/hybrid-core). Both paths are taken from the REAL location of this folder (a link made by `npm i <checkout>/sdk/react-native`
+// resolves into the checkout, so the layout holds). A package that was copied out of the checkout (`npm i --install-links`, a tarball)
+// has neither: refuse early, naming the exact fix, instead of the Gradle messages that come later (R4).
+def moduleDir = projectDir.canonicalFile
+def sentomaruSdkRepo = {
+    def override = project.findProperty("sentomaru.sdkRepo") ?: System.getenv("SENTOMARU_SDK_REPO")
+    def dir = override ? new File(override as String) : new File(moduleDir, "../../android/build/repo")
+    def marker = new File(dir, "br/com/ebees/sentomaru/sdk/${sentomaruSdkVersion}/sdk-${sentomaruSdkVersion}.aar")
+    if (!marker.isFile()) {
+        throw new GradleException(
+            "Sentomaru SDK ${sentomaruSdkVersion} not found in ${dir.canonicalPath}. Build it first: " +
+                "cd <Sentomaru>/sdk/android && ./gradlew publishAllPublicationsToLocalRepoRepository " +
+                "(or set -Psentomaru.sdkRepo / SENTOMARU_SDK_REPO to a repository built that way).")
+    }
+    dir.canonicalFile
+}.call()
+def hybridCoreDir = new File(moduleDir, "../../hybrid-core/src/main/kotlin").canonicalFile
+if (!hybridCoreDir.isDirectory()) {
+    throw new GradleException(
+        "The Sentomaru bridge core was not found at ${hybridCoreDir.path}. This package must sit in the Sentomaru checkout " +
+            "(sdk/react-native, with sdk/hybrid-core next to it): install it by link, `npm i <checkout>/sdk/react-native`. " +
+            "If you copied the package (npm --install-links, a tarball), copy <checkout>/sdk/hybrid-core to ${new File(moduleDir, "../../hybrid-core").path}.")
+}
+
+// The SDK AARs are `implementation` dependencies of this module, so the APP resolves them too: the repository must be on every
+// project of the build, not only here (R2).
+rootProject.allprojects {
+    repositories {
+        exclusiveContent {
+            forRepository { maven { url = uri(sentomaruSdkRepo) } }
+            filter { includeGroup("br.com.ebees.sentomaru") }
+        }
+        google()
+        mavenCentral()
+    }
+}
+
+// What the SDK needs from the APP, which this module cannot change (the app's script and AGP's afterEvaluate have run before this file is
+// evaluated: "It is too late to set compileSdk"). Refuse here, early, naming each field and the expected value, instead of the unrelated
+// AGP messages (`checkDebugAarMetadata`, the manifest merger) that come later:
+//   - compileSdk >= 36 and minSdk >= 28 (the floor of the SDK AARs), in android/build.gradle (`ext`);
+//   - android:allowBackup="false" in the app manifest: the SDK manifest says false, and the manifest merger refuses an explicit "true".
+def appProject = rootProject.findProject(':app')
+if (appProject != null && appProject != project && appProject.extensions.findByName('android') != null) {
+    def app = appProject.extensions.getByName('android')
+    def problems = []
+    def compile = app.compileSdk ?: 0
+    def min = app.defaultConfig.minSdk ?: 0
+    if (compile < 36) problems << "compileSdk is ${compile}, Sentomaru needs 36: set compileSdkVersion = 36 in the buildscript ext of android/build.gradle"
+    if (min < 28) problems << "minSdk is ${min}, Sentomaru needs 28: set minSdkVersion = 28 in the buildscript ext of android/build.gradle"
+    def manifest = new File(appProject.projectDir, 'src/main/AndroidManifest.xml')
+    if (manifest.isFile()) {
+        def xml = manifest.text.replaceAll(/(?s)<!--.*?-->/, '')
+        if (xml =~ /android:allowBackup\s*=\s*"true"/) {
+            problems << 'android:allowBackup is "true" in app/src/main/AndroidManifest.xml, Sentomaru needs "false" (its manifest declares false): set android:allowBackup="false" on <application>'
+        }
+    }
+    if (!problems.isEmpty()) {
+        throw new GradleException("The app does not meet what the Sentomaru React Native module needs:\n  - " + problems.join("\n  - "))
+    }
+}
+
+// the new architecture (TurboModule) is chosen the way React Native libraries do: -PnewArchEnabled=true (the
+// app's gradle.properties). Then the codegen plugin makes `NativeSentomaruSpec` from src/NativeSentomaru.ts; otherwise
+// the hand-written class in src/oldarch is compiled. The plugin exists only inside an app build, so this standalone
+// build (tests) is always the old-architecture shape.
+def newArchEnabled = project.findProperty("newArchEnabled") == "true"
+if (newArchEnabled) apply plugin: "com.facebook.react"
+
+android {
+    namespace = "br.com.ebees.sentomaru.reactnative"
+    compileSdk = 36
+    // Pin 35.0.0: the build-tools the CI runners (35 and 36 installed, read-only SDK directory) and an app built with this module share.
+    buildToolsVersion = "35.0.0"
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main {
+            java.srcDirs += ["src/main/kotlin", hybridCoreDir]
+            if (!newArchEnabled) java.srcDir "src/oldarch/kotlin"
+        }
+        test {
+            java.srcDirs += ["src/test/kotlin"]
+        }
+    }
+    buildFeatures { buildConfig = true }
+    defaultConfig {
+        minSdk = 28 // same floor as the SDK AARs
+        buildConfigField "boolean", "IS_NEW_ARCHITECTURE_ENABLED", newArchEnabled.toString()
+    }
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+}
+
+// `compilerOptions` on the task exists in KGP 1.9 (what React Native 0.76 pins in an app) and in KGP 2.x (the JVM tests), unlike the
+// `kotlin { compilerOptions }` extension. The SDK AARs carry Kotlin 2.2 metadata, which a 1.9 compiler reads only with the skip flag (R3):
+// set it here so the app does not have to ask for it. The app compiles against the same SDK AARs (and the Kotlin 2.2 stdlib they pull
+// in), so the flag goes on every Kotlin compile task of the build, not only this module's.
+rootProject.allprojects { p ->
+    p.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+        compilerOptions.freeCompilerArgs.add("-Xskip-metadata-version-check")
+    }
+}
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+}
+
+dependencies {
+    implementation "br.com.ebees.sentomaru:sdk:${sentomaruSdkVersion}"
+    implementation "br.com.ebees.sentomaru:signals:${sentomaruSdkVersion}"
+    implementation "br.com.ebees.sentomaru:core:${sentomaruSdkVersion}"
+    // D-14b: the sealed asset reader behind `sealedConfigure`/`sealedLoad`/`sealedString` (SentomaruBridge.SealedReader).
+    implementation "br.com.ebees.sentomaru:sealed:${sentomaruSdkVersion}"
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    // The app provides React Native; compile against the same line the TS layer supports.
+    compileOnly "com.facebook.react:react-android:0.76.5"
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20240303"
+}

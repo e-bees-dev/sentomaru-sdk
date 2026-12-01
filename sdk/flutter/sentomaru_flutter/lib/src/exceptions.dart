@@ -48,7 +48,17 @@ enum SentomaruErrorCode {
   /// plugin never enrolls without it. [SentomaruException.details] is the native code: `Unsupported:APP_ATTEST` (no App
   /// Attest: simulator, unsupported device, or an app without the App Attest capability) or `Unsupported:SECURE_ENCLAVE`
   /// (no Secure Enclave). Nothing was created or sent. Never thrown on Android. Appended last: older ordinals do not change.
-  unsupported;
+  unsupported,
+
+  /// The platform key store could not give the installation key (Android `KeyUnavailable`; the key exists but cannot be
+  /// used now, e.g. the Keystore is locked or the provider failed). Not an app bug: the same end-user situation as
+  /// [keyInvalidated] (`attestation_failed`). Appended last: older ordinals do not change. [SentomaruException.nativeCode]
+  /// is `KeyUnavailable`.
+  keyUnavailable,
+
+  /// The secure storage of the installation state could not be read or written (`StorageUnavailable`). Same end-user
+  /// situation as [keyInvalidated] (`attestation_failed`). Appended last, after [keyUnavailable].
+  storageUnavailable;
 
   static SentomaruErrorCode fromString(String? code) {
     if (code == null) return SentomaruErrorCode.unknown;
@@ -90,6 +100,10 @@ enum SentomaruErrorCode {
         return SentomaruErrorCode.renewalBackoff;
       case 'ReenrollmentRefused':
         return SentomaruErrorCode.reenrollmentRefused;
+      case 'KeyUnavailable':
+        return SentomaruErrorCode.keyUnavailable;
+      case 'StorageUnavailable':
+        return SentomaruErrorCode.storageUnavailable;
       case 'ChannelError':
         return SentomaruErrorCode.channelError;
       default:
@@ -104,7 +118,14 @@ class SentomaruException implements Exception {
   final String message;
   final dynamic details;
 
-  const SentomaruException(this.code, this.message, [this.details]);
+  /// The code string the platform sent, as it came (`KeyUnavailable`, `StorageUnavailable`, `SignatureFormat`,
+  /// `ServerRejected:INVALID`...), or null when the exception did not come from a platform error. It is what tells apart the
+  /// native codes this enum does not name: [SentomaruErrorCode.fromString] maps every unnamed code to
+  /// [SentomaruErrorCode.unknown], so without it a Keystore failure and a storage failure look the same ("unknown").
+  /// A stable token, never end-user text and never a request value. Diagnostic only: do not branch on codes this enum names.
+  final String? nativeCode;
+
+  const SentomaruException(this.code, this.message, [this.details, this.nativeCode]);
 
   factory SentomaruException.fromPlatformException(PlatformException e) {
     final code = SentomaruErrorCode.fromString(e.code);
@@ -115,8 +136,12 @@ class SentomaruException implements Exception {
       code,
       e.message ?? 'Platform error: ${e.code}',
       e.details ?? (keepCode ? e.code : null),
+      _token(e.code),
     );
   }
+
+  /// The platform code when it is a short token (`[A-Za-z0-9:_.-]{1,64}`); anything else is dropped so free text never travels.
+  static String? _token(String code) => RegExp(r'^[A-Za-z0-9:_.\-]{1,64}$').hasMatch(code) ? code : null;
 
   factory SentomaruException.channelError(String message, [dynamic details]) {
     return SentomaruException(
@@ -124,6 +149,26 @@ class SentomaruException implements Exception {
       message,
       details,
     );
+  }
+
+  /// Issue Sentomaru#401: for [SentomaruErrorCode.serverRejected] on Android, the server's own refusal code when the answer carried one
+  /// (`hardware-not-proven`, `session-binding-limit`, `enrollment-context`...), so the app can tell the refusals apart when the reason
+  /// is `INVALID`. Null when there is none, on iOS, and for every other error. It is a diagnostic token for the app's own logic and
+  /// support data, never end-user text: [userMessage] does not change.
+  String? get serverCode {
+    if (code != SentomaruErrorCode.serverRejected) return null;
+    final match = RegExp(r'(?:^|\s)server-code=([a-z][a-z0-9-]{2,63})$').firstMatch(message);
+    return match?.group(1);
+  }
+
+  /// L18 (28/11): for [SentomaruErrorCode.serverRejected] on Android, the server's `attestationReason` (underscored token such as
+  /// `app_id_mismatch`) when the 422 `hardware-not-proven` answer carried one: the bridge writes ` attestation-reason=<token>` in
+  /// the message, before `server-code=`. Null when none was carried (older server or bridge), on iOS, and for every other error.
+  /// A diagnostic token for the app's own logic and support data, never end-user text: [userMessage] does not change.
+  String? get attestationReason {
+    if (code != SentomaruErrorCode.serverRejected) return null;
+    final match = RegExp(r'(?:^|\s)attestation-reason=([a-z][a-z0-9_]{2,63})(?=\s|$)').firstMatch(message);
+    return match?.group(1);
   }
 
   /// `sdk-user-message-v1`: the text to show the end user when this failure blocks an operation, or null when it is not a block
@@ -142,6 +187,12 @@ class SentomaruException implements Exception {
         break;
       case SentomaruErrorCode.strongBoxUnavailable:
         stable = 'StrongBoxUnavailable';
+        break;
+      case SentomaruErrorCode.keyUnavailable:
+        stable = 'KeyUnavailable';
+        break;
+      case SentomaruErrorCode.storageUnavailable:
+        stable = 'StorageUnavailable';
         break;
       case SentomaruErrorCode.notEnrolled:
         stable = 'NotEnrolled';
@@ -172,9 +223,11 @@ class SentomaruException implements Exception {
 
   @override
   String toString() {
+    final native = nativeCode == null ? '' : ', native: $nativeCode';
     if (details != null) {
-      return 'SentomaruException($code: $message, details: $details)';
+      return 'SentomaruException($code: $message, details: $details$native)';
     }
+    if (native.isNotEmpty) return 'SentomaruException($code: $message$native)';
     return 'SentomaruException($code: $message)';
   }
 }

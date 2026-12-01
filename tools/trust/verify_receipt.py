@@ -220,6 +220,11 @@ def verify(receipt, pem=None, keys_index=None, expect_scope=None, expect_operati
     except ValueError:
         raise Reject("signature-format") from None
     verify_signature(message, der, pem)
+    # O contrato (§3) fixa `false` até existir a D-25; `true` virá com um schema novo (/3), nunca neste. A recusa vem DEPOIS da integridade (digest e assinatura):
+    # um documento adulterado sai como manifest-digest-mismatch ou signature-invalid, qualquer que seja o conteúdo; user-presence-claimed só diz que um recibo
+    # autêntico afirma o que o contrato proíbe.
+    if manifest["userPresenceVerified"]:
+        raise Reject("user-presence-claimed")
     if expect_scope is not None and "/".join(manifest[k] for k in ("organization", "app", "environment")) != expect_scope:
         raise Reject("scope-mismatch")
     if expect_operation_id is not None and manifest["operationId"] != expect_operation_id:
@@ -234,6 +239,8 @@ def main(argv=None):
     parser.add_argument("--pubkey-sha256", help="SHA-256 (hex) esperado dos bytes do PEM, da tabela de pinos")
     parser.add_argument("--expect-scope", help="org/app/env esperado")
     parser.add_argument("--expect-operation-id", help="operationId esperado")
+    parser.add_argument("--strict", action="store_true",
+                        help="falha fechado: resultado não vinculado sai com 3 (recibo com operationId nulo não exige --expect-operation-id)")
     args = parser.parse_args(argv)
     try:
         with open(args.receipt, encoding="utf-8") as handle:
@@ -253,12 +260,18 @@ def main(argv=None):
         return 1
     # A aprovação é só "estes bytes foram assinados pela chave informada" (docstring). O que o chamador não fixou vai para o stderr, como no
     # verificador da exportação; a saída padrão continua sendo a linha `ok` do contrato.
+    # Recibo sem operação (operationId nulo) não tem o que esperar: a opção só falta quando o recibo a poderia fixar.
+    has_operation = receipt["manifest"]["operationId"] is not None
     unbound = [name for name, value in (("--pubkey-sha256", args.pubkey_sha256), ("--expect-scope", args.expect_scope),
-                                        ("--expect-operation-id", args.expect_operation_id)) if value is None]
+                                        ("--expect-operation-id", args.expect_operation_id))
+               if value is None and (name != "--expect-operation-id" or has_operation or not args.strict)]
     if unbound:
         print("receipt-warning: unbound (" + ", ".join(unbound) + "): ok only says the bytes were signed by the key you passed; "
               "it does not say that key is Sentomaru's, nor that this is the receipt you expect", file=sys.stderr)
     print("ok")
+    if unbound and args.strict:
+        print("receipt-strict: unbound (" + ", ".join(unbound) + "): exit 3", file=sys.stderr)
+        return 3
     return 0
 
 

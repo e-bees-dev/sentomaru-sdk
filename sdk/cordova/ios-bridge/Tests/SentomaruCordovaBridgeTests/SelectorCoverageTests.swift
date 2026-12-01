@@ -23,10 +23,12 @@ final class SelectorCoverageTests: XCTestCase {
         let text = try String(contentsOf: Self.packageRoot.appendingPathComponent("Shim/SentomaruCordovaPlugin.swift"), encoding: .utf8)
         let pattern = try NSRegularExpression(pattern: #"@objc\((\w+):\) func \1\(_ command: CDVInvokedUrlCommand\)"#)
         let found = pattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        // `call:` is the one action the JS facade sends (www/bridge.js); it is not a contract method, so it is checked on its own below.
         let selectors = Set(found.compactMap { match -> String? in
             guard let range = Range(match.range(at: 1), in: text) else { return nil }
             return String(text[range])
         })
-        XCTAssertEqual(selectors, contract)
+        XCTAssertTrue(selectors.contains("call"), "the JS facade's single action `call` is missing")
+        XCTAssertEqual(selectors.subtracting(["call"]), contract)
     }
 }

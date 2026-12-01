@@ -1,0 +1,6 @@
+# configuracao local do laboratorio: fora do repositorio
+lab-config.json
+www/lab-config.json
+platforms/
+plugins/
+node_modules/

@@ -16,15 +16,63 @@ public sealed record FraudDeviceSignalsDto
     /// from a Sentomaru evaluation your own pipeline verified (<see cref="SentomaruFraud.WithInstallation"/>), never from
     /// a value the app or the user typed.
     /// </summary>
-    [JsonPropertyName("installationId")]
+    [JsonPropertyName("installationId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InstallationId { get; init; }
 }
 
-/// <summary>4.12.0 (Fraud F-10): <c>sessionSignals</c>, the member that dates a credential change (0 to 2592000 seconds).</summary>
+/// <summary>
+/// 4.12.0 (Fraud F-10): <c>sessionSignals</c>, the member that dates a credential change (0 to 2592000 seconds). 4.24.0 adds the rest of the declared set the
+/// server already reads (<c>contracts/fraud/api-v1.md</c>, session rules): every member is optional and omitted while null (never sent as <c>false</c> or <c>0</c>),
+/// with the server's own JSON names. All are DECLARATIONS of the consumer's backend; nothing is verified by the server. Use <see cref="SentomaruFraud.WithSessionSignals"/>
+/// to set them: it drops a value the server could not read, instead of sending it.
+/// </summary>
 public sealed record FraudSessionSignalsDto
 {
-    [JsonPropertyName("credentialChangedSecondsAgo")]
+    [JsonPropertyName("credentialChangedSecondsAgo"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? CredentialChangedSecondsAgo { get; init; }
+
+    /// <summary>The client address the consumer saw. Read only by the optional risk-geo module, which derives country, region and ASN into the counters of <c>GET …/admin/risk-geo</c> after the evaluation is stored: it never changes the score, the decision or the reason codes, and is not stored with the evaluation.</summary>
+    [JsonPropertyName("ipAddress"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IpAddress { get; init; }
+
+    /// <summary>Declared flag; scores <c>SESSION_DATACENTER_OR_TOR</c>. The server does not look the address up.</summary>
+    [JsonPropertyName("isDatacenterOrTor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsDatacenterOrTor { get; init; }
+
+    /// <summary>Declared flag; scores <c>SESSION_VPN_OR_PROXY</c>.</summary>
+    [JsonPropertyName("isVpnOrProxy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsVpnOrProxy { get; init; }
+
+    /// <summary>Accepted by the server and scored by no rule.</summary>
+    [JsonPropertyName("countryCode"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CountryCode { get; init; }
+
+    /// <summary>The User-Agent the consumer saw. Only its presence matters: with <see cref="UserAgentMismatch"/> true the evidence says "ua-declared" instead of "Mismatch". The text is not parsed, stored or echoed.</summary>
+    [JsonPropertyName("clientUserAgent"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ClientUserAgent { get; init; }
+
+    /// <summary>Declared flag; scores <c>SESSION_UA_MISMATCH</c>.</summary>
+    [JsonPropertyName("userAgentMismatch"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? UserAgentMismatch { get; init; }
+
+    /// <summary>With <see cref="TimeDifferenceMinutes"/> (greater than 0) scores <c>SESSION_IMPOSSIBLE_TRAVEL</c> above the model's feasible speed.</summary>
+    [JsonPropertyName("geoDistanceKm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? GeoDistanceKm { get; init; }
+
+    [JsonPropertyName("timeDifferenceMinutes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? TimeDifferenceMinutes { get; init; }
+
+    /// <summary>Scores <c>SESSION_MULTI_ACCOUNT_SPREE</c> above the model's threshold.</summary>
+    [JsonPropertyName("recentAccountsOnDevice"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RecentAccountsOnDevice { get; init; }
+
+    /// <summary>Declared by the app (mobile); scores <c>SESSION_CALL_ACTIVE</c>.</summary>
+    [JsonPropertyName("callActive"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CallActive { get; init; }
+
+    /// <summary>Declared by the app (mobile); scores <c>SESSION_SCREEN_SHARED</c>.</summary>
+    [JsonPropertyName("screenShared"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ScreenShared { get; init; }
 }
 
 /// <summary>
@@ -49,6 +97,41 @@ public sealed record FraudSegmentContextDto
 }
 
 /// <summary>
+/// 4.23.0 (Fraud WS-W W-10/W-11): <c>webSignals</c> of the fraud evaluation, five optional members the consumer's backend declares about a web session
+/// (a browser cannot say them). Observe-only: the server gives them weight zero, so they show in the breakdown and never move the score or the decision.
+/// An absent member is omitted from the body, never sent as <c>false</c>: "not observed" must not read as "checked and clean"
+/// (<c>contracts/web/web-evaluation-consumer-examplebackend-v1.md</c>, rule 1). Needs a Sentomaru that knows <c>webSignals</c> (W-10); an older one refuses the member.
+/// </summary>
+public sealed record FraudWebSignalsDto
+{
+    [JsonPropertyName("sessionKeyMissing"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SessionKeyMissing { get; init; }
+
+    [JsonPropertyName("sessionKeyNewForAccount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SessionKeyNewForAccount { get; init; }
+
+    [JsonPropertyName("cookieReplayNoProof"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CookieReplayNoProof { get; init; }
+
+    [JsonPropertyName("clientHintMismatch"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ClientHintMismatch { get; init; }
+
+    /// <summary>The result of the bot challenge the consumer already runs (one of <see cref="SentomaruFraudChallengeResults"/>). Only <c>failed</c> adds a contributor; a pass is never a credit.</summary>
+    [JsonPropertyName("challengeResult"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ChallengeResult { get; init; }
+}
+
+/// <summary>4.23.0: the values of <see cref="FraudWebSignalsDto.ChallengeResult"/> the adapter sends.</summary>
+public static class SentomaruFraudChallengeResults
+{
+    public const string Passed = "passed";
+    public const string Failed = "failed";
+    public const string NotPresented = "not-presented";
+    public const string Unavailable = "unavailable";
+    internal static readonly string[] All = [Passed, Failed, NotPresented, Unavailable];
+}
+
+/// <summary>
 /// 4.12.0 (Fraud F-10): the subset of the fraud evaluation request an integrating backend sends to give Sentomaru the
 /// installation behind a transaction. <see cref="DeviceId"/> is the consumer's own device handle (1 to 128 characters).
 /// Not a full model of the fraud request: other signals stay out until a consumer needs them.
@@ -58,21 +141,25 @@ public sealed record FraudEvaluationRequestDto
     [JsonPropertyName("deviceId")]
     public required string DeviceId { get; init; }
 
-    [JsonPropertyName("subjectId")]
+    [JsonPropertyName("subjectId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SubjectId { get; init; }
 
-    [JsonPropertyName("transactionId")]
+    [JsonPropertyName("transactionId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TransactionId { get; init; }
 
-    [JsonPropertyName("deviceSignals")]
+    [JsonPropertyName("deviceSignals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FraudDeviceSignalsDto? DeviceSignals { get; init; }
 
-    [JsonPropertyName("sessionSignals")]
+    [JsonPropertyName("sessionSignals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FraudSessionSignalsDto? SessionSignals { get; init; }
 
     /// <summary>4.14.0: omitted from the body while null, so a consumer that never sets it sends what 4.13.0 sent.</summary>
     [JsonPropertyName("context"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FraudSegmentContextDto? Context { get; init; }
+
+    /// <summary>4.23.0: omitted from the body while null (see <see cref="FraudWebSignalsDto"/>).</summary>
+    [JsonPropertyName("webSignals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FraudWebSignalsDto? WebSignals { get; init; }
 }
 
 /// <summary>4.12.0 (Fraud F-10): the evaluation as Sentomaru recorded it. <see cref="Decision"/> is Allow, Monitor, StepUp or Block; advisory.</summary>
@@ -120,6 +207,103 @@ public static class SentomaruFraud
         ArgumentNullException.ThrowIfNull(request);
         return installationId == Guid.Empty ? request
             : request with { DeviceSignals = (request.DeviceSignals ?? new FraudDeviceSignalsDto()) with { InstallationId = installationId.ToString("D") } };
+    }
+
+    /// <summary>
+    /// 4.23.0: declares the web session signals the consumer really observed. Every argument is optional and a null one is left out of the body, never
+    /// sent as <c>false</c>; pass <c>true</c> or <c>false</c> only when the backend actually checked (<c>false</c> = "checked, not detected").
+    /// <paramref name="challengeResult"/> is one of <see cref="SentomaruFraudChallengeResults"/>; any other value is dropped (the server never reads it).
+    /// Members already on the request are kept when the argument is null. With every argument null the request is returned unchanged.
+    /// </summary>
+    public static FraudEvaluationRequestDto WithWebSignals(this FraudEvaluationRequestDto request, bool? sessionKeyMissing = null,
+        bool? sessionKeyNewForAccount = null, bool? cookieReplayNoProof = null, bool? clientHintMismatch = null, string? challengeResult = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var current = request.WebSignals ?? new FraudWebSignalsDto();
+        var next = current with
+        {
+            SessionKeyMissing = sessionKeyMissing ?? current.SessionKeyMissing,
+            SessionKeyNewForAccount = sessionKeyNewForAccount ?? current.SessionKeyNewForAccount,
+            CookieReplayNoProof = cookieReplayNoProof ?? current.CookieReplayNoProof,
+            ClientHintMismatch = clientHintMismatch ?? current.ClientHintMismatch,
+            ChallengeResult = challengeResult is not null && SentomaruFraudChallengeResults.All.Contains(challengeResult) ? challengeResult : current.ChallengeResult,
+        };
+        return next == new FraudWebSignalsDto() ? request : request with { WebSignals = next };
+    }
+
+    /// <summary>
+    /// 4.23.0: an OPTIONAL helper for the <c>deviceId</c> of a web evaluation when the site has no browser identifier (option A, no collection):
+    /// <c>"web-" + lower-case hex(SHA-256(UTF-8("{tenant}|{user}|{browserClass}")))[..32]</c>, 36 characters. The id is per USER on purpose (a browser
+    /// class shared by many users would make the velocity rule add up different people) and says "this user, on this class of browser", not a device.
+    /// <paramref name="browserClass"/> is chosen by the CALLER: the browser family and operating system, lower case, hyphenated, WITHOUT any version
+    /// (<c>chrome-windows</c>, <c>safari-ios</c>); a version in it makes every browser update look like a new installation. The adapter does not read
+    /// the User-Agent. A part that is empty or contains <c>|</c> is refused (<see cref="ArgumentException"/>), so two different triples never join to
+    /// the same text. Declared by the consumer, not verified; not a device attestation.
+    /// </summary>
+    public static string WebDeviceId(string tenant, string user, string browserClass)
+    {
+        foreach (var (name, part) in new[] { (nameof(tenant), tenant), (nameof(user), user), (nameof(browserClass), browserClass) })
+            if (string.IsNullOrEmpty(part) || part.Contains('|')) throw new ArgumentException("must be non-empty and must not contain '|'", name);
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{tenant}|{user}|{browserClass}"));
+        return "web-" + Convert.ToHexStringLower(hash)[..32];
+    }
+
+    private const int MaxCredentialChangedSeconds = 2_592_000, MaxUserAgentLength = 512, MaxRecentAccounts = 10_000;
+    private const double MaxGeoDistanceKm = 20_100, MaxTimeDifferenceMinutes = 525_600;
+
+    /// <summary>The canonical text of an IPv4 or IPv6 literal (no scope id, no port, at most 45 characters), or null.</summary>
+    private static string? AddressOk(string? value)
+    {
+        if (value is null || value.Length is 0 or > 45 || value.Contains('%')) return null;
+        return System.Net.IPAddress.TryParse(value, out var address) ? address.ToString() : null;
+    }
+
+    private static string? CountryOk(string? value) =>
+        value is { Length: 2 } && value.All(char.IsAsciiLetter) ? value.ToUpperInvariant() : null;
+
+    private static string? UserAgentOk(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl)) return null;
+        return value.Length > MaxUserAgentLength ? value[..MaxUserAgentLength] : value;
+    }
+
+    private static bool Finite(double? value, double max) => value is { } v && double.IsFinite(v) && v >= 0 && v <= max;
+
+    /// <summary>
+    /// 4.24.0: declares the session signals the consumer's backend observed. Same pattern as <see cref="WithContext"/>: every argument is optional, a null one
+    /// leaves what the request already carries, and a value the server could not read is DROPPED, never sent. The server itself refuses (400
+    /// <c>fraud-evaluation-format</c>) only <paramref name="credentialChangedSecondsAgo"/> outside 0 to 2592000; the other bounds below are this adapter's own hygiene so a
+    /// malformed value does not reach the geo module or the model: <paramref name="ipAddress"/> must be an IPv4/IPv6 literal (sent in canonical form; a port, a scope id or
+    /// a host name is dropped), <paramref name="countryCode"/> two ASCII letters (sent upper case), <paramref name="clientUserAgent"/> non-blank without control characters
+    /// (cut at 512 characters), <paramref name="geoDistanceKm"/> a finite number from 0 to 20100, <paramref name="timeDifferenceMinutes"/> a finite number from 0 to 525600,
+    /// <paramref name="recentAccountsOnDevice"/> from 0 to 10000.
+    /// <para>Privacy and effect (<c>contracts/fraud/api-v1.md</c>): the IP feeds ONLY the risk-geo counters after the evaluation is stored (and only in scopes where that module
+    /// is on); it never enters the score, the decision or the reason codes. The User-Agent feeds ONLY the marker of the mismatch rule (<c>ua-declared</c>); it is not parsed,
+    /// stored or returned. The boolean flags and the numbers are what score, and they are declarations the server cannot check. Send the IP and the User-Agent only if
+    /// your own privacy basis allows it; omitting them loses nothing in the score.</para>
+    /// </summary>
+    public static FraudEvaluationRequestDto WithSessionSignals(this FraudEvaluationRequestDto request, string? ipAddress = null, bool? isDatacenterOrTor = null,
+        bool? isVpnOrProxy = null, string? countryCode = null, string? clientUserAgent = null, bool? userAgentMismatch = null, double? geoDistanceKm = null,
+        double? timeDifferenceMinutes = null, int? recentAccountsOnDevice = null, bool? callActive = null, bool? screenShared = null, int? credentialChangedSecondsAgo = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var current = request.SessionSignals ?? new FraudSessionSignalsDto();
+        var next = current with
+        {
+            IpAddress = AddressOk(ipAddress) ?? current.IpAddress,
+            IsDatacenterOrTor = isDatacenterOrTor ?? current.IsDatacenterOrTor,
+            IsVpnOrProxy = isVpnOrProxy ?? current.IsVpnOrProxy,
+            CountryCode = CountryOk(countryCode) ?? current.CountryCode,
+            ClientUserAgent = UserAgentOk(clientUserAgent) ?? current.ClientUserAgent,
+            UserAgentMismatch = userAgentMismatch ?? current.UserAgentMismatch,
+            GeoDistanceKm = Finite(geoDistanceKm, MaxGeoDistanceKm) ? geoDistanceKm : current.GeoDistanceKm,
+            TimeDifferenceMinutes = Finite(timeDifferenceMinutes, MaxTimeDifferenceMinutes) ? timeDifferenceMinutes : current.TimeDifferenceMinutes,
+            RecentAccountsOnDevice = recentAccountsOnDevice is >= 0 and <= MaxRecentAccounts ? recentAccountsOnDevice : current.RecentAccountsOnDevice,
+            CallActive = callActive ?? current.CallActive,
+            ScreenShared = screenShared ?? current.ScreenShared,
+            CredentialChangedSecondsAgo = credentialChangedSecondsAgo is >= 0 and <= MaxCredentialChangedSeconds ? credentialChangedSecondsAgo : current.CredentialChangedSecondsAgo,
+        };
+        return next == new FraudSessionSignalsDto() ? request : request with { SessionSignals = next };
     }
 
     private static readonly string[] Platforms = ["android", "ios", "web"];

@@ -1,0 +1,1 @@
+`SentomaruHybridCore.xcframework` (built from `sdk/ios` + `sdk/ios-hybrid-core`, which exports `sentomaru_call` and `sentomaru_free`) is a build output; `package_unity.py --ios-xcframework <dir>` copies it here. Binaries are not versioned in the repository.

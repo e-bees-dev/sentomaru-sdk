@@ -129,6 +129,19 @@ class VerifyCliTest {
         assertEquals(2, run("receipt", env = mapOf("SENTOMARU_VERIFY_DIR" to manyLines.path)).code)
     }
 
+    @Test fun `exit 3 passes through only with --strict and only with the output of a valid result`() {
+        val dir = stubDir("import sys\nprint('ok')\nsys.exit(3)")
+        val env = mapOf("SENTOMARU_VERIFY_DIR" to dir.path)
+        val strict = run("receipt", "--receipt", "r.json", "--strict", env = env)
+        assertEquals(3, strict.code)
+        assertEquals("ok\n", strict.out)
+        val loose = run("receipt", "--receipt", "r.json", env = env)
+        assertEquals(2, loose.code)
+        assertTrue(loose.err.startsWith("verify-unavailable:"))
+        val noisy = stubDir("import sys\nprint('looks fine')\nsys.exit(3)")
+        assertEquals(2, run("receipt", "--strict", env = mapOf("SENTOMARU_VERIFY_DIR" to noisy.path)).code)
+    }
+
     @Test fun `a relative or world-writable interpreter or script is not trusted`() {
         val dir = stubDir("print('ok')")
         assertEquals(2, run("receipt", env = mapOf("SENTOMARU_VERIFY_DIR" to dir.path, "SENTOMARU_PYTHON" to "python3")).code)

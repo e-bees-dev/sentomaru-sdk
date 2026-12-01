@@ -28,3 +28,6 @@ flutter:
   assets:
     - assets/d14b/catalogo.json
     - assets/d14b/sentomaru-strings.json
+    # Laboratorio de eventos (lib/lab_main.dart): o logo da abertura.
+    - assets/lab/sentomaru-logo.png
+    - assets/showcase/roteiros.json

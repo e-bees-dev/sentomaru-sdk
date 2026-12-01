@@ -1,0 +1,7 @@
+# configuracao local do laboratorio: fora do repositorio
+lab-config.json
+public/lab-config.json
+dist/
+node_modules/
+android/
+ios/

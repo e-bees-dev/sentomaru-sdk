@@ -1,0 +1,234 @@
+# Sentomaru SDK for the build, without a personal GitHub token (plano 37 etapa 3, atrito A1). Guide: docs/devsecops/ACAO_UNICA.md.
+# Runs BEFORE your build, in the same job:
+#
+#   permissions: { contents: read, id-token: write }
+#   - uses: e-bees-dev/sentomaru-shield/sdk@<sha>   # v1
+#     with: { aws-role: <the read role Sentomaru created for your repository>, mode: flutter }
+#   - run: flutter build apk --release ...            # your build
+#   - uses: e-bees-dev/sentomaru-shield@<sha>          # protect, register, attest
+#
+# The SDK is in AWS CodeArtifact (domain sentomaru, repository sdk). The job proves who it is with its GitHub OIDC token
+# (audience sts.amazonaws.com) and assumes the read role Sentomaru created for this repository: no secret is stored in it.
+#
+#   mode: android  a Gradle app: exports SENTOMARU_SDK_MAVEN_URL and SENTOMARU_SDK_MAVEN_TOKEN (masked, read only, it
+#                  expires with the one-hour session) for the Maven repository of your settings.gradle.kts (see the README).
+#   mode: flutter  downloads the signed set (generic package ebees/sentomaru_flutter), verifies it with verify_sdk.py (the
+#                  release key pinned below by this Action release, pinned cosign, the signed builder repository, workflow
+#                  and branch) and only then unpacks the plugin into plugin-dir (your pubspec.yaml: `path:` to it) and the
+#                  Maven tree the plugin reads (SENTOMARU_SDK_REPO). No token is left in the job environment.
+#
+# The tools (verify_sdk.py, the release key) are those beside the Action in the monorepo, or the attested tools bundle of
+# release cli-v<cli-version> in the distribution repository, as in the protect step. Copied byte for byte to
+# distribution/sentomaru-shield/sdk/action.yml.
+name: Sentomaru SDK
+description: Read the Sentomaru Android SDK and Flutter plugin from AWS CodeArtifact with GitHub OIDC (no stored secret).
+inputs:
+  aws-role:
+    description: ARN of the read role Sentomaru created for this repository (trusts its GitHub OIDC token)
+    required: true
+  mode:
+    description: 'android (default: Gradle Maven repository for your build) | flutter (verified plugin and Maven tree)'
+    required: false
+    default: android
+  sdk-version:
+    description: Android SDK version (default the one this Action release was tested with)
+    required: false
+    default: 1.0.0-rc.1
+  plugin-version:
+    description: 'mode: flutter. Flutter plugin version (default the one this Action release was tested with)'
+    required: false
+    default: 1.0.0-rc.1
+  plugin-dir:
+    description: 'mode: flutter. Where the verified plugin is unpacked, relative to the workspace (your pubspec.yaml points here)'
+    required: false
+    default: .sentomaru/sentomaru_flutter
+  region:
+    required: false
+    default: us-east-1
+  domain:
+    required: false
+    default: sentomaru
+  domain-owner:
+    required: false
+    default: "294953081604"
+  repository:
+    required: false
+    default: sdk
+  sdk-builder-repository:
+    description: 'mode: flutter. The repository that built and signed the SDK set (the signed `repository` of its statement)'
+    required: false
+    default: e-bees-dev/Sentomaru
+  cli-version:
+    description: Release of the tools bundle (verify_sdk.py and the release key) in the distribution repository
+    required: false
+    default: 0.6.4
+  release-repository:
+    description: Public distribution repository of the tools (attestation identity)
+    required: false
+    default: e-bees-dev/sentomaru-shield
+outputs:
+  maven-url:
+    description: The CodeArtifact Maven repository URL (mode android)
+    value: ${{ steps.feed.outputs.maven-url }}
+  plugin-path:
+    description: The verified Flutter plugin directory (mode flutter)
+    value: ${{ steps.unpack.outputs.plugin-path }}
+  sdk-repo:
+    description: The verified local Maven tree of the SDK, also exported as SENTOMARU_SDK_REPO (mode flutter)
+    value: ${{ steps.unpack.outputs.sdk-repo }}
+runs:
+  using: composite
+  steps:
+    - name: Inputs
+      shell: bash
+      env:
+        ROLE: ${{ inputs.aws-role }}
+        MODE: ${{ inputs.mode }}
+        SDK_VERSION: ${{ inputs.sdk-version }}
+        PLUGIN_VERSION: ${{ inputs.plugin-version }}
+        PLUGIN_DIR: ${{ inputs.plugin-dir }}
+        REGION: ${{ inputs.region }}
+        DOMAIN: ${{ inputs.domain }}
+        DOMAIN_OWNER: ${{ inputs.domain-owner }}
+        REPOSITORY: ${{ inputs.repository }}
+        CLI_VERSION: ${{ inputs.cli-version }}
+      run: |
+        set -euo pipefail
+        [[ "$ROLE" =~ ^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,128}$ ]] || { echo "::error::aws-role must be an IAM role ARN"; exit 2; }
+        [[ "$MODE" == android || "$MODE" == flutter ]] || { echo "::error::mode must be android or flutter"; exit 2; }
+        for v in "$SDK_VERSION" "$PLUGIN_VERSION"; do
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || { echo "::error::versions must be x.y.z or x.y.z-rc.N"; exit 2; }
+        done
+        [[ "$PLUGIN_DIR" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ && "/$PLUGIN_DIR/" != */../* && "/$PLUGIN_DIR/" != */./* ]] \
+          || { echo "::error::plugin-dir must be a relative path inside the workspace"; exit 2; }
+        [[ "$REGION" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ && "$DOMAIN" =~ ^[a-z][a-z0-9-]{1,49}$ && "$DOMAIN_OWNER" =~ ^[0-9]{12}$ \
+          && "$REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{1,99}$ ]] || { echo "::error::region, domain, domain-owner or repository malformed"; exit 2; }
+        [[ "$CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::cli-version must be x.y.z"; exit 2; }
+        if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]]; then
+          echo "::error::no OIDC token: add 'permissions: id-token: write' to the job"; exit 2
+        fi
+        command -v aws > /dev/null || { echo "::error::the AWS CLI is not on this runner (GitHub-hosted runners have it)"; exit 2; }
+
+    - name: CodeArtifact (OIDC, read role)
+      id: feed
+      shell: bash
+      env:
+        ROLE: ${{ inputs.aws-role }}
+        MODE: ${{ inputs.mode }}
+        PLUGIN_VERSION: ${{ inputs.plugin-version }}
+        REGION: ${{ inputs.region }}
+        DOMAIN: ${{ inputs.domain }}
+        DOMAIN_OWNER: ${{ inputs.domain-owner }}
+        REPOSITORY: ${{ inputs.repository }}
+      run: |
+        set -euo pipefail
+        umask 077
+        work=$(mktemp -d "$RUNNER_TEMP/sentomaru-sdk-XXXXXXXX")
+        trap 'rm -f "$work/jwt"' EXIT
+        # The GitHub OIDC token goes to STS from a 0600 file (file://), never on a command line, and is removed on exit.
+        curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
+          | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["value"])' > "$work/jwt"
+        [[ -s "$work/jwt" ]] || { echo "::error::no OIDC token from the runner"; exit 1; }
+        creds=$(aws sts assume-role-with-web-identity --region "$REGION" --role-arn "$ROLE" \
+          --role-session-name "sentomaru-sdk-$GITHUB_RUN_ID" --duration-seconds 3600 --web-identity-token "file://$work/jwt" \
+          --query Credentials --output json) || { echo "::error::the read role refused this job (aws-role and its trust for this repository)"; exit 1; }
+        rm -f "$work/jwt"
+        # The session lives in this step's environment only.
+        # Through stdin (printf is a shell builtin): the session never appears on a command line.
+        { read -r AWS_ACCESS_KEY_ID; read -r AWS_SECRET_ACCESS_KEY; read -r AWS_SESSION_TOKEN; } < <(printf '%s' "$creds" \
+          | python3 -c 'import json,sys; c = json.load(sys.stdin); print(c["AccessKeyId"]); print(c["SecretAccessKey"]); print(c["SessionToken"])')
+        unset creds
+        [[ -n "$AWS_SESSION_TOKEN" ]] || { echo "::error::STS gave no session"; exit 1; }
+        echo "::add-mask::$AWS_SECRET_ACCESS_KEY"
+        echo "::add-mask::$AWS_SESSION_TOKEN"
+        export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_DEFAULT_REGION="$REGION" AWS_PAGER=""
+        ca=(--domain "$DOMAIN" --domain-owner "$DOMAIN_OWNER" --region "$REGION")
+        if [[ "$MODE" == android ]]; then
+          token=$(aws codeartifact get-authorization-token "${ca[@]}" --duration-seconds 0 --query authorizationToken --output text)
+          [[ -n "$token" ]] || { echo "::error::CodeArtifact gave no token"; exit 1; }
+          echo "::add-mask::$token"
+          url="https://$DOMAIN-$DOMAIN_OWNER.d.codeartifact.$REGION.amazonaws.com/maven/$REPOSITORY/"
+          { echo "SENTOMARU_SDK_MAVEN_URL=$url"; echo "SENTOMARU_SDK_MAVEN_TOKEN=$token"; } >> "$GITHUB_ENV"
+          echo "maven-url=$url" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        # mode flutter: the signed set of this plugin version; nothing is trusted before the verification step.
+        mkdir -p "$work/dist"
+        pkg=(--repository "$REPOSITORY" --format generic --namespace ebees --package sentomaru_flutter --package-version "$PLUGIN_VERSION")
+        names=$(aws codeartifact list-package-version-assets "${ca[@]}" "${pkg[@]}" --query 'assets[].name' --output text) \
+          || { echo "::error::sentomaru_flutter $PLUGIN_VERSION is not readable in CodeArtifact"; exit 1; }
+        for name in $names; do
+          [[ "$name" =~ ^(sentomaru-sdk-maven-|sentomaru-kmp-maven-|sentomaru-kmp-ios-|sentomaru-sdk-sbom-|sentomaru_flutter-)[0-9A-Za-z.-]+(\.zip|\.tar\.gz|\.cdx\.json)$|^(SHA256SUMS|statement\.json|signature\.sigstore\.json)$ ]] \
+            || { echo "::error::unexpected asset in the package version"; exit 1; }
+          aws codeartifact get-package-version-asset "${ca[@]}" "${pkg[@]}" --asset "$name" "$work/dist/$name" > /dev/null
+        done
+        echo "dist=$work/dist" >> "$GITHUB_OUTPUT"
+
+    - name: Tools (this repository, or the attested release bundle)
+      id: tools
+      if: inputs.mode == 'flutter'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ inputs.release-repository }}
+        CLI_VERSION: ${{ inputs.cli-version }}
+      run: |
+        set -euo pipefail
+        if [[ ! -f "$GITHUB_ACTION_PATH/../.sentomaru-dist" && -f "$GITHUB_ACTION_PATH/../../../tools/devsecops/verify_sdk.py" ]]; then
+          echo "root=$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        work="$RUNNER_TEMP/sentomaru-tools-$GITHUB_RUN_ID-$RANDOM"
+        mkdir -p "$work/dl" "$work/root"
+        bundle="sentomaru-shield-tools-$CLI_VERSION.tar.gz"
+        gh release download "cli-v$CLI_VERSION" --repo "$REPO" --pattern "$bundle" --dir "$work/dl"
+        gh attestation verify "$work/dl/$bundle" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" \
+          --source-ref refs/heads/main --deny-self-hosted-runners > /dev/null \
+          || { echo "::error::tools bundle not attested by $REPO"; exit 1; }
+        tar -xzf "$work/dl/$bundle" -C "$work/root" --no-same-owner --no-same-permissions
+        [[ -f "$work/root/tools/devsecops/verify_sdk.py" ]] || { echo "::error::tools bundle malformed"; exit 1; }
+        echo "root=$work/root" >> "$GITHUB_OUTPUT"
+
+    - name: Verify the signed set and unpack the plugin
+      id: unpack
+      if: inputs.mode == 'flutter'
+      shell: bash
+      env:
+        ROOT: ${{ steps.tools.outputs.root }}
+        DIST: ${{ steps.feed.outputs.dist }}
+        SDK_VERSION: ${{ inputs.sdk-version }}
+        PLUGIN_VERSION: ${{ inputs.plugin-version }}
+        PLUGIN_DIR: ${{ inputs.plugin-dir }}
+        BUILDER: ${{ inputs.sdk-builder-repository }}
+        # The SDK release key of this Action release (shield-cli-release-hml-g1.pub), pinned here and not in a variable.
+        KEY_SHA256: ec993b125a12b1779ee6c6e38d96fb0a96e5bbd70177d06cd7067b8f1c3c91a3
+      run: |
+        set -euo pipefail
+        key="$ROOT/contracts/devsecops/keys/shield-cli-release-hml-g1.pub"
+        cosign="$RUNNER_TEMP/sentomaru-cosign-$RANDOM/cosign"
+        mkdir -p "$(dirname "$cosign")"
+        curl -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-amd64 -o "$cosign"
+        chmod +x "$cosign"
+        kmp=()
+        [[ -f "$DIST/sentomaru-kmp-maven-$SDK_VERSION.zip" ]] && kmp=(--with-kmp)
+        dest="$RUNNER_TEMP/sentomaru-sdk-verified-$GITHUB_RUN_ID-$RANDOM"
+        errors="$dest.err"
+        if ! python3 "$ROOT/tools/devsecops/verify_sdk.py" --dist "$DIST" --sdk-version "$SDK_VERSION" --plugin-version "$PLUGIN_VERSION" \
+          --key "$key" --key-sha256 "$KEY_SHA256" --cosign "$cosign" \
+          --cosign-sha256 4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71 \
+          --expect-repository "$BUILDER" "${kmp[@]}" --dest "$dest" > /dev/null 2> "$errors"; then
+          echo "::error::sdk-distribution-not-verified:$(grep -o 'sdk-invalid: [a-z0-9:-]*' "$errors" | tail -n 1 | tr -cd 'a-z0-9:-')"; exit 1
+        fi
+        rm -rf "$DIST"
+        target="$GITHUB_WORKSPACE/$PLUGIN_DIR"
+        # A directory this Action placed before (the marker) is replaced; anything else there is the repository's own: refused.
+        if [[ -e "$target" ]]; then
+          [[ -f "$target/.sentomaru-sdk" ]] || { echo "::error::plugin-dir exists and was not placed by this Action: $PLUGIN_DIR"; exit 2; }
+          rm -rf "$target"
+        fi
+        mkdir -p "$(dirname "$target")"
+        cp -R "$dest/plugin/sentomaru_flutter-$PLUGIN_VERSION" "$target"
+        printf 'sentomaru_flutter %s, verified with sentomaru-sdk %s\n' "$PLUGIN_VERSION" "$SDK_VERSION" > "$target/.sentomaru-sdk"
+        echo "SENTOMARU_SDK_REPO=$dest/maven" >> "$GITHUB_ENV"
+        { echo "plugin-path=$target"; echo "sdk-repo=$dest/maven"; } >> "$GITHUB_OUTPUT"
+        echo "### Sentomaru SDK $SDK_VERSION e plugin $PLUGIN_VERSION conferidos (CodeArtifact)" >> "$GITHUB_STEP_SUMMARY"

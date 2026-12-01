@@ -183,6 +183,58 @@ class SignalsCollector @JvmOverloads constructor(
             CallActiveDetector(clock, env),
         )
 
+        /** D-19: catalog `budgetMs` of `native_instrumentation`. Provisional until measured on a device. */
+        const val INSTRUMENTATION_BUDGET_MS = 25L
+
+        /**
+         * D-19 native instrumentation detector (catalog 1.16.0), consultive and opt-in: never part of the other lists.
+         * Reads `/proc/self/{status,maps,task}` and one local TCP probe; only fixed indicator codes leave the detector.
+         * Use with a deadline, e.g. `deadlineMs = RASP_DEADLINE_MS + INSTRUMENTATION_BUDGET_MS`.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun instrumentationDetectors(clock: Clock = Clock.systemUTC()): List<SignalDetector> =
+            listOf(NativeInstrumentationDetector(clock))
+
+        /** Android RASP: catalog `budgetMs` of `native_injection`. Provisional until measured on a device. */
+        const val INJECTION_BUDGET_MS = 10L
+
+        /**
+         * Android RASP native injection detector (catalog 1.19.0), consultive and opt-in: never part of the other lists. Reads
+         * `/proc/self/maps` and `LD_PRELOAD`; only fixed indicator codes leave the detector. Use with a deadline that adds
+         * [INJECTION_BUDGET_MS].
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun injectionDetectors(clock: Clock = Clock.systemUTC()): List<SignalDetector> =
+            listOf(NativeInjectionDetector(clock))
+
+        /** Android RASP: catalog `budgetMs` of `boot_integrity`. Provisional until measured on a device. */
+        const val BOOT_BUDGET_MS = 5L
+
+        /**
+         * Android RASP boot-chain detector (catalog 1.20.0), consultive and opt-in: never part of the other lists. Reads
+         * `/proc/cmdline` and `/sys/fs/selinux/enforce`; only fixed indicator codes leave the detector. Use with a deadline
+         * that adds [BOOT_BUDGET_MS].
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun bootDetectors(clock: Clock = Clock.systemUTC()): List<SignalDetector> =
+            listOf(BootIntegrityDetector(clock))
+
+        /** Android RASP: catalog `budgetMs` of `app_virtualized`. Provisional until measured on a device. */
+        const val VIRTUAL_BUDGET_MS = 3L
+
+        /**
+         * Android RASP virtual-container detector (catalog 1.21.0), consultive and opt-in: never part of the other lists. Reads
+         * only what the app's own Context reports; only fixed indicator codes leave the detector. Use with a deadline that adds
+         * [VIRTUAL_BUDGET_MS].
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun virtualDetectors(clock: Clock = Clock.systemUTC()): List<SignalDetector> =
+            listOf(AppVirtualizedDetector(clock))
+
         private fun isAndroidMainThread(): Boolean = Looper.getMainLooper()?.isCurrentThread == true
     }
 

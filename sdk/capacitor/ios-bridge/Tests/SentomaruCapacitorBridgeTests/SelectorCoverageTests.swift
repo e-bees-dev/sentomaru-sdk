@@ -35,12 +35,15 @@ final class SelectorCoverageTests: XCTestCase {
     func testShimImplementsExactlyTheContract() throws {
         let text = try String(contentsOf: Self.packageRoot.appendingPathComponent("Shim/SentomaruCapacitorPlugin.swift"), encoding: .utf8)
         let found = try matches(#"@objc func (\w+)\(_ call: CAPPluginCall\)"#, in: text)
-        XCTAssertEqual(found, try contractMethods())
+        // `call` is the single entry the JS facade uses (src/native.ts); the rest is exactly the contract.
+        XCTAssertTrue(found.contains("call"))
+        XCTAssertEqual(found.subtracting(["call"]), try contractMethods())
     }
 
     func testManifestRegistersExactlyTheContract() throws {
         let text = try String(contentsOf: Self.packageRoot.appendingPathComponent("CocoaPodsBridge/SentomaruCapacitorPluginBridge.m"), encoding: .utf8)
         let found = try matches(#"CAP_PLUGIN_METHOD\((\w+),"#, in: text)
-        XCTAssertEqual(found, try contractMethods())
+        XCTAssertTrue(found.contains("call"))
+        XCTAssertEqual(found.subtracting(["call"]), try contractMethods())
     }
 }

@@ -77,6 +77,12 @@ object AssetEncryption : Control {
     const val TOTAL_TOO_LARGE = "assets-total-too-large"
     const val STRINGS_INVALID = "strings-invalid"
     const val READ_LINE = "asset-encryption-read-line"
+    /** A release (non-debuggable) input: the runtime ignores `allowPlainFallback = true` there (F1, decision of 30/11/2026). */
+    const val PLAIN_FALLBACK = "asset-encryption-plain-fallback"
+
+    internal fun plainFallbackWarning(debuggable: Boolean): String? =
+        if (debuggable) null else "this input is not debuggable: the reader ignores allowPlainFallback = true in it and refuses " +
+            "a plain file with not-sealed. The CLI cannot see the app's configuration; remove the option from the release configuration"
 
     /** `K_fmt` = SHA-256("Sentomaru sealed assets format v1 public constant"): public by design (in every reader). */
     internal val K_FMT: ByteArray = MessageDigest.getInstance("SHA-256")
@@ -136,6 +142,7 @@ object AssetEncryption : Control {
         try {
             context.warn(READ_LINE, "the app must read the sealed files through the SDK (SentomaruSealed) or the plugin; " +
                 "the originals are removed, so a plain read fails")
+            plainFallbackWarning(artifact.manifest.debuggable)?.let { context.warn(PLAIN_FALLBACK, it) }
             val prefix = if (artifact.kind == ArtifactKind.AAB) "base/" else ""
             val config = artifact.kind == ArtifactKind.AAB && ZipFile(file).use { assetsConfig(it, parsed, plannedNames(parsed)) != null }
             return ControlPlan(id, version, "planned", changes(parsed, prefix, config), evidence = evidence(section, parsed, plain, null))
@@ -323,6 +330,29 @@ object AssetEncryption : Control {
 
     override fun apply(section: JsonObject, edit: AabEdit, context: ControlContext): List<Change> =
         apply(section, edit, ::secureBytes, context.lab)
+
+    override val appliesToApk = true
+
+    /**
+     * An APK (G-03b3 extension): the same sealed format, with the entries at the archive root (`assets/…`, no `base/`
+     * prefix) and no `assets.pb` to update. The new entries go in name order where the last entry of `assets/` is.
+     */
+    override fun applyApk(section: JsonObject, edit: ApkEdit, context: ControlContext): List<Change> {
+        val parsed = parse(section)
+        val artifact = edit.artifact
+        val file = artifact.file ?: throw ProtectException(ErrorCode.INTERNAL, "$id: artifact without its file")
+        val plain = inspect(file, artifact, parsed, context.lab)
+        try {
+            val sealed = Sealer.seal(artifact.manifest.packageName, artifact.manifest.versionCode!!, parsed, plain.files, ::secureBytes)
+            val anchor = edit.entries.last { !it.isDirectory && it.name.startsWith("assets/") }.name
+            for (path in parsed.all) edit.remove(path)
+            for ((name, bytes) in sealed.toSortedMap()) edit.add(anchor, name, bytes)
+            edit.evidence[id] = evidence(section, parsed, plain, sealed.values.sumOf { it.size.toLong() })
+            return changes(parsed, "", false)
+        } finally {
+            plain.clear()
+        }
+    }
 
     /** [apply] with the randomness source of this call: [secureBytes] in the CLI, a fixed one in the vector tests. */
     internal fun apply(section: JsonObject, edit: AabEdit, random: (Int) -> ByteArray, lab: Boolean = false): List<Change> {

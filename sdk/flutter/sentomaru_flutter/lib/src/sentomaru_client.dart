@@ -21,6 +21,7 @@ class SentomaruClient {
   bool _eventsCreated = false;
   StreamSubscription<Object?>? _platformEvents;
   int _eventSequence = 0;
+  int _lifecycle = 0; // LIFE-02: bumped by reset(); an enroll/rotate answer from before it is late
 
   /// The client starts uninitialized; only [initialize] (after the native side accepted the config) sets it.
   SentomaruClient({SentomaruFlutterPlatform? platform}) : _platform = platform ?? SentomaruFlutterPlatform.instance {
@@ -81,11 +82,13 @@ class SentomaruClient {
     bool strongBox = false,
     bool requiresHardware = false,
   }) async {
+    final lifecycle = _lifecycle;
     final grant = await _platform.enroll(
       challenge,
       strongBox: strongBox,
       requiresHardware: requiresHardware,
     );
+    _throwIfLogoutHappened(lifecycle);
     _stateController.add(InstallationState.enrolled);
     return grant;
   }
@@ -100,11 +103,13 @@ class SentomaruClient {
     bool strongBox = false,
     bool requiresHardware = false,
   }) async {
+    final lifecycle = _lifecycle;
     final grant = await _platform.rotate(
       challenge,
       strongBox: strongBox,
       requiresHardware: requiresHardware,
     );
+    _throwIfLogoutHappened(lifecycle);
     _stateController.add(InstallationState.enrolled);
     return grant;
   }
@@ -127,8 +132,20 @@ class SentomaruClient {
     );
   }
 
+  /// LIFE-02: an enrollment or rotation answer that arrives after [reset] (logout, account switch) belongs to the
+  /// previous session: it is dropped with `cancelled`, so the state stream never says `enrolled` after the logout.
+  void _throwIfLogoutHappened(int lifecycle) {
+    if (lifecycle != _lifecycle) {
+      throw const SentomaruException(
+        SentomaruErrorCode.cancelled,
+        'The answer arrived after reset(); it was dropped.',
+      );
+    }
+  }
+
   /// Resets local installation keys and credentials.
   Future<void> reset() async {
+    _lifecycle++;
     await _platform.reset();
     _stateController.add(InstallationState.notEnrolled);
   }
@@ -173,8 +190,11 @@ class SentomaruClient {
   /// J-04r: renews the grant now, signed by the installation key (no new attestation); returns the new session id.
   /// Needs [SentomaruConfig.renewalUrl]. The Dio interceptor calls it once on `session-expired`; renewal before a grant
   /// expires happens natively inside [sign].
-  Future<String> renewSession() async {
-    return _platform.renewSession();
+  ///
+  /// [expectedSessionId] (LIFE-02): the session of the request the consumer answered `session-expired` about. When the
+  /// installation holds another grant now (logout, account switch) nothing is renewed and this throws `cancelled`.
+  Future<String> renewSession({String? expectedSessionId}) async {
+    return _platform.renewSession(expectedSessionId: expectedSessionId);
   }
 
   /// D-12e: whether [reattestIfDue] would ask now: no completed reattestation nor server "not now" within its wait.

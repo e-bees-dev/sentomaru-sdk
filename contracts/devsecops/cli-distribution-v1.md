@@ -30,6 +30,27 @@ python3 verify_cli.py --dist sentomaru-dist --version 0.2.0 \
   --dest sentomaru-cli
 ```
 
+### Pinos do cosign v3.1.3 (linux e darwin)
+
+O `--cosign-sha256` é o SHA-256 do binário do cosign que o cliente baixou de `https://github.com/sigstore/cosign/releases/download/v3.1.3/<nome>`. A versão é a mesma para todas as plataformas.
+
+| Binário | SHA-256 |
+|---|---|
+| `cosign-linux-amd64` | `4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71` |
+| `cosign-darwin-arm64` | `5cf948c2f4dfe59687bdd0b8523709067383e03982cc543475c8a7dc70e92a76` |
+| `cosign-darwin-amd64` | `2347488e5d5b25336644024dfeca5601b190e91197a71a917bda44744aff106c` |
+
+**Estado da conferência (29/11/2026): assinatura da lista não verificada nesta máquina.** Os valores de darwin vêm da lista `cosign_checksums.txt` da release oficial e batem com o digest que o GitHub calcula para cada arquivo (`gh release view v3.1.3 --repo sigstore/cosign`, dois canais do mesmo servidor). O de linux é o pino que já valia e bate com a mesma lista. O binário `cosign-darwin-arm64` baixado tem o SHA-256 da tabela; o `amd64` não foi baixado. O que **não** foi feito: verificar a assinatura da própria lista. Tentativas de rodar um cosign para isso, no Mac e num contêiner descartável, foram negadas pelo controle de permissão da sessão; ninguém verificou. Até alguém verificar, estes dois pinos valem como "copiados da lista oficial", não como "conferidos contra a assinatura dela".
+
+**Procedimento (repetir a cada troca de versão do cosign; quem verifica: a coordenação, ou o dono, numa máquina onde rodar o cosign linux pinado seja permitido):**
+
+1. Baixe só de `https://github.com/sigstore/cosign/releases/download/<versão>/`: `cosign_checksums.txt`, `cosign_checksums.txt.sigstore.json` e `cosign-linux-amd64`. Confira o SHA-256 de `cosign-linux-amd64` contra o pino da tabela acima, **antes** de executá-lo (o pino atual vem deste contrato e dos fluxos do repositório; numa versão nova, o pino novo só vale depois do passo 3).
+2. Num contêiner descartável (`docker run --rm --platform linux/amd64`, imagem fixada por digest, montando só a pasta com os três arquivos, somente leitura), rode:
+   `cosign verify-blob --bundle cosign_checksums.txt.sigstore.json --certificate-identity keyless@projectsigstore.iam.gserviceaccount.com --certificate-oidc-issuer https://accounts.google.com cosign_checksums.txt`
+   Esperado: `Verified OK`. O certificado do bundle de 3.1.3 traz exatamente essa identidade e esse emissor; numa versão nova, leia-os do bundle antes de confiar neles. Qualquer outra saída: pare, não atualize pino nenhum.
+3. Só com `Verified OK`, copie da lista para a tabela as linhas `cosign-linux-amd64`, `cosign-darwin-arm64` e `cosign-darwin-amd64`, confira com o digest do GitHub (`gh release view <versão> --repo sigstore/cosign --json assets`) e troque "não verificada" pela data e por quem verificou.
+4. Atualize no mesmo commit os lugares que repetem o pino de linux (`tools/shield/common.py`, `verification/shield_kms/tools.json`, os fluxos em `.github/workflows/`, `CLI_PIPELINE.md`, os testes de `verification/devsecops/`); o CI do repositório confere que eles são iguais.
+
 Antes de tudo, os quatro arquivos são copiados para um diretório privado (0700) e só essa cópia é conferida, hasheada
 e extraída: um arquivo trocado em `--dist` durante a conferência não muda nada. Ordem: `verify_release.py` (cosign e chave iguais aos pinos; bundle de assinatura de mensagem sobre o statement;
 statement estrito; cada arquivo com digest de um sujeito; `repository` = `e-bees-dev/Sentomaru`, `ref` =
@@ -55,8 +76,17 @@ repositório, e que os guias trazem a linha da release publicada.
 | 0.5.0 | `a5a8df9e6d39710267abbfdac6223eada67d551255c8cf7bb4dbb4f245bedae5` | `106682c3f9a1e0195d1fb12ae6c6e60a7452008eed34bdddf1b496e100b74b0c` |
 | 0.6.0 | `a5a8df9e6d39710267abbfdac6223eada67d551255c8cf7bb4dbb4f245bedae5` | `66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2` |
 | 0.6.1 | `443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b` | `66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2` |
+| 0.6.2 | `443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b` | `66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2` |
+| 0.6.3 | `443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b` | `66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2` |
+| 0.6.4 | `443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b` | `66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2` |
 
 **Linha 0.6.1 (publicada em 8/11/2026, run 42526346854, commit `c4cfa8d6`):** o `verify_cli.py` (`443b68e4…`) lê a classe do runner assinada (item 36: `runner-shape`, `--require-runner`, `--expect-runner-environment`, aviso `cli-notice: runner-not-asserted` no stderr); o `verify_release.py` é o da 0.6.0 (`66192c65…`) e os controles são os da 0.6.0. O zip publicado tem SHA-256 `4ec358940ac289bf45a82ff6e01581468391f131c8ece3bc72e77b8863dd0113` (digest do ativo no release `cli-v0.6.1` do GitHub). A linha 0.6.0 acima não muda (bytes publicados). A linha 0.6.1 é fixa desde a publicação.
+
+**Linha 0.6.2 (publicada em 17/11/2026, run 44138346049, commit `2c9bb54e7`; `invocationId` do statement 44138346049, classe do runner assinada no statement):** `verify_cli.py` (`443b68e4…`) e `verify_release.py` (`66192c65…`) são os da 0.6.1 e os controles de `Controls.all` são os mesmos seis. O zip publicado tem SHA-256 `4e38c94fef3135da8a03dcee7df57b4350b4e754315a854ebca293335e7e71a8` (linha do `SHA256SUMS` do bucket e digest do ativo no release `cli-v0.6.2` do GitHub; o DEX do runtime do statement é `836bae92…`, o da 0.6.1). A linha 0.6.1 acima não muda (bytes publicados). **O que a 0.6.2 faz com APK:** a execução real aceita **APK** de entrada (G-03b3) com `runtime-injection` e `ui-shield`; saída `<entrada>.protected.apk` assinada com apksig (`--sign keystore`) ou sem assinatura (`--sign none`); `--sign openbao` com APK sai 2; `asset-encryption` e `network-pinning` em APK respondem `control-failed` (6). O relatório de proteção (gerador e esquema) só cobre AAB. Prova em aparelho do APK protegido: **não feita**. Esta linha foi escrita depois da publicação: até 20/11/2026 o contrato e os guias a davam como "preparada"; a publicação em si não foi verificada por terceiro neste registro (Q13 do dossiê de 19/11). O `asset-encryption` em APK **não** está na 0.6.2: vai na `cli-v0.6.3` (ver a linha 0.6.3 abaixo). O S3 não sobrescreve, e uma segunda execução do `cli-release.yml` com `version=0.6.2` (18/11, run 44373608568) foi recusada por isso.
+
+**Linha 0.6.3 (publicada e verificada em 21/11/2026, run 44894548679, commit `5c87e92e6`; preparada em 20/11/2026):** `verify_cli.py` (`443b68e4…`) e `verify_release.py` (`66192c65…`) são os da 0.6.2 e os controles de `Controls.all` são os mesmos seis. O `BUILD` do `Main.kt` é 0.6.3. O zip publicado tem SHA-256 `e4d4d960cea73cafb9122060d2c5ac73541ffaea3976073cb7f6cb36a55613e0` (conferido igual no bucket e no espelho do GitHub pelo modo `verificar` de `ops/release/dono-publicar-cli.sh`, com o cosign v3.1.3 de darwin e o pino do binário informado por `COSIGN_SHA256`). **Mudança de comportamento:** a execução real com **APK** de entrada passa a aplicar também o `asset-encryption` (formato selado v1, entradas na raiz do APK, originais removidos, sem `assets.pb`); `network-pinning` em APK segue `control-failed`. O relatório de proteção continua só com AAB. Prova em aparelho: roteiro em `docs/devsecops/PROVA_APK_APARELHO.md`, **não executada**; a publicação saiu mesmo assim porque a conferência do script casou a linha-modelo `Resultado: aprovada (CLI 0.6.3)` do bloco de código do roteiro, não um resultado registrado (falha da conferência, registrada em `docs/devsecops/RELEASE_CLI_0_6_3.md`). Publicação: `docs/devsecops/PUBLICAR_CLI_0_6_3.md` e `ops/release/dono-publicar-cli.sh`. A linha 0.6.2 acima não muda.
+
+**Linha 0.6.4 (preparada em 23/11/2026; NÃO publicada):** `verify_cli.py` (`443b68e4…`) e `verify_release.py` (`66192c65…`) são os da 0.6.3. O `BUILD` do `Main.kt` é 0.6.4 e `Controls.all` lista sete controles: o `device-signals` saiu do laboratório (decidido em 23/11/2026). O DEX do runtime é o da 0.6.3 (`630568915c8f…`). Sem zip, sem `SHA256SUMS` e sem statement até a release, que é ato do dono; o "Estado" no topo continua na `cli-v0.6.3`.
 
 A linha 0.5.0 é a da release `cli-v0.5.0`, **publicada** em 30/10/2026 (escrita na D-08f, 27/10/2026, e fixa desde a publicação). O `verify_cli.py` não mudou; o
 `verify_release.py` mudou em 30/10/2026 (gerador do relatório de proteção 1.0.5): copia o cosign uma vez para o
@@ -76,6 +106,9 @@ código é o `Controls.all` e que o perfil de exemplo do guia só usa controles 
 | 0.5.0 | `runtime-injection`, `network-signing`, `build-obfuscation`, `asset-encryption`, `network-pinning` |
 | 0.6.0 | `runtime-injection`, `network-signing`, `build-obfuscation`, `asset-encryption`, `network-pinning`, `ui-shield` |
 | 0.6.1 | `runtime-injection`, `network-signing`, `build-obfuscation`, `asset-encryption`, `network-pinning`, `ui-shield` |
+| 0.6.2 | `runtime-injection`, `network-signing`, `build-obfuscation`, `asset-encryption`, `network-pinning`, `ui-shield` |
+| 0.6.3 | `runtime-injection`, `network-signing`, `build-obfuscation`, `asset-encryption`, `network-pinning`, `ui-shield` |
+| 0.6.4 | `runtime-injection`, `network-signing`, `build-obfuscation`, `asset-encryption`, `network-pinning`, `ui-shield`, `device-signals` |
 
 A linha 0.5.0 ganhou `network-pinning` na D-07f (27/10/2026), antes da publicação (a `cli-v0.5.0` saiu em 30/10/2026 com a linha completa); quem
 construiu a CLI do repositório entre a D-08f e a D-07f viu a lista sem `network-pinning`.
@@ -101,7 +134,7 @@ A chave pública é salva pelo cliente com o nome neutro `release-key.pub` (o ar
 Uma chave nova (`-g2`, ou a futura chave de produção) entra por PR com o PEM novo e o seu pino neste contrato; a
 antiga continua publicada para verificar releases antigos. O cliente recebe o **novo pino** pelo canal do contrato,
 troca `SENTOMARU_RELEASE_KEY_SHA256` (e a chave salva como `release-key.pub`), e releases novos só verificam com o pino
-novo. Uma chave retirada por comprometimento é removida e anunciada: o pino dela sai de todos os jobs. Um pino que
+novo. O verificador confere **uma** chave e **um** pino por execução: um release da chave nova não passa com o pino antigo, e o novo pino é entregue **antes** do primeiro release da chave nova, com a versão a partir da qual vale; o cliente guarda um par por geração enquanto usar releases de gerações diferentes. Uma chave retirada por comprometimento é removida e anunciada: o pino dela sai de todos os jobs. Um pino que
 chegue junto com os arquivos do release nunca é aceito.
 
 ## Action (G-01)
@@ -111,7 +144,7 @@ chegue junto com os arquivos do release nunca é aceito.
 guarda `<out>/report.json` como artefato (sempre) e falha com o código de saída da CLI; publica `exit-code` e `code` (primeiro erro do relatório) também quando a CLI recusa, e com `fail: "false"` só publica sem falhar o passo. Uma
 distribuição que não verifica falha **antes** de a CLI rodar. Fixe a Action por SHA de commit (`uses:
 e-bees-dev/sentomaru-sdk/actions/protect@<sha>`). A execução real (`dry-run: "false"`: AAB com `sign: openbao`, G-03e2,
-`keystore` ou `none`) exige `SENTOMARU_BUILDER_TOKEN` e `SENTOMARU_API` no ambiente do job; a entrada APK (G-03b3) está no código, sem release.
+`keystore` ou `none`) exige `SENTOMARU_BUILDER_TOKEN` e `SENTOMARU_API` no ambiente do job; a entrada APK (G-03b3) está na `cli-v0.6.2` publicada (`runtime-injection` e `ui-shield`); o `asset-encryption` em APK entra na `cli-v0.6.3` (publicada em 21/11/2026).
 
 ### Download dentro da Action (G-05)
 

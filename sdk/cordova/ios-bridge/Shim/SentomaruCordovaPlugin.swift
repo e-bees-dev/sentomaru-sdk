@@ -11,15 +11,64 @@ import SentomaruCordovaBridge
 public class SentomaruCordovaPlugin: CDVPlugin {
     private let bridge = SentomaruHybridBridge()
 
+    /// CDVPluginResult has one initializer per JSON-ish type and none for `Any?`: pick it by the value's dynamic type.
+    private static func okResult(_ value: Any?) -> CDVPluginResult {
+        switch value {
+        case nil: return CDVPluginResult(status: CDVCommandStatus.ok)
+        case let v as String: return CDVPluginResult(status: CDVCommandStatus.ok, messageAs: v)
+        case let v as Bool: return CDVPluginResult(status: CDVCommandStatus.ok, messageAs: v)
+        case let v as Int: return CDVPluginResult(status: CDVCommandStatus.ok, messageAs: v)
+        case let v as Double: return CDVPluginResult(status: CDVCommandStatus.ok, messageAs: v)
+        case let v as [Any]: return CDVPluginResult(status: CDVCommandStatus.ok, messageAs: v)
+        case let v as [AnyHashable: Any]: return CDVPluginResult(status: CDVCommandStatus.ok, messageAs: v)
+        default: return CDVPluginResult(status: CDVCommandStatus.ok, messageAs: String(describing: value))
+        }
+    }
+
     private func dispatch(_ method: String, _ command: CDVInvokedUrlCommand) {
         let options = SentomaruCordovaReply.options(from: command.arguments)
+        let box = CommandBox(plugin: self, command: command)
         bridge.handle(method, options) { reply in
             let result: CDVPluginResult
             switch SentomaruCordovaReply.status(for: reply.kind) {
-            case .ok: result = CDVPluginResult(status: CDVCommandStatus_OK, messageAs: reply.value)
-            case .error: result = CDVPluginResult(status: CDVCommandStatus_ERROR, messageAs: reply.code ?? "ChannelError")
+            case .ok: result = SentomaruCordovaPlugin.okResult(reply.value)
+            case .error: result = CDVPluginResult(status: CDVCommandStatus.error, messageAs: reply.code ?? "ChannelError")
             }
-            self.commandDelegate.send(result, callbackId: command.callbackId)
+            box.plugin.commandDelegate.send(result, callbackId: box.command.callbackId)
+        }
+    }
+
+    /// CDVInvokedUrlCommand and the plugin are not Sendable; Cordova answers a command from any thread, the box only carries them into the bridge's @Sendable reply.
+    private struct CommandBox: @unchecked Sendable { let plugin: SentomaruCordovaPlugin; let command: CDVInvokedUrlCommand }
+
+    /// The text entry (`SentomaruTextBridge`): it turns the contract's canonical Base64 `body` into `Data` and shapes the reply.
+    private lazy var text = SentomaruTextBridge(core: bridge)
+
+    /// The entry the JS facade uses (www/bridge.js `fromExec`): ONE action `call` with `[method, args]`, answering `{value}` like the
+    /// Android plugin, and `{code, message}` on an error (`sign.body` crosses as canonical Base64 text, so it goes through the text bridge).
+    /// The per-method selectors below stay for callers that use them; both end in the same core.
+    @objc(call:) func call(_ command: CDVInvokedUrlCommand) {
+        guard let method = command.arguments.first as? String, !method.isEmpty else {
+            commandDelegate.send(CDVPluginResult(status: CDVCommandStatus.error, messageAs: ["code": "ChannelError", "message": "method missing"]),
+                                 callbackId: command.callbackId)
+            return
+        }
+        let args = (command.arguments.count > 1 ? command.arguments[1] as? [String: Any] : nil) ?? [:]
+        guard let data = try? JSONSerialization.data(withJSONObject: args, options: []), let json = String(data: data, encoding: .utf8) else {
+            commandDelegate.send(CDVPluginResult(status: CDVCommandStatus.error, messageAs: ["code": "InvalidRequest:PARAMS", "message": "args is not JSON"]),
+                                 callbackId: command.callbackId)
+            return
+        }
+        let box = CommandBox(plugin: self, command: command)
+        text.call(method, argsJSON: json) { reply in
+            let object = reply.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0, options: []) } as? [String: Any]
+            let result: CDVPluginResult
+            if let code = object?["code"] as? String {
+                result = CDVPluginResult(status: CDVCommandStatus.error, messageAs: ["code": code, "message": (object?["message"] as? String) ?? code])
+            } else {
+                result = CDVPluginResult(status: CDVCommandStatus.ok, messageAs: ["value": object?["value"] ?? NSNull()])
+            }
+            box.plugin.commandDelegate.send(result, callbackId: box.command.callbackId)
         }
     }
 

@@ -110,8 +110,23 @@ class InterceptorFakePlatform implements SentomaruFlutterPlatform {
   @override
   Future<ReattestationOutcome> reattest({bool strongBox = false}) async => const ReattestationUnsupported();
 
+  /// The session the native side holds now; a test changes it to play a logout or an account switch.
+  String? currentSession = 'sess-1';
+
   @override
-  Future<String?> sessionId() async => 'sess-1';
+  Future<String?> sessionId() async {
+    final answer = currentSession;
+    afterSessionId?.call(); // a switch right after the interceptor's own check, before it calls renewSession
+    return answer;
+  }
+
+  void Function()? afterSessionId;
+
+  /// Runs right after a renewal succeeded, before the interceptor resends (an account switch in that gap).
+  void Function()? afterRenew;
+
+  /// The `expectedSessionId` the last renewSession call carried.
+  String? lastSignedSession;
 
   /// J-04r: renewals answered by the fake (count) and whether the next renewal fails.
   int renewals = 0;
@@ -121,11 +136,18 @@ class InterceptorFakePlatform implements SentomaruFlutterPlatform {
   SentomaruException? renewalError;
 
   @override
-  Future<String> renewSession() async {
+  Future<String> renewSession({String? expectedSessionId}) async {
+    lastSignedSession = expectedSessionId;
+    // As the native side: another grant than the one the answer was about = nothing renewed, `Cancelled`.
+    if (expectedSessionId != null && expectedSessionId != currentSession) {
+      throw const SentomaruException(SentomaruErrorCode.cancelled, 'Cancelled');
+    }
     renewals++;
     final error = renewalError;
     if (error != null) throw error;
     if (renewalFails) throw const SentomaruException(SentomaruErrorCode.channelError, 'renewal failed');
+    currentSession = 'sess-2'; // the native side now holds the renewed grant
+    afterRenew?.call();
     return 'sess-2';
   }
 }
@@ -733,6 +755,46 @@ void main() {
       expect(a.seen.last.extra['sentomaru_renewed'], isTrue);
     });
 
+    test('LIFE-02: a late session-expired after an account switch or a logout renews and resends nothing', () async {
+      for (final newSession in <String?>['sess-9', null]) {
+        final (d, a, platform) = await scripted(renewing, [(403, '{"code":"session-expired"}'), (200, '{"ok":true}')]);
+        a.onFetch = () => platform.currentSession = newSession;
+        await expectLater(d.post('https://api.ebees.com.br/v1/demandas/1/concluir', data: {'x': 1}, options: op()),
+            throwsA(isA<DioException>().having((e) => e.response?.statusCode, 'status', 403)));
+        expect(platform.renewals, 0, reason: 'session now: $newSession');
+        expect(a.seen.length, 1);
+        expect(platform.signedCalls.length, 1);
+      }
+    });
+
+    test('LIFE-02: an account switch between the interceptor guard and renewSession renews nothing and resends nothing', () async {
+      final (d, a, platform) = await scripted(renewing, [(403, '{"code":"session-expired"}'), (200, '{"ok":true}')]);
+      platform.afterSessionId = () => platform.currentSession = 'sess-9';
+      await expectLater(d.post('https://api.ebees.com.br/v1/demandas/1/concluir', data: {'x': 1}, options: op()),
+          throwsA(isA<DioException>().having((e) => e.response?.statusCode, 'status', 403)));
+      expect(platform.lastSignedSession, 'sess-1', reason: 'the session of the answer travels to the native call');
+      expect(platform.renewals, 0);
+      expect(a.seen.length, 1);
+      expect(platform.signedCalls.length, 1);
+    });
+
+    test('LIFE-02: an account switch between the renewal and the resend sends nothing under the new grant', () async {
+      final (d, a, platform) = await scripted(renewing, [(403, '{"code":"session-expired"}'), (200, '{"ok":true}')]);
+      platform.afterRenew = () => platform.currentSession = 'sess-9';
+      await expectLater(d.post('https://api.ebees.com.br/v1/demandas/1/concluir', data: {'x': 1}, options: op()),
+          throwsA(isA<DioException>().having((e) => e.response?.statusCode, 'status', 403)));
+      expect(platform.renewals, 1);
+      expect(a.seen.length, 1, reason: 'no resend');
+      expect(platform.signedCalls.length, 1);
+    });
+
+    test('LIFE-02: renewSession carries the signed session on the current-session path', () async {
+      final (d, _, platform) = await scripted(renewing, [(403, '{"code":"session-expired"}'), (200, '{"ok":true}')]);
+      await d.post('https://api.ebees.com.br/v1/demandas/1/concluir', data: {'x': 1}, options: op());
+      expect(platform.lastSignedSession, 'sess-1');
+      expect(platform.renewals, 1);
+    });
+
     test('a second session-expired goes back to the caller (no loop)', () async {
       final (d, a, platform) = await scripted(renewing, [(403, '{"code":"session-expired"}'), (403, '{"code":"session-expired"}')]);
       await expectLater(d.post('https://api.ebees.com.br/v1/demandas/1/concluir', data: {'x': 1}, options: op()),
@@ -815,12 +877,15 @@ void main() {
 class _ScriptedAdapter implements HttpClientAdapter {
   final List<(int, String)> answers;
   final List<RequestOptions> seen = [];
+  /// Runs while the request is on the wire, before the answer (a logout or an account switch "in flight").
+  void Function()? onFetch;
   _ScriptedAdapter(this.answers);
 
   @override
   Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     if (requestStream != null) await requestStream.drain<void>();
     seen.add(options);
+    onFetch?.call();
     final (status, body) = answers[seen.length - 1];
     return ResponseBody.fromString(body, status, headers: {
       Headers.contentTypeHeader: [Headers.jsonContentType],

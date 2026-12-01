@@ -8,7 +8,7 @@
   "properties": {
     "schemaVersion": { "const": "1" },
     "kind": { "const": "protect" },
-    "profileId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
+    "profileId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$" },
     "scope": {
       "type": "object",
       "additionalProperties": false,
@@ -148,6 +148,24 @@
             { "if": { "properties": { "mode": { "const": "listed_only" } } }, "then": { "properties": { "activities": { "minItems": 1 } } } },
             { "if": { "properties": { "mode": { "const": "all_activities" } } }, "then": { "properties": { "activities": { "maxItems": 0 } } } }
           ]
+        },
+        "device-signals": {
+          "$comment": "20/11/2026, behind SENTOMARU_LAB=1 (no device proof yet). Names the optional D-05 device signals (catalog 1.3.0) the app collects; the CLI writes the list as one meta-data in the init provider and the SDK, when linked, reads it. The injected runtime collects nothing. Structure only: 1 to 6 distinct ids. 01/12/2026 (plano 38, fase 3): the list is either Android ids (1 to 6) or iOS ids (1 to 4, the iOS SDK's SentomaruDeviceSignals.ids, written by the iOS cut of protect in the Info.plist), never both; the CLI refuses the other platform's ids for the artifact it protects.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "detectors"],
+          "properties": {
+            "version": { "type": "string", "pattern": "^[0-9]+$(?!\\n)" },
+            "detectors": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "anyOf": [
+                { "maxItems": 6, "items": { "enum": ["debugger_attached", "app_debuggable", "dev_settings_enabled", "root_artifacts", "emulator_indicated", "hook_framework_java"] } },
+                { "maxItems": 4, "items": { "enum": ["native_instrumentation", "binary_integrity", "jailbreak_artifacts", "dyld_injection"] } }
+              ]
+            }
+          }
         }
       },
       "additionalProperties": {

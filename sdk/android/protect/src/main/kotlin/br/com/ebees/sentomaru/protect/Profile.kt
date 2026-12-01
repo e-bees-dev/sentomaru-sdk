@@ -22,7 +22,7 @@ class Profile private constructor(val id: String, val scope: Scope, val controls
     companion object {
         const val MAX_BYTES = 1024 * 1024
         private val SLUG = Regex("""\A[a-z0-9_-]{2,32}\z""")
-        private val PROFILE_ID = Regex("""\A[a-z0-9][a-z0-9-]{1,62}\z""")
+        private val PROFILE_ID = Regex("""\A[a-z0-9][a-z0-9_-]{1,63}\z""") // 0276: the id rule shared with the Shield (plano 37, A6)
         private val CONTROL_ID = Regex("""\A[a-z][a-z0-9-]{2,40}\z""")
         private val VERSION = Regex("""\A[0-9]+\z""")
         private val TOP = setOf("schemaVersion", "kind", "profileId", "scope", "controls")

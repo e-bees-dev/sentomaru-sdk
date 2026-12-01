@@ -96,8 +96,10 @@ abstract class SentomaruFlutterPlatform extends PlatformInterface {
     throw UnimplementedError('sessionId() has not been implemented.');
   }
 
-  /// J-04r: renews the grant now (signed by the installation key) and returns the new session id.
-  Future<String> renewSession() {
+  /// J-04r: renews the grant now (signed by the installation key) and returns the new session id. [expectedSessionId] is
+  /// the session of the request the consumer answered `session-expired` about: when the grant is another one now
+  /// (logout, account switch) the native side marks and renews nothing and answers `Cancelled` (LIFE-02).
+  Future<String> renewSession({String? expectedSessionId}) {
     throw UnimplementedError('renewSession() has not been implemented.');
   }
 

@@ -58,3 +58,31 @@ test('the host override and the fallback follow the vector, for every situation'
   assert.equal(userMessage('cancelled', { locale: 'en' }), null);
   assert.equal(userMessage('defer', { locale: 'pt-BR' }), vectors.texts['pt-BR']);
 });
+
+// Contract with the API: the Matched vectors of contracts/web/web-request-signature-vectors-v1.json come from an independent implementation
+// (Python `cryptography`) and are read by the C# verifier. For each one the signer must write the same Signature-Input and Content-Digest, and the
+// signature base it signs (captured through the injectable `subtle`) must verify under the vector's own signature and public key.
+const vectorFile = JSON.parse(readFileSync(new URL('../../contracts/web/web-request-signature-vectors-v1.json', import.meta.url), 'utf8'));
+const matched = vectorFile.vectors.filter(v => v.outcome === 'Matched');
+const fromBase64 = text => Uint8Array.from(Buffer.from(text, 'base64'));
+
+test('the vector file has Matched vectors to compare with', () => {
+  assert.ok(matched.length >= 3);
+});
+
+for (const vector of matched) {
+  test(`signer output agrees with the independent vector: ${vector.name}`, async () => {
+    const pair = await generateSessionKey();
+    let signedBase;
+    const capturing = {
+      digest: (...args) => subtle.digest(...args),
+      sign: (algorithm, key, data) => { signedBase = data; return subtle.sign(algorithm, key, data); },
+    };
+    const url = `https://${vector.authority}${vector.path}${vector.query ? `?${vector.query}` : ''}`;
+    const headers = await signRequest({ keyPair: pair, keyId: vector.keyId, nonce: vector.nonce, method: vector.method, url, body: fromBase64(vector.body), created: Number(/;created=(\d+);/.exec(vector.signatureInput)[1]), subtle: capturing });
+    assert.equal(headers['Content-Digest'], vector.contentDigest);
+    assert.equal(headers['Signature-Input'], vector.signatureInput);
+    const publicKey = await subtle.importKey('spki', fromBase64(vector.key), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    assert.equal(await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, publicKey, fromBase64(unsigned(vector.signature).slice(1, -1)), signedBase), true, 'the vector signature verifies over the base the signer builds');
+  });
+}

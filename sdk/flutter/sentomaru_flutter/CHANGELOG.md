@@ -1,3 +1,35 @@
+## Não lançado
+
+- Corrigido (LIFE-02): uma resposta de `enroll` ou `rotate` que chegava depois de `reset()` (logout, troca de conta) fazia `stateChanges` anunciar `enrolled` de novo; agora é descartada com `SentomaruErrorCode.cancelled` e nada é emitido. Sem mudança de API. Testes Dart com plataforma falsa; o iOS ganhou testes equivalentes no SDK nativo.
+
+- Eventos de sinal no iOS (D-15c): o `EventChannel` `sentomaru_flutter/signal_events` passa a existir no iOS (`SignalEventsHub` e `SignalEventsStreamHandler`) e `signalEventsSupported` fica verdadeiro lá. Saem só os três ids de base que a ponte coleta, `root_indicated`, `debug_attached` e `emulator_detected`, na primeira observação e a cada mudança de estado enquanto o app escuta, com códigos fixos (`jb_path`, `sandbox_write`, `hooking_library`, `debugger_connected`, `partial`) e sem caminho nem texto. O vocabulário Dart do iOS (`iosEventTypes`, `iosEventReasonCodes`) é conferido contra `SignalEvents.swift`. Compatível: o Android não muda. Só lógica (testes Dart e Swift, `swift test` do SDK, pod compilado para o simulador); nada em aparelho, e os quatro ids opt-in do iOS seguem sem ponte.
+
+- `SentomaruException.attestationReason` (getter novo, compatível): o motivo (`app_id_mismatch`, `level_software`…) que o servidor manda no 422 `hardware-not-proven`, lido de ` attestation-reason=<token>` na mensagem de `ServerRejected` no Android; nulo em servidor/bridge antigo e no iOS. `serverCode` e `userMessage` não mudam. O lab imprime o token.
+
+- Sem mudança de API além do que está abaixo. Novos testes: paridade dos códigos de erro com o Android e o iOS
+  (`native_code_parity_test.dart`), vetores compartilhados do snapshot (`hybrid_vectors_test.dart`) e mapa de códigos
+  contra o contrato (`error_code_map_test.dart`). Exemplo copiável em `sample/lib/examples/`.
+
+- `SentomaruException.nativeCode` (campo novo, opcional, compatível): o código nativo como o plataforma o enviou
+  (`KeyUnavailable`, `StorageUnavailable`, `SignatureFormat`, `ServerRejected:INVALID`…). Os códigos que o enum não nomeia
+  continuam virando `SentomaruErrorCode.unknown`, e antes disso nada dizia qual era (a tela do app mostrava "sentomaru unknown").
+  Só um token curto passa; texto livre é descartado. Os valores do enum não mudam.
+- `SentomaruErrorCode.keyUnavailable` e `SentomaruErrorCode.storageUnavailable` (valores novos, **no fim do enum**: os ordinais
+  antigos não mudam). `KeyUnavailable` e `StorageUnavailable` da plataforma deixam de virar `unknown`; `nativeCode` segue
+  trazendo o token. `SentomaruException.userMessage()` dá o texto de `critical_operations_blocked` (situação
+  `attestation_failed`, a mesma de `keyInvalidated`), como o mapa `mobileCodes` do `user-message-vectors-v1` já mandava.
+  Quem fazia `switch` exaustivo no enum precisa tratar os dois valores novos.
+- Android: a falha inesperada de `enroll`/`rotate` (`ChannelError`) agora traz o nome da classe da exceção na mensagem
+  (`Native error ProviderException`), sem texto da exceção.
+
+## 1.0.0-rc.1 (candidato)
+
+Primeiro candidato do lançamento 1.0.0: SDK Android `1.0.0-rc.1` e plugin na mesma versão. Sem mudança de código nativo desde a `0.20.0-rc.7` (numeração reiniciada em todos os SDKs).
+
+## 0.20.0-rc.7 (candidato)
+
+SDK Android `0.2.0-rc.7`, sem mudança de código nativo desde a rc.6. Troca de versão do candidato.
+
 ## 0.20.0-rc.6 (candidato)
 
 SDK Android `0.2.0-rc.6`. Corrige a inscrição da chave de transação no Android, que nunca funcionou contra o servidor real.

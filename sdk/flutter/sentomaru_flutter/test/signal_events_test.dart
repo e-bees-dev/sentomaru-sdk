@@ -36,8 +36,15 @@ class _EventsPlatform extends SentomaruFlutterPlatform {
   @override
   Future<InstallationState> state() async => InstallationState.enrolled;
 
+  // The session the fake signs with; a renewal replaces it, as the native SDK does (the interceptor resends only when
+  // the current grant is the one the renewal produced, a6d418071).
+  String _session = 'sess-1';
+
   @override
-  Future<String> renewSession() async => 'sess-2';
+  Future<String?> sessionId() async => _session;
+
+  @override
+  Future<String> renewSession({String? expectedSessionId}) async => _session = 'sess-2';
 
   @override
   Future<SignedMessageHeaders> sign({
@@ -90,7 +97,10 @@ Map<String, Object?> _signal({
 }) =>
     {
       'kind': 'signal',
-      'type': type ?? SentomaruSignalEventsCatalog.eventTypes[id] ?? 'x',
+      'type': type ??
+          SentomaruSignalEventsCatalog.eventTypes[id] ??
+          SentomaruSignalEventsCatalog.iosEventTypes[id] ??
+          'x',
       'capabilityId': id,
       'capabilityVersion': version,
       'state': state,
@@ -131,6 +141,26 @@ void main() {
         parsedReasons[m.group(1)!] = {for (final c in RegExp(r'"([^"]+)"').allMatches(m.group(2)!)) c.group(1)!};
       }
       expect(parsedReasons, SentomaruSignalEventsCatalog.eventReasonCodes);
+    });
+
+    test('the iOS copy equals the three baseline ids of SignalEvents.swift (D-15c, iOS)', () {
+      final swift = File('../../ios/Sources/Sentomaru/SignalEvents.swift').readAsStringSync();
+      final types = RegExp(r'eventTypes: \[String: String\] = \[([\s\S]*?)\n    \]').firstMatch(swift)!.group(1)!;
+      final parsedTypes = {
+        for (final m in RegExp(r'"([a-z_]+)": "([a-z_]+)"').allMatches(types)) m.group(1)!: m.group(2)!,
+      };
+      final reasons = RegExp(r'eventReasonCodes: \[String: Set<String>\] = \[([\s\S]*?)\n    \]').firstMatch(swift)!.group(1)!;
+      final parsedReasons = {
+        for (final m in RegExp(r'"([a-z_]+)": \[([^\]]*)\]').allMatches(reasons))
+          m.group(1)!: {for (final c in RegExp(r'"([^"]+)"').allMatches(m.group(2)!)) c.group(1)!},
+      };
+      for (final id in SentomaruSignalEventsCatalog.iosEventTypes.keys) {
+        expect(parsedTypes[id], SentomaruSignalEventsCatalog.iosEventTypes[id], reason: id);
+        expect(parsedReasons[id], SentomaruSignalEventsCatalog.iosEventReasonCodes[id], reason: id);
+        expect(SentomaruSignalEventsCatalog.eventTypes, isNot(contains(id)), reason: 'disjoint from Android: $id');
+        expect(SentomaruSignalsCatalog.byId(id)?.source, 'client_observed', reason: id);
+      }
+      expect(SentomaruSignalEventsCatalog.iosEventReasonCodes.keys.toSet(), SentomaruSignalEventsCatalog.iosEventTypes.keys.toSet());
     });
 
     test('the server_response vocabulary equals ServerResponseCodes of SentomaruServerResponseEvent.kt (review R M-3)', () {
@@ -539,24 +569,40 @@ void main() {
       MethodChannelSentomaruFlutter.resetSignalEventsForTesting();
     });
 
-    test('iOS: no signal events, signalEventsSupported false, the channel is never touched', () async {
+    test('iOS: the EventChannel carries the three baseline ids; an Android id and a code outside the iOS vocabulary are dropped', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      var listened = 0;
+      MethodChannelSentomaruFlutter.resetSignalEventsForTesting();
+      var listened = 0, cancelled = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockStreamHandler(
         eventChannel,
-        MockStreamHandler.inline(onListen: (args, sink) => listened++),
+        MockStreamHandler.inline(
+          onListen: (args, sink) {
+            listened++;
+            sink.success(_signal(id: 'root_indicated', state: 'DETECTED', codes: ['jb_path', 'hooking_library']));
+            sink.success(_signal(id: 'debug_attached', state: 'DETECTED', codes: ['debugger_connected']));
+            sink.success(_signal(id: 'emulator_detected', state: 'UNKNOWN', codes: ['partial']));
+            sink.success(_signal(id: 'root_artifacts', state: 'DETECTED', codes: ['su_path'])); // an Android id would still parse
+            sink.success(_signal(id: 'root_indicated', state: 'DETECTED', codes: ['su_path'])); // not in the iOS vocabulary
+            sink.success(_signal(id: 'debug_attached', type: 'debugger', codes: [])); // wrong type
+          },
+          onCancel: (_) => cancelled++,
+        ),
       );
       final platform = MethodChannelSentomaruFlutter();
       final client = SentomaruClient(platform: platform);
-      expect(platform.signalEventsSupported, isFalse);
-      expect(client.signalEventsSupported, isFalse);
+      expect(platform.signalEventsSupported, isTrue);
+      expect(client.signalEventsSupported, isTrue);
       final got = <SentomaruSignalEvent>[];
       final sub = client.signalEvents.listen(got.add);
-      serverResponseSinks[client]!(401, {'code': 'challenge-required', 'challengeKind': 'step_up'}); // Dio still reports
       await pumpEventQueue();
-      expect(listened, 0);
-      expect(got.map((e) => e.kind), [SentomaruSignalEventKind.serverResponse]);
+      expect(listened, 1);
+      expect(got.map((e) => e.capabilityId), ['root_indicated', 'debug_attached', 'emulator_detected', 'root_artifacts']);
+      expect(got.first.reasonCodes, ['jb_path', 'hooking_library']);
+      expect(got.first.type, 'root_indicated');
       await sub.cancel();
+      await pumpEventQueue();
+      expect(cancelled, 1);
+      MethodChannelSentomaruFlutter.resetSignalEventsForTesting();
     });
   });
 }

@@ -1,0 +1,7 @@
+<!-- Item 35 (local lab only): merged into the DEBUG variant of the Flutter sample only with
+     -Psentomaru.labTls=<dir> (see app/build.gradle.kts). Replaces src/debug/AndroidManifest.xml for that build, so it
+     repeats INTERNET. The release variant never reads this file. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:networkSecurityConfig="@xml/sentomaru_lab_network_security_config"/>
+</manifest>

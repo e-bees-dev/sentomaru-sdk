@@ -14,15 +14,21 @@ namespace RaspLabHost;
 /// It trusts the network, not the caller: requests from outside loopback and private ranges are not authenticated, and the
 /// host refuses to start outside the Development environment (Program.cs). Not a model of a real login.
 /// </summary>
-public sealed class LabSession(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder,
+public sealed partial class LabSession(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder,
     TimeProvider clock) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
-    public const string SchemeName = "Lab", AgeHeader = "X-Lab-Auth-Age-Seconds", Subject = "rasp-lab-user", Tenant = "rasp-lab";
+    public const string SchemeName = "Lab", AgeHeader = "X-Lab-Auth-Age-Seconds", SessionHeader = "X-Lab-Session-Id", Subject = "rasp-lab-user", Tenant = "rasp-lab";
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9-]{8,64}$")]
+    private static partial System.Text.RegularExpressions.Regex SessionIdShape();
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (!IsLabNetwork(Context.Connection.RemoteIpAddress)) return Task.FromResult(AuthenticateResult.NoResult());
         var claims = new List<Claim> { new("sub", Subject), new("tenant", Tenant) };
+        // The lab "IdP session id": one per app login (the app sends it on every call). It is the `sid` the session binding hashes.
+        if (Request.Headers.TryGetValue(SessionHeader, out var sid) && SessionIdShape().IsMatch(sid.ToString()))
+            claims.Add(new Claim("sid", sid.ToString()));
         if (Request.Headers.TryGetValue(AgeHeader, out var age))
         {
             if (!int.TryParse(age.ToString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,

@@ -215,6 +215,7 @@ class ReattestationReplyTest {
         val cases = listOf<Pair<Throwable, String>>(
             SentomaruException(EnrollmentError.NotEnrolled()) to "NotEnrolled",
             SentomaruException(EnrollmentError.KeyUnavailable()) to "KeyUnavailable",
+            SentomaruException(EnrollmentError.StorageUnavailable()) to "StorageUnavailable",
             InterruptedException() to "Cancelled",
             IllegalStateException("main thread") to "ChannelError",
             RuntimeException("boom") to "ChannelError",

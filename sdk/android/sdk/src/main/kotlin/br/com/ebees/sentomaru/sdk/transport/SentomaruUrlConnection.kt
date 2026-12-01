@@ -6,6 +6,7 @@ import br.com.ebees.sentomaru.core.SentomaruException
 import br.com.ebees.sentomaru.core.SignedMessage
 import br.com.ebees.sentomaru.sdk.RenewedGrant
 import br.com.ebees.sentomaru.sdk.SentomaruClient
+import br.com.ebees.sentomaru.sdk.signedSession
 import br.com.ebees.sentomaru.signals.SentomaruSignalEvents
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -131,8 +132,12 @@ object SentomaruUrlConnection {
 
         // J-04r: renew the grant before it expires (signed by the installation key, no new attestation).
         if (client.needsRenewal()) tryRenew(client, open, pins, ifDue = true)
-        val sign = { hopUrl: HttpUrl -> client.sign(method, hopUrl.toString(), declared, frozen, optional) }
-        var current = signedHop(method, target, caller, sign(target), frozen, sendsBody)
+        // Geo (opt-in, off by default): the SDK-owned, unsigned x-sentomaru-location header, read once per operation.
+        val callerWithLocation = SentomaruWire.withLocation(client, declared, caller)
+        var signedSession: String? = null
+        fun sign(hopUrl: HttpUrl, expectedSession: String? = null): SignedMessage =
+            client.sign(method, hopUrl.toString(), declared, frozen, optional, expectedSession).also { signedSession = it.signedSession() }
+        var current = signedHop(method, target, callerWithLocation, sign(target), frozen, sendsBody)
         var currentHopSigned = true
         var conn = exchange(open, current, pins)
 
@@ -147,11 +152,18 @@ object SentomaruUrlConnection {
                 SentomaruWire.errorCode(prefix.decodeToString()) == SentomaruWire.SESSION_EXPIRED
             }
             var resent = false
-            if (expired) {
-                client.markGrantStale()
-                if (tryRenew(client, open, pins)) {
+            // LIFE-02: an answer to a request signed with an older grant (logout or account switch meanwhile) renews nothing.
+            if (expired && client.sessionId() == signedSession) {
+                client.markGrantStale(signedSession)
+                val renewedSession = tryRenew(client, open, pins, expectedSession = signedSession)
+                val resend = if (renewedSession == null) null else try {
+                    signedHop(method, target, callerWithLocation, sign(target, renewedSession), frozen, sendsBody)
+                } catch (_: SentomaruException) {
+                    null // the account changed after the renewal: the old request is not resent under another grant
+                }
+                if (resend != null) {
                     discard(conn)
-                    current = signedHop(method, target, caller, sign(target), frozen, sendsBody)
+                    current = resend
                     conn = exchange(open, current, pins)
                     resent = true
                 }
@@ -285,11 +297,13 @@ object SentomaruUrlConnection {
     }
 
     /** J-04r: one renewal over HttpURLConnection; false (current grant kept) on any failure. */
-    private fun tryRenew(client: SentomaruClient, open: Opener, pins: PinFailureReporter?, ifDue: Boolean = false): Boolean = try {
-        if (ifDue) client.renewIfDue { sendRenewal(client, open, pins, it) } else client.renew { sendRenewal(client, open, pins, it) }
-        true
+    /** The session id of the renewed grant, or null when nothing was renewed. */
+    private fun tryRenew(client: SentomaruClient, open: Opener, pins: PinFailureReporter?, ifDue: Boolean = false,
+        expectedSession: String? = null): String? = try {
+        if (ifDue) client.renewIfDue { sendRenewal(client, open, pins, it) }?.sessionId
+        else client.renew(expectedSession) { sendRenewal(client, open, pins, it) }.sessionId
     } catch (_: SentomaruException) {
-        false
+        null
     }
 
     private fun sendRenewal(client: SentomaruClient, open: Opener, pins: PinFailureReporter?, signed: SignedMessage): RenewedGrant {

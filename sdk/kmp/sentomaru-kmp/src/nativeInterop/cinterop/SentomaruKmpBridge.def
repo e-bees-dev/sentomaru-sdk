@@ -1,0 +1,3 @@
+language = Objective-C
+package = br.com.ebees.sentomaru.kmp.bridge
+headers = SentomaruKmpBridge-Swift.h

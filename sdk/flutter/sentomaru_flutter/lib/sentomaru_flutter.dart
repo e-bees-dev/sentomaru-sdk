@@ -1,6 +1,7 @@
 import 'src/sentomaru_flutter_platform_interface.dart';
 
 export 'src/enrollment_assurance.dart';
+export 'src/sentomaru_behavior.dart';
 export 'src/exceptions.dart';
 export 'src/models.dart';
 export 'src/principal_store.dart';
@@ -12,6 +13,7 @@ export 'src/reattestation.dart';
 export 'src/sentomaru_capabilities.dart';
 export 'src/sentomaru_client.dart';
 export 'src/sentomaru_dio_interceptor.dart';
+export 'src/sentomaru_location.dart';
 export 'src/sentomaru_routes.dart';
 export 'src/sentomaru_sealed.dart';
 export 'src/sentomaru_offline_chain.dart';

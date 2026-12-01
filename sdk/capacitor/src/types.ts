@@ -15,8 +15,20 @@ export interface InitializeOptions {
   reattestationMinIntervalSeconds?: number;
 }
 
+/**
+ * The challenge the app's backend issued, exactly the shape the shared bridge decodes (`SentomaruBridge.parseChallenge` in
+ * sdk/hybrid-core, `HybridBridge` in sdk/ios-hybrid-core). A bare string is refused by the native layer as malformed;
+ * `EnrollOptions.challenge` was typed `string` until 1.0.0-rc.1 (same fix as sdk/react-native/src/types.ts).
+ */
+export interface EnrollmentChallenge {
+  id: string;
+  token: string;
+  expiresAtEpochMs: number;
+  attestationChallengeB64: string;
+}
+
 export interface EnrollOptions {
-  challenge: string;
+  challenge: EnrollmentChallenge;
   strongBox?: boolean;
   requiresHardware?: boolean;
 }

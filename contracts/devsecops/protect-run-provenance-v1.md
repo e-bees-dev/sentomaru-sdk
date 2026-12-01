@@ -26,6 +26,7 @@ coisa (saída 1, `provenance-invalid: <código>` no stderr). Os códigos são os
 | `dry-run` | `dryRun: true` (o `--dry-run` não registra nem escreve artefato) |
 | `lab-run` | `report.json` com `lab` (corrida `--lab-unregistered`, nunca registrada) |
 | `run-errors` | `errors` não vazio |
+| `apk-input` | `input.kind` é `apk`: o relatório de proteção só recomputa a partir de AAB (manifesto proto, DEX em `base/`); uma corrida com APK de entrada não tem relatório, então a ferramenta não monta statement (só da ferramenta; o gerador não vê esse caso) |
 | `not-registered` | `registration.status` diferente de `registered` (uma corrida cujo fechamento falhou passa a valer depois do `sentomaru protect register`) |
 | `report-json` | `report.json` fora da forma do [contrato da CLI](cli-v1.md), "Saída e relatório" (membros de topo exatamente os do `skeleton`, `versionCode` de 1 a 2 100 000 000, `package` com a forma de pacote Android) |
 | `vocabulary` | um valor que o relatório copia (`--repository`, `--ref`, `--workflow-path`, `--invocation-id`, o builder, `profile.id`, o escopo, `input.package`, os nomes dos subjects) tem palavra que o relatório proíbe (`certif…`, `seguro`, `secure`, `aprovado`, `garantido`, `nível SLSA`… ; a mesma expressão `TOKEN` do gerador, conferida pelo teste). Um app ou repositório com esse nome não gera relatório de proteção |

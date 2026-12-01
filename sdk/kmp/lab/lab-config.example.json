@@ -1,0 +1,14 @@
+{
+  "organization": "poc-eval",
+  "app": "lab-android",
+  "environment": "hml",
+  "enrollmentUrl": "https://api.hml.example/android/integrity/v1/poc-eval/lab-android/hml/installations",
+  "allowedHost": "api.hml.example",
+  "challengeUrl": "https://api.hml.example/android/integrity/challenges",
+  "labBase": "https://api.hml.example/android/lab",
+  "demoUser": "lab",
+  "expectedSignerDigest": "",
+  "reattestChallengeUrl": "",
+  "reattestSubmitUrl": "",
+  "reattestMinIntervalSeconds": ""
+}

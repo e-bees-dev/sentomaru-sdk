@@ -192,7 +192,7 @@ class SentomaruReattestation @JvmOverloads constructor(
                 }
                 answer.status >= 500 -> return notNow(ReattestationWait.UNAVAILABLE, maxOf(retryAfter ?: Duration.ZERO, UNAVAILABLE_WAIT))
                 else -> {
-                    if (answer.status == 403 && code == SentomaruWire.SESSION_EXPIRED) client.markGrantStale()
+                    if (answer.status == 403 && code == SentomaruWire.SESSION_EXPIRED) client.markGrantStale(signed.signedSession())
                     // Review R I2: a refusal that holds for the scope or the installation waits, so the app does not send
                     // a signed request on every renewal forever.
                     if (answer.status == 403 && code in LASTING_REFUSALS) notBefore = clock.instant().plus(LASTING_REFUSAL_WAIT)

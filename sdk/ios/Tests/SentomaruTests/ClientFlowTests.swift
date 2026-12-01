@@ -220,6 +220,79 @@ final class ClientFlowTests: XCTestCase {
         XCTAssertTrue(server.enrollBodies.isEmpty)
     }
 
+    /// LIFE-02: logout cancels the task that is enrolling; the answer still arrives afterwards. It is dropped (`Cancelled`):
+    /// no grant is stored and the installation does not become `Enrolled`.
+    func testLateEnrollmentAnswerAfterLogoutIsDroppedAndStoresNoGrant() async throws {
+        let challenge = try server.challenge(now: clock.now)
+        let client = self.client!, server = self.server!
+        let (sentStream, sent) = AsyncStream<Void>.makeStream()
+        let (releaseStream, release) = AsyncStream<Void>.makeStream()
+        let task = Task { () async throws -> EnrollmentGrant in
+            try await client.enroll(challenge) { signed in
+                sent.yield()
+                for await _ in releaseStream { break }
+                return try await server.enroll(signed) // the server already answered: the answer arrives late
+            }
+        }
+        for await _ in sentStream { break } // the request is on the wire
+        task.cancel() // logout
+        release.yield(())
+        do {
+            _ = try await task.value
+            XCTFail("a late answer after logout was accepted")
+        } catch {
+            XCTAssertEqual((error as? SentomaruError)?.code, "Cancelled")
+        }
+        XCTAssertNil(try store.read()?.grant, "the late answer wrote a grant")
+        let session = try await client.sessionId()
+        XCTAssertNil(session)
+        let state = try await client.state()
+        XCTAssertNotEqual(state, .enrolled)
+    }
+
+    /// LIFE-02: a logout that arrives while an enrollment or a renewal is in flight waits for it (the client serializes);
+    /// whatever answer arrives late, the installation ends not enrolled with nothing of it left.
+    func testLogoutDuringEnrollmentAndRenewalLeavesNothingOfTheLateAnswer() async throws {
+        let client = self.client!, server = self.server!
+        let challenge = try server.challenge(now: clock.now)
+        let (sentStream, sent) = AsyncStream<Void>.makeStream()
+        let (releaseStream, release) = AsyncStream<Void>.makeStream()
+        let enrolling = Task { () async throws -> EnrollmentGrant in
+            try await client.enroll(challenge) { signed in
+                sent.yield()
+                for await _ in releaseStream { break }
+                return try await server.enroll(signed)
+            }
+        }
+        for await _ in sentStream { break }
+        let loggingOut = Task { try await client.reset() }
+        release.yield(())
+        _ = try await enrolling.value
+        try await loggingOut.value
+        var session = try await client.sessionId()
+        XCTAssertNil(session, "the late enrollment answer survived the logout")
+        XCTAssertNil(try store.read())
+
+        _ = try await enroll()
+        let (sentRenew, renewSent) = AsyncStream<Void>.makeStream()
+        let (releaseRenew, renewRelease) = AsyncStream<Void>.makeStream()
+        let renewing = Task { () async throws -> EnrollmentGrant in
+            try await client.renew { signed in
+                renewSent.yield()
+                for await _ in releaseRenew { break }
+                return try await server.renew(signed)
+            }
+        }
+        for await _ in sentRenew { break }
+        let secondLogout = Task { try await client.reset() }
+        renewRelease.yield(())
+        _ = try await renewing.value
+        try await secondLogout.value
+        session = try await client.sessionId()
+        XCTAssertNil(session, "the late renewal answer survived the logout")
+        XCTAssertNil(try store.read())
+    }
+
     // MARK: signing
 
     func testSignUsesTheEnrolledKeyAndTheGrant() async throws {

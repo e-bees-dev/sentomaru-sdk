@@ -108,7 +108,7 @@ class MockSentomaruFlutterPlatform
   Future<String?> sessionId() async => '00000000-0000-0000-0000-000000000003';
 
   @override
-  Future<String> renewSession() async => 'renewed-session';
+  Future<String> renewSession({String? expectedSessionId}) async => 'renewed-session';
 }
 
 void main() {

@@ -1,0 +1,203 @@
+{
+ "version": 1,
+ "catalogVersion": "1.21.0",
+ "description": "Parity of the x-sentomaru-signals header between the Android encoder (SignalsSnapshot.toJson, sdk/android/signals) and the KMP encoder (SignalsHeader.encode, sdk/kmp). Each case gives the same logical snapshot (detail is an ordered list of pairs, observation state in lower case as the KMP type has it) and the exact text each encoder must produce. `equivalent` is true when the two texts are the same JSON value once the instants are cut to milliseconds (checked by an offline Python test of the repository). The iOS and KMP encoders are equal byte for byte (ios-signals-snapshot-v1.json); Android is not, by form.",
+ "cases": [
+  {
+   "name": "same_text_plain",
+   "difference": "none: sorted detail, instants with milliseconds, printable ASCII",
+   "equivalent": true,
+   "collectedAt": "2026-10-29T12:00:00.000Z",
+   "durationMs": 7,
+   "observations": [
+    {
+     "capabilityId": "root_indicated",
+     "version": "1.0.0",
+     "state": "detected",
+     "observedAt": "2026-10-29T12:00:00.000Z",
+     "detail": [
+      [
+       "a",
+       "1"
+      ],
+      [
+       "b",
+       "2"
+      ]
+     ]
+    }
+   ],
+   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"a\":\"1\",\"b\":\"2\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"a\":\"1\",\"b\":\"2\"}}]}"
+  },
+  {
+   "name": "detail_key_order",
+   "difference": "Android keeps insertion order, KMP sorts the detail keys",
+   "equivalent": true,
+   "collectedAt": "2026-10-29T12:00:00.000Z",
+   "durationMs": 7,
+   "observations": [
+    {
+     "capabilityId": "root_indicated",
+     "version": "1.0.0",
+     "state": "not_detected",
+     "observedAt": "2026-10-29T12:00:00.000Z",
+     "detail": [
+      [
+       "sandbox_write",
+       "false"
+      ],
+      [
+       "jb_path",
+       "false"
+      ],
+      [
+       "hooking_library",
+       "false"
+      ]
+     ]
+    }
+   ],
+   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"sandbox_write\":\"false\",\"jb_path\":\"false\",\"hooking_library\":\"false\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"hooking_library\":\"false\",\"jb_path\":\"false\",\"sandbox_write\":\"false\"}}]}"
+  },
+  {
+   "name": "instant_without_fraction",
+   "difference": "Android writes Instant.toString() as is (no fraction when the millisecond is zero), KMP always writes three digits",
+   "equivalent": true,
+   "collectedAt": "2026-10-29T12:00:00Z",
+   "durationMs": 7,
+   "observations": [
+    {
+     "capabilityId": "root_indicated",
+     "version": "1.0.0",
+     "state": "not_detected",
+     "observedAt": "2026-10-29T12:00:01Z",
+     "detail": [
+      [
+       "k",
+       "v"
+      ]
+     ]
+    }
+   ],
+   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:01Z\",\"detail\":{\"k\":\"v\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:01.000Z\",\"detail\":{\"k\":\"v\"}}]}"
+  },
+  {
+   "name": "instant_with_nanoseconds",
+   "difference": "Android writes all the nanosecond digits, KMP truncates to milliseconds",
+   "equivalent": true,
+   "collectedAt": "2026-10-29T12:00:00.123456789Z",
+   "durationMs": 7,
+   "observations": [
+    {
+     "capabilityId": "root_indicated",
+     "version": "1.0.0",
+     "state": "not_detected",
+     "observedAt": "2026-10-29T12:00:00.987654Z",
+     "detail": [
+      [
+       "k",
+       "v"
+      ]
+     ]
+    }
+   ],
+   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.123456789Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.987654Z\",\"detail\":{\"k\":\"v\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.123Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.987Z\",\"detail\":{\"k\":\"v\"}}]}"
+  },
+  {
+   "name": "short_escapes",
+   "difference": "Android escapes newline, carriage return and tab as \\n \\r \\t, KMP as \\u000a \\u000d \\u0009",
+   "equivalent": true,
+   "collectedAt": "2026-10-29T12:00:00.000Z",
+   "durationMs": 7,
+   "observations": [
+    {
+     "capabilityId": "root_indicated",
+     "version": "1.0.0",
+     "state": "not_detected",
+     "observedAt": "2026-10-29T12:00:00.000Z",
+     "detail": [
+      [
+       "k",
+       "a\nb\rc\td"
+      ]
+     ]
+    }
+   ],
+   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\nb\\rc\\td\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\u000ab\\u000dc\\u0009d\"}}]}"
+  },
+  {
+   "name": "non_ascii",
+   "difference": "Android writes non-ASCII characters as they are, KMP escapes them as \\uXXXX (the server reads the same string)",
+   "equivalent": true,
+   "collectedAt": "2026-10-29T12:00:00.000Z",
+   "durationMs": 7,
+   "observations": [
+    {
+     "capabilityId": "root_indicated",
+     "version": "1.0.0",
+     "state": "not_detected",
+     "observedAt": "2026-10-29T12:00:00.000Z",
+     "detail": [
+      [
+       "k",
+       "caf\u00e9 \u00fc"
+      ]
+     ]
+    }
+   ],
+   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"caf\u00e9 \u00fc\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"caf\\u00e9 \\u00fc\"}}]}"
+  },
+  {
+   "name": "quote_and_backslash",
+   "difference": "none: both escape the quote and the backslash the same way",
+   "equivalent": true,
+   "collectedAt": "2026-10-29T12:00:00.000Z",
+   "durationMs": 7,
+   "observations": [
+    {
+     "capabilityId": "root_indicated",
+     "version": "1.0.0",
+     "state": "not_detected",
+     "observedAt": "2026-10-29T12:00:00.000Z",
+     "detail": [
+      [
+       "k",
+       "a\"b\\c"
+      ]
+     ]
+    }
+   ],
+   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\\"b\\\\c\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\\"b\\\\c\"}}]}"
+  },
+  {
+   "name": "other_control_character",
+   "difference": "Android does not escape control characters other than newline, carriage return and tab: it writes the raw U+0001, which is not valid JSON. KMP and iOS escape it. KNOWN DIVERGENCE of the Android encoder, not changed here",
+   "equivalent": false,
+   "collectedAt": "2026-10-29T12:00:00.000Z",
+   "durationMs": 7,
+   "observations": [
+    {
+     "capabilityId": "root_indicated",
+     "version": "1.0.0",
+     "state": "not_detected",
+     "observedAt": "2026-10-29T12:00:00.000Z",
+     "detail": [
+      [
+       "k",
+       "a\u0001b"
+      ]
+     ]
+    }
+   ],
+   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\u0001b\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\u0001b\"}}]}"
+  }
+ ]
+}

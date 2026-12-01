@@ -1,0 +1,126 @@
+// Capacitor layer over the Android SDK. No logic of its own: every call goes to the shared bridge core
+// (sdk/hybrid-core) with the arguments of contracts/sdk/hybrid-bridge-v1.json.
+//
+// Groovy and `apply plugin` on purpose (C2): `npx cap sync android` includes this folder as a SUBPROJECT of the app, whose root
+// build already has the Android Gradle plugin on its classpath. A `plugins { id(...) version ... }` block (what this file had
+// before) is refused there ("plugin is already on the classpath with an unknown version"). The `buildscript` block below
+// declares the same classpath the Capacitor 7 app root uses, so it builds both inside an app and standalone.
+//
+// Standalone build and test (JVM tests of the bridge):
+//   cd <Sentomaru>/sdk/android && ./gradlew publishAllPublicationsToLocalRepoRepository
+//   cd <Sentomaru>/sdk/capacitor/android && <gradle 8.14> testDebugUnitTest
+// (use the 8.14 wrapper that `flutter build apk` generates in sdk/flutter/sentomaru_flutter/sample/android; sdk/android's Gradle 9
+// does not run this AGP).
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // Same AGP as the Capacitor 7 app template (android/build.gradle of a fresh `cap add android`).
+        classpath 'com.android.tools.build:gradle:8.7.2'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'
+    }
+}
+
+apply plugin: 'com.android.library'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+// Same single source as the Flutter plugin (the vendor's test sdk registry check keeps them equal).
+def sentomaruSdkVersion = "1.0.0-rc.1"
+def sentomaruSdkRepo = {
+    def override = project.findProperty("sentomaru.sdkRepo") ?: System.getenv("SENTOMARU_SDK_REPO")
+    def dir = override ? new File(override as String) : new File(projectDir, "../../android/build/repo")
+    def marker = new File(dir, "br/com/ebees/sentomaru/sdk/${sentomaruSdkVersion}/sdk-${sentomaruSdkVersion}.aar")
+    if (!marker.isFile()) {
+        throw new GradleException(
+            "Sentomaru SDK ${sentomaruSdkVersion} not found in ${dir.canonicalPath}. Build it first: " +
+                "cd <Sentomaru>/sdk/android && ./gradlew publishAllPublicationsToLocalRepoRepository " +
+                "(or set -Psentomaru.sdkRepo / SENTOMARU_SDK_REPO).")
+    }
+    dir.canonicalFile
+}.call()
+
+// The SDK AARs are `implementation` dependencies of this module, so the APP resolves them too: the repository must be on every
+// project of the build, not only here.
+rootProject.allprojects {
+    repositories {
+        exclusiveContent {
+            forRepository { maven { url = uri(sentomaruSdkRepo) } }
+            filter { includeGroup("br.com.ebees.sentomaru") }
+        }
+        google()
+        mavenCentral()
+    }
+}
+
+// What the SDK needs from the APP, which this module cannot change (the app's script and AGP's afterEvaluate have run before this file is
+// evaluated: "It is too late to set compileSdk"). Refuse here, early, naming each field and the expected value, instead of the two
+// unrelated AGP messages (`checkDebugAarMetadata`, the manifest merger) that come later:
+//   - compileSdk >= 36 and minSdk >= 28 (the floor of the SDK AARs), in android/variables.gradle;
+//   - android:allowBackup="false" in the app manifest: the SDK manifest says false, and the manifest merger refuses an explicit "true".
+//     (An absent attribute merges to false and is fine; a "true" forced by tools:replace would build and turn backups ON, so it is refused too.)
+def appProject = rootProject.findProject(':app')
+if (appProject != null && appProject != project && appProject.extensions.findByName('android') != null) {
+    def app = appProject.extensions.getByName('android')
+    def problems = []
+    def compile = app.compileSdk ?: 0
+    def min = app.defaultConfig.minSdk ?: 0
+    if (compile < 36) problems << "compileSdk is ${compile}, Sentomaru needs 36: set compileSdkVersion = 36 in android/variables.gradle"
+    if (min < 28) problems << "minSdk is ${min}, Sentomaru needs 28: set minSdkVersion = 28 in android/variables.gradle"
+    def manifest = new File(appProject.projectDir, 'src/main/AndroidManifest.xml')
+    if (manifest.isFile()) {
+        def xml = manifest.text.replaceAll(/(?s)<!--.*?-->/, '')
+        if (xml =~ /android:allowBackup\s*=\s*"true"/) {
+            problems << 'android:allowBackup is "true" in app/src/main/AndroidManifest.xml, Sentomaru needs "false" (its manifest declares false): set android:allowBackup="false" on <application>'
+        }
+    }
+    if (!problems.isEmpty()) {
+        throw new GradleException("The app does not meet what the Sentomaru Capacitor plugin needs:\n  - " + problems.join("\n  - "))
+    }
+}
+
+android {
+    namespace = "br.com.ebees.sentomaru.capacitor"
+    compileSdk = 36
+    // AGP 8.7.2 defaults to build-tools 34.0.0; pin 35.0.0, the default of the AGP 8.11 the React Native and Cordova modules use,
+    // so the CI runners (35 and 36 installed, SDK directory read-only) and an app built with either module need the same package.
+    buildToolsVersion = "35.0.0"
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main {
+            java.srcDirs += ["src/main/kotlin", "../../hybrid-core/src/main/kotlin"]
+        }
+        test {
+            java.srcDirs += ["src/test/kotlin"]
+        }
+    }
+    defaultConfig {
+        minSdk = 28 // same floor as the SDK AARs
+    }
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation "br.com.ebees.sentomaru:sdk:${sentomaruSdkVersion}"
+    implementation "br.com.ebees.sentomaru:signals:${sentomaruSdkVersion}"
+    implementation "br.com.ebees.sentomaru:core:${sentomaruSdkVersion}"
+    // D-14b: the sealed asset reader behind `sealedConfigure`/`sealedLoad`/`sealedString` (SentomaruBridge.SealedReader).
+    implementation "br.com.ebees.sentomaru:sealed:${sentomaruSdkVersion}"
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    // The app provides Capacitor; compile against the line the TS layer supports (peer @capacitor/core >=7).
+    compileOnly "com.capacitorjs:core:7.4.3"
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20240303"
+}

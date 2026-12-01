@@ -83,11 +83,11 @@ void main() {
     expect(calls, isEmpty);
   });
 
-  test('reattestation and signal events never reach the channel on iOS', () async {
+  test('reattestation never reaches the channel on iOS; signal events use the EventChannel, not the method channel', () async {
     expect(await platform.reattestationDue(), isFalse);
     expect(await platform.reattestIfDue(), isA<ReattestationUnsupported>());
     expect(await platform.reattest(), isA<ReattestationUnsupported>());
-    expect(platform.signalEventsSupported, isFalse);
+    expect(platform.signalEventsSupported, isTrue); // D-15c: the three baseline ids, over the EventChannel
     expect(calls, isEmpty);
   });
 

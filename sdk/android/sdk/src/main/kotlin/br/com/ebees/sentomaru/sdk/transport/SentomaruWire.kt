@@ -5,6 +5,7 @@ import br.com.ebees.sentomaru.core.SentomaruError
 import br.com.ebees.sentomaru.core.SentomaruException
 import br.com.ebees.sentomaru.sdk.EnrollmentError
 import br.com.ebees.sentomaru.sdk.SentomaruClient
+import br.com.ebees.sentomaru.sdk.SentomaruLocationHeader
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
@@ -26,7 +27,7 @@ internal object SentomaruWire {
     /** Sentomaru and signature headers: never forwarded to a host the SDK does not govern, nor on an unsigned hop. */
     val SENTOMARU_HEADERS: List<String> = Profile.CALLER_HEADERS.filter { it.startsWith("x-sentomaru-") } +
         listOf(Profile.CONTENT_DIGEST, Profile.SIGNATURE_INPUT, Profile.SIGNATURE, SignalsHeader.NAME, Profile.OPERATION_ID_HEADER,
-            Profile.TX_SIGNATURE_HEADER)
+            Profile.TX_SIGNATURE_HEADER, SentomaruLocationHeader.NAME)
 
     /** A route host the client does not allow could only ever fail closed: refuse the installation instead. */
     fun requireRoutesWithin(client: SentomaruClient, routes: SentomaruRoutes?) =
@@ -62,6 +63,23 @@ internal object SentomaruWire {
             operationIdValues.firstOrNull()?.let { put(Profile.OPERATION_ID_HEADER, it) }
             txSignatureValues.firstOrNull()?.let { put(Profile.TX_SIGNATURE_HEADER, it) }
         }
+    }
+
+    /**
+     * Geo: the `x-sentomaru-location` value for a signed [operation] when the app turned location sharing on
+     * ([br.com.ebees.sentomaru.sdk.SentomaruConfig.locationSharing]), else null. Unsigned by design (see
+     * [br.com.ebees.sentomaru.sdk.SentomaruLocationSharing]). With sharing on the SDK owns the header: a caller's own
+     * copy is replaced, or removed when there is no position. With sharing off nothing is touched.
+     */
+    fun locationHeader(client: SentomaruClient, operation: String): String? = client.config.locationSharing?.headerFor(operation)
+
+    /** The caller's [headers] with the location header applied (see [locationHeader]); [headers] itself is not changed. */
+    fun withLocation(client: SentomaruClient, operation: String, headers: Map<String, String>): Map<String, String> {
+        if (client.config.locationSharing == null) return headers
+        val out = java.util.TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER).apply { putAll(headers) }
+        out.remove(SentomaruLocationHeader.NAME)
+        locationHeader(client, operation)?.let { out[SentomaruLocationHeader.NAME] = it }
+        return out
     }
 
     /** The JSON `code` member of an error body (first [MAX_RENEWAL_BYTES] bytes), or null. */

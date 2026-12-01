@@ -5,11 +5,12 @@
 // builds that file. SelectorCoverageTests reads this file as TEXT and checks every RCT_EXTERN_METHOD selector here
 // against contracts/sdk/hybrid-bridge-v1.json, so a method added to one and not the other fails that test.
 //
-// To use: add this file (and the matching real React-Core import) to the RN app's Podfile/Xcode project alongside
-// SentomaruReactNativeBridge's compiled Swift sources.
+// To use: the CocoaPods twin sdk/SentomaruReactNativeBridge.podspec compiles this file and the Swift sources together
+// (the lab app, sdk/react-native/app/ios, links it with `pod 'SentomaruReactNativeBridge', :path`).
 #import <React/RCTBridgeModule.h>
 
-@interface RCT_EXTERN_MODULE(SentomaruReactNativeModule, NSObject)
+// The JS facade (src/index.ts) asks for `NativeModules.Sentomaru`, the name the Android module has: remap the class to it.
+@interface RCT_EXTERN_REMAP_MODULE(Sentomaru, SentomaruReactNativeModule, NSObject)
 
 RCT_EXTERN_METHOD(initialize:(NSDictionary *)options resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(state:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
@@ -21,7 +22,7 @@ RCT_EXTERN_METHOD(reset:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseReje
 RCT_EXTERN_METHOD(collectSignals:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(collectSignalsSnapshot:(NSDictionary *)options resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(sessionId:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
-RCT_EXTERN_METHOD(renewSession:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(renewSession:(NSDictionary *)options resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(reattestationDue:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(reattestIfDue:(NSDictionary *)options resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(reattest:(NSDictionary *)options resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)

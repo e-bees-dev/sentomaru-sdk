@@ -27,7 +27,7 @@ verificação não rodou (arquivo negado ou ausente, `TracerPid` ausente ou malf
 só quando as cinco verificações rodaram e nada apareceu; `ERROR` para falha do próprio detector. `detail.indicators` é `none` ou os códigos
 acima em ordem fixa (`tracer_attached,frida_map,hook_map,frida_thread,frida_port`); `detail.partial` lista as verificações que não
 rodaram, com os códigos `tracer_pid`, `frida_map`, `hook_map`, `frida_thread`, `frida_port` (leitura de `maps` que falha marca `frida_map` e `hook_map`). **O `detail` nunca traz caminho, nome de thread,
-pid nem endereço.** Orçamento: 25 ms (a conexão local tem teto de 15 ms).
+pid nem endereço.** Orçamento: 25 ms (a conexão local tem teto de 15 ms). Orçamento e prazo mantidos (27/11/2026); medido num aparelho de referência, o detector aquecido leva ~38 ms (p95 ~43), acima do orçamento, e `UNKNOWN` por timeout na primeira coleta fria é aceito.
 
 ## O que o sinal NÃO prova
 

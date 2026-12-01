@@ -301,6 +301,18 @@ void main() {
       });
     });
 
+    // LIFE-02: the session of the `session-expired` answer travels to the native side; without one the call has no arguments.
+    test('renewSession passes expectedSessionId when given and nothing otherwise', () async {
+      final seen = <Object?>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        seen.add(call.arguments);
+        return 'sess-2';
+      });
+      expect(await platform.renewSession(expectedSessionId: 'sess-1'), 'sess-2');
+      expect(await platform.renewSession(), 'sess-2');
+      expect(seen, [{'expectedSessionId': 'sess-1'}, null]);
+    });
+
     // Contract v1.5: a suspended renewal keeps its reason in details so the app can tell it from a refusal.
     test('renewSession: ServerRejected:SUSPENDED -> serverRejected with the reason in details', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
@@ -316,11 +328,19 @@ void main() {
 
     test('ReenrollmentRefused -> reenrollmentRefused (D-04d: reset() + enroll(), not a generic refusal)', () async {
       expect(SentomaruErrorCode.fromString('ReenrollmentRefused'), SentomaruErrorCode.reenrollmentRefused);
-      // Appended: ordinals unchanged (C-03a appended pinningRefused after it, D-10b unsupported after that).
-      expect(SentomaruErrorCode.values.last, SentomaruErrorCode.unsupported);
-      expect(SentomaruErrorCode.pinningRefused.index, SentomaruErrorCode.values.length - 2);
-      expect(SentomaruErrorCode.reenrollmentRefused.index, SentomaruErrorCode.values.length - 3);
-      expect(SentomaruErrorCode.renewalBackoff.index, SentomaruErrorCode.values.length - 4);
+      // Appended: ordinals unchanged (C-03a appended pinningRefused after it, D-10b unsupported after that, then
+      // keyUnavailable and storageUnavailable). The old ordinals are pinned absolutely: a reorder breaks stored/serialized values.
+      expect(SentomaruErrorCode.values.last, SentomaruErrorCode.storageUnavailable);
+      expect(SentomaruErrorCode.keyUnavailable.index, SentomaruErrorCode.values.length - 2);
+      expect(SentomaruErrorCode.unsupported.index, SentomaruErrorCode.values.length - 3);
+      expect(SentomaruErrorCode.pinningRefused.index, SentomaruErrorCode.values.length - 4);
+      expect(SentomaruErrorCode.reenrollmentRefused.index, SentomaruErrorCode.values.length - 5);
+      expect(SentomaruErrorCode.renewalBackoff.index, SentomaruErrorCode.values.length - 6);
+      expect(SentomaruErrorCode.values.take(16).map((c) => c.name), [
+        'notInitialized', 'configurationError', 'notEnrolled', 'enrollmentRequired', 'keyInvalidated', 'strongBoxUnavailable',
+        'challengeExpired', 'networkUnavailable', 'serverRejected', 'noActivity', 'cancelled', 'hostNotAllowed', 'bodyTooLarge',
+        'invalidRequest', 'channelError', 'unknown',
+      ]);
       expect(SentomaruErrorCode.fromString('PinningRefused'), SentomaruErrorCode.unknown, reason: 'Dart only');
     });
 

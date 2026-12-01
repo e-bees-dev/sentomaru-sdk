@@ -63,6 +63,32 @@ android {
         }
     }
 
+    // L14 / doc 30 item 8: the release variant of the perf-app, so the next startup and memory measurement is not taken
+    // in a debug build. Only with -Psentomaru.perfRelease=true (the default build, the CI and the lockfile are
+    // unchanged; a separate build from d05dRelease and d08eVariants). Minified and resource-shrunk (R8, the SDK's
+    // consumer rules plus `proguard-perf-release.pro`), not debuggable, signed with the debug keystore as the lab key
+    // (the lab devices have no store key and the APK is never published). The instrumented test of a minified app
+    // needs its entry points kept: `proguard-perf-release.pro` keeps only the perf-app's own test-facing classes.
+    // `verification/check_perf_release.py` builds it and checks the APK.
+    if (providers.gradleProperty("sentomaru.perfRelease").orNull == "true") {
+        if (providers.gradleProperty("sentomaru.d05dRelease").orNull == "true" ||
+            providers.gradleProperty("sentomaru.d08eVariants").orNull == "true")
+            throw GradleException("sentomaru.perfRelease is a separate build")
+        buildTypes {
+            create("perfRelease") {
+                initWith(getByName("release"))
+                isDebuggable = false
+                isMinifyEnabled = true
+                isShrinkResources = true
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-perf-release.pro")
+                signingConfig = signingConfigs.getByName("debug")
+                matchingFallbacks += listOf("release")
+                testProguardFiles("proguard-perf-release.pro")
+            }
+        }
+        testBuildType = "perfRelease"
+    }
+
     // D-12d (verification/run_d12d_cost.py): `code_integrity` hashes every root classes*.dex and lib/<abi>/*.so, and
     // this app has far less code than the ExampleApp. Only with -Psentomaru.d12dFillerMiB=<n> (with d05dRelease), the
     // d05dRelease APK carries <n> MiB of deterministic pseudo-random filler as lib/<abi>/libd12dfiller<i>.so (stored,

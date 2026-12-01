@@ -405,12 +405,19 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
      * the same time renew once (the others read the grant the first one stored). Null when nothing was due.
      */
     @Synchronized fun renewIfDue(send: (SignedMessage) -> RenewedGrant): EnrollmentGrant? =
-        if (needsRenewal()) renew(send) else null
+        if (needsRenewal()) renew(send = send) else null
 
-    /** J-04r: the next [needsRenewal] answers true (the server said `session-expired`): the grant is stale. */
-    @Synchronized fun markGrantStale() {
+    /**
+     * J-04r: the next [needsRenewal] answers true (the server said `session-expired`): the grant is stale. Pass
+     * [signedSession] (the session of the request the answer belongs to) so a late answer is ignored when the grant
+     * has changed meanwhile (LIFE-02).
+     */
+    @Synchronized fun markGrantStale(signedSession: String? = null) {
         val current = record() ?: return
         val grant = current.grant ?: return
+        // A late `session-expired` answers a request signed with an older grant: after a logout or an account switch the
+        // current grant is another one, and marking it stale would rewrite a binding the answer says nothing about.
+        if (signedSession != null && grant.sessionId != signedSession) return
         store.write(InstallationRecord(current.scopeIdentity, current.alias, current.challenge, current.strongBox,
             current.body(), EnrollmentGrant(grant.installationId, grant.keyId, grant.sessionId, grant.hardwareStatus,
                 grant.attestationStatus), current.requiresHardware, current.generation, current.retiredKeys,
@@ -428,7 +435,7 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
      * grant, so [state] is [InstallationState.EnrollmentRequired] and the app enrolls again ([reset], then [enroll]).
      * The client lock is held during [send]: signing on this client waits for the renewal (one renewal at a time).
      */
-    @Synchronized fun renew(send: (SignedMessage) -> RenewedGrant): EnrollmentGrant {
+    @Synchronized fun renew(expectedSession: String? = null, send: (SignedMessage) -> RenewedGrant): EnrollmentGrant {
         interrupted()
         val url = config.renewalUrl ?: fail(SentomaruError.InvalidRequest(SentomaruError.Reason.PARAMS))
         when (state()) {
@@ -439,6 +446,9 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
         }
         val current = record()!!
         val grant = current.grant!!
+        // LIFE-02: the caller decided to renew on an answer about [expectedSession]; under this lock, with the grant
+        // read here, it is still that one or nothing is renewed (an account switch between the caller's check and now).
+        if (expectedSession != null && grant.sessionId != expectedSession) fail(EnrollmentError.Cancelled())
         val generation = lifecycleGeneration
         val request = FrozenRequest("POST", url, config.headers(grant.sessionId, RENEW_OPERATION), RENEW_BODY.copyOf())
         val signed = MessageSigner.sign(request, SignatureParams.now(clock, grant.keyId, UUID.randomUUID().toString())) {
@@ -483,7 +493,7 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
      * the signed optional headers ([Profile.OPTIONAL_HEADERS]: H3 signals, J-01f operation id); anything else is refused.
      */
     @Synchronized fun sign(method: String, targetUri: String, operation: String, body: ByteArray,
-        optional: Map<String, String> = emptyMap()): SignedMessage {
+        optional: Map<String, String> = emptyMap(), expectedSession: String? = null): SignedMessage {
         if (!Profile.OPTIONAL_HEADERS.containsAll(optional.keys)) fail(SentomaruError.InvalidRequest(SentomaruError.Reason.HEADER_NAME))
         when (state()) {
             InstallationState.NotEnrolled -> fail(EnrollmentError.NotEnrolled())
@@ -492,6 +502,8 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
             InstallationState.Enrolled -> Unit
         }
         val record = record()!!
+        // LIFE-02: a resend after a renewal signs only under the grant that renewal produced.
+        if (expectedSession != null && record.grant!!.sessionId != expectedSession) fail(EnrollmentError.Cancelled())
         val headers = config.headers(record.grant!!.sessionId, operation) + optional
         return signRequest(FrozenRequest(method, targetUri, headers, body))
     }
@@ -647,7 +659,7 @@ internal object EnrollmentBody {
  */
 internal object SdkModesJson {
     const val SDK = "sentomaru_android"
-    const val SDK_VERSION = "0.2.0-rc.6"
+    const val SDK_VERSION = "1.0.0-rc.1"
 
     fun encode(config: SentomaruConfig): String {
         val playIntegrity = if (config.playIntegrityCloudProjectNumber != null) "requested" else "not_configured"
@@ -655,3 +667,6 @@ internal object SdkModesJson {
             "\"playIntegrity\":\"$playIntegrity\",\"sdk\":\"$SDK\",\"sdkVersion\":\"$SDK_VERSION\"}"
     }
 }
+
+/** The session a signed message carries (the grant it was signed with). */
+internal fun SignedMessage.signedSession(): String? = headers.firstOrNull { it.first == "x-sentomaru-session" }?.second

@@ -1,24 +1,50 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Cordova plugin over the Android SDK. Not published to a public registry; not yet validated inside a Cordova app. -->
-<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0" id="br.com.ebees.sentomaru.cordova" version="0.0.0">
+<!-- Cordova plugin over the Android and iOS SDKs. Not published to a public registry. iOS: SwiftPM package (Package.swift), cordova-ios 8+. -->
+<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0" id="br.com.ebees.sentomaru.cordova" version="1.0.0-rc.1">
   <name>Sentomaru</name>
-  <description>Sentomaru SDK for Cordova: thin layer over the Android SDK.</description>
+  <description>Sentomaru SDK for Cordova: thin layer over the Android and iOS SDKs.</description>
   <engines>
     <engine name="cordova-android" version=">=13.0.0" />
+    <engine name="cordova-ios" version=">=8.0.0" />
   </engines>
   <js-module src="www/bridge.js" name="bridge" />
+  <js-module src="www/signals.js" name="signals" />
   <js-module src="www/sentomaru.js" name="Sentomaru">
     <clobbers target="Sentomaru" />
   </js-module>
   <platform name="android">
+    <!-- CycloneDX Gradle plugin in platforms/android (SBOM for the Sentomaru build gate); platform rm/add erases it, so it is reapplied. scripts/sbom-gradle-hook.js, idempotent. -->
+    <hook type="after_plugin_install" src="scripts/sbom-gradle-hook.js" />
+    <hook type="after_platform_add" src="scripts/sbom-gradle-hook.js" />
+    <hook type="after_prepare" src="scripts/sbom-gradle-hook.js" />
     <config-file target="res/xml/config.xml" parent="/*">
       <feature name="Sentomaru">
         <param name="android-package" value="br.com.ebees.sentomaru.cordova.SentomaruPlugin" />
       </feature>
     </config-file>
-    <!-- Sources: android/src/main/kotlin (this layer) and ../hybrid-core/src/main/kotlin (the shared core). Packaging the shared core into an app
-         project is not proven here: see sdk/cordova/README.md. -->
+    <!-- Sources: android/src/main/kotlin (this layer) and android/hybrid-core (byte copy of ../hybrid-core/src/main/kotlin made by scripts/vendor-hybrid-core.mjs, because `cordova plugin add` copies only this folder; the shared core, every file: SentomaruPlugin.kt
+         resolves br.com.ebees.sentomaru.hybrid.* at compile time, so a partial copy would not build). Kept in sync with the standalone
+         module's own sourceSets (android/build.gradle.kts) by test/plugin-xml.test.js. -->
     <source-file src="android/src/main/kotlin/br/com/ebees/sentomaru/cordova/SentomaruPlugin.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/cordova" />
     <source-file src="android/src/main/kotlin/br/com/ebees/sentomaru/cordova/BridgeValues.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/cordova" />
+    <source-file src="android/hybrid-core/CanonicalBase64.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
+    <source-file src="android/hybrid-core/EnrollmentTransport.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
+    <source-file src="android/hybrid-core/InitializeSecurityLock.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
+    <source-file src="android/hybrid-core/PluginConfig.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
+    <source-file src="android/hybrid-core/SentomaruBridge.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
+    <source-file src="android/hybrid-core/TextBridge.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
+    <!-- The native SDK AARs (core/sdk/signals/sealed, the same local repo the standalone module resolves) plus okhttp: a flat Cordova
+         app project has no Gradle module to inherit them from, unlike Capacitor/RN's module-level inclusion. Kept in sync with
+         android/build.gradle.kts's sentomaruSdkVersion by the same test. -->
+    <framework src="android/sentomaru-dependencies.gradle" custom="true" type="gradleReference" />
+  </platform>
+  <platform name="ios" package="swift">
+    <!-- cordova-ios 8 builds this plugin as a SwiftPM package: ./Package.swift, library product named after the plugin id. The Swift SDK
+         sources it needs are in ios/Sources (byte copy made by scripts/vendor-ios.mjs; checked by test/plugin-xml.test.js). -->
+    <config-file target="config.xml" parent="/*">
+      <feature name="Sentomaru">
+        <param name="ios-package" value="SentomaruCordovaPlugin" />
+      </feature>
+    </config-file>
   </platform>
 </plugin>

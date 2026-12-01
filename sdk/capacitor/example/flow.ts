@@ -1,9 +1,12 @@
 // the shortest path through the facade (initialize, enroll, sign, signals snapshot). `sdk` is the facade, so the same
 // function runs on a device (main.ts passes the real one) and under `npm test` (a fake native). Values are placeholders.
 import type { createSentomaru } from '../src/bridge.ts';
-import { SentomaruError } from '../src/types.ts';
+import { type EnrollmentChallenge, SentomaruError } from '../src/types.ts';
 
-export async function runFlow(sdk: ReturnType<typeof createSentomaru>, add: (line: string) => void, challenge = 'challenge-from-your-server'): Promise<void> {
+// placeholder: the real one is the object your backend issues (id, token, expiry, attestation challenge)
+const PLACEHOLDER_CHALLENGE: EnrollmentChallenge = { id: 'challenge-id', token: 'challenge-token', expiresAtEpochMs: 4102444800000, attestationChallengeB64: 'AAAA' };
+
+export async function runFlow(sdk: ReturnType<typeof createSentomaru>, add: (line: string) => void, challenge: EnrollmentChallenge = PLACEHOLDER_CHALLENGE): Promise<void> {
   try {
     await sdk.initialize({
       organization: 'example-org', app: 'example-app', environment: 'hml',

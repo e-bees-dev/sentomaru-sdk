@@ -393,8 +393,8 @@ class ProtectCliTest {
                 refused(4, "control-version-unsupported", *dry(input, profile(sealed.replace("\"1\"", "\"2\""))), env = env)
             }
         }
-        // G-10c: no control is behind the laboratory gate (ui-shield was released in build 0.6.0, UiShieldTest).
-        assertEquals(listOf<Control>(), Controls.laboratory)
+        // G-10c: ui-shield was released in build 0.6.0 (UiShieldTest); 23/11/2026: `device-signals` left the gate in build 0.6.4 (DeviceSignalsTest).
+        assertEquals(emptyList<Control>(), Controls.laboratory)
         for (env in listOf(emptyMap(), lab)) {
             val listed = run("controls", "--json", env = env).second
             assertTrue(listed, listed.contains("build-obfuscation") && listed.contains("asset-encryption"))
@@ -539,8 +539,8 @@ class ProtectCliTest {
     @Test fun controlsAndVersionAreMachineReadable() {
         val (code, json, _) = run("controls", "--json")
         assertEquals(0, code)
-        // D-08f: build-obfuscation joined the distributed CLI; D-07f: network-pinning too; D-14e: asset-encryption (stage order); G-10c: ui-shield.
-        assertEquals(listOf("runtime-injection", "network-signing", "build-obfuscation", "asset-encryption", "network-pinning", "ui-shield"),
+        // D-08f: build-obfuscation joined the distributed CLI; D-07f: network-pinning too; D-14e: asset-encryption (stage order); G-10c: ui-shield; 23/11/2026 (build 0.6.4): device-signals.
+        assertEquals(listOf("runtime-injection", "network-signing", "build-obfuscation", "asset-encryption", "network-pinning", "ui-shield", "device-signals"),
             JsonParser.parseString(json).asJsonArray.map { it.asJsonObject.get("id").asString })
         assertEquals("1", JsonParser.parseString(run("--version", "--json").second).asJsonObject.get("version").asString)
         refused(2, "usage", "controls", "--bogus")
@@ -572,4 +572,24 @@ class ProtectCliTest {
             DexScan.classes(dexWith(listOf("La;"), listOf(NetworkSigning.ANDROID_URLCONNECTION_TRANSPORT)), all))
     }
 
+
+    @Test fun `--help and -h list every protect option with exit 0, alone, after protect, or among other options`() {
+        for (args in listOf(arrayOf("--help"), arrayOf("-h"), arrayOf("protect", "--help"), arrayOf("protect", "-h"),
+            arrayOf("--input", "a.aab", "--help"))) {
+            val (code, out, err) = run(*args)
+            assertEquals(args.joinToString(" "), 0, code)
+            assertEquals("", err)
+            for (option in listOf("--input", "--profile", "--out", "--dry-run", "--report", "--json", "--sign", "--keystore", "--key-alias",
+                "--openbao-addr", "--openbao-role", "--openbao-key", "--openbao-transit", "--openbao-cacert", "--openbao-audience",
+                "SENTOMARU_KEYSTORE_PASSWORD", "SENTOMARU_KEY_PASSWORD", "SENTOMARU_BUILDER_TOKEN")) {
+                assertTrue("$option in the help of ${args.joinToString(" ")}", out.contains(option))
+            }
+        }
+    }
+
+    @Test fun `every option Options parse accepts is in the help, and an option value named -h is not a help request`() {
+        for (option in Options.VALUED_NAMES) assertTrue(option, Help.TEXT.contains(option))
+        val (code, _, err) = run("--input", "-h")
+        assertEquals(err, 2, code)
+    }
 }

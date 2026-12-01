@@ -38,6 +38,12 @@ void main() {
         ...SentomaruSignalsCatalog.deviceThreatCapabilityIds,
         ...SentomaruSignalsCatalog.screenCapabilityIds,
         ...SentomaruSignalsCatalog.sessionCapabilityIds,
+        ...SentomaruSignalsCatalog.instrumentationCapabilityIds,
+        ...SentomaruSignalsCatalog.binaryIntegrityCapabilityIds,
+        ...SentomaruSignalsCatalog.iosRaspCapabilityIds,
+        ...SentomaruSignalsCatalog.injectionCapabilityIds,
+        ...SentomaruSignalsCatalog.bootCapabilityIds,
+        ...SentomaruSignalsCatalog.virtualCapabilityIds,
       ], client);
       expect(SentomaruSignalsCatalog.defaultCapabilityIds.toSet().intersection(
           SentomaruSignalsCatalog.raspCapabilityIds.toSet()), isEmpty);
@@ -67,7 +73,7 @@ void main() {
     });
 
     test('catalogVersion from the catalog, collectedAt and observedAt in UTC, durationMs kept', () {
-      expect(wire['catalogVersion'], '1.15.0');
+      expect(wire['catalogVersion'], '1.21.0');
       expect(wire['collectedAt'], '2026-10-21T10:00:00.000Z');
       expect(wire['durationMs'], 12);
       for (final o in wire['observations'] as List) {
@@ -75,7 +81,7 @@ void main() {
       }
     });
 
-    test('drops the server_verified ids; keeps the twenty-three client ones with wire states and string details', () {
+    test('drops the server_verified ids; keeps the thirty client ones with wire states and string details', () {
       final items = (wire['observations'] as List).cast<Map<String, dynamic>>();
       expect(items.map((o) => o['capabilityId']), [
         ...SentomaruSignalsCatalog.defaultCapabilityIds,
@@ -84,6 +90,12 @@ void main() {
         ...SentomaruSignalsCatalog.deviceThreatCapabilityIds,
         ...SentomaruSignalsCatalog.screenCapabilityIds,
         ...SentomaruSignalsCatalog.sessionCapabilityIds,
+        ...SentomaruSignalsCatalog.instrumentationCapabilityIds,
+        ...SentomaruSignalsCatalog.binaryIntegrityCapabilityIds,
+        ...SentomaruSignalsCatalog.iosRaspCapabilityIds,
+        ...SentomaruSignalsCatalog.injectionCapabilityIds,
+        ...SentomaruSignalsCatalog.bootCapabilityIds,
+        ...SentomaruSignalsCatalog.virtualCapabilityIds,
       ]);
       for (final o in items) {
         final fixture = contractCaps.firstWhere((c) => c['capabilityId'] == o['capabilityId'])['fixture'];
@@ -111,7 +123,7 @@ void main() {
     });
 
     test('the fifteen client fixtures the plugin can collect (D-12c included) fit in the 4 KiB header limit', () {
-      // The nine D-24, D-20 and F-07/F-08 ids are opt-in on the Android SDK and not collected by the plugin: all twenty-three client fixtures
+      // The sixteen D-24, D-20, F-07/F-08, D-19 and D-12c iOS and iOS RASP ids are opt-in on the Android SDK and not collected by the plugin: all thirty client fixtures
       // together do not fit in 4 KiB, so an app that turns on every detector chooses a subset for the header.
       final collected = {
         ...SentomaruSignalsCatalog.defaultCapabilityIds,

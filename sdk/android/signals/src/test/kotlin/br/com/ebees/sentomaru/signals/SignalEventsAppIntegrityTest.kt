@@ -103,6 +103,10 @@ class SignalEventsAppIntegrityTest {
             "screen_shared" to "partial,presentation_display,screen_recording,secondary_display,timeout",
             "location_mock" to "clean,mock_flagged,no_fix,no_permission,partial,timeout",
             "call_active" to "cellular,communication,none,partial,timeout",
+            "native_instrumentation" to "frida_map,frida_port,frida_thread,hook_map,partial,timeout,tracer_attached",
+            "native_injection" to "app_data_lib,foreign_lib,ld_preload,memfd_lib,partial,timeout",
+            "app_virtualized" to "data_dir_foreign,partial,source_dir_foreign,timeout,uid_mismatch",
+            "boot_integrity" to "boot_state_custom,bootloader_unlocked,partial,selinux_permissive,timeout",
             "code_integrity" to "apk_list,apk_unreadable,duplicate_entry,entry_unreadable,executor,hash_failed,main_thread,no_code_files,not_compared,partial,timeout,too_large,too_many_files",
         )
         assertEquals(expected, SignalsCatalog.EVENT_REASON_CODES.mapValues { it.value.sorted().joinToString(",") })

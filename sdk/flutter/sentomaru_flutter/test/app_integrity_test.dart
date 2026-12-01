@@ -323,7 +323,7 @@ void main() {
       'NotEnrolled': SentomaruErrorCode.notEnrolled,
       'StrongBoxUnavailable': SentomaruErrorCode.strongBoxUnavailable,
       'Cancelled': SentomaruErrorCode.cancelled,
-      'KeyUnavailable': SentomaruErrorCode.unknown,
+      'KeyUnavailable': SentomaruErrorCode.keyUnavailable,
       'HostNotAllowed': SentomaruErrorCode.hostNotAllowed,
       'ChannelError': SentomaruErrorCode.channelError,
     };

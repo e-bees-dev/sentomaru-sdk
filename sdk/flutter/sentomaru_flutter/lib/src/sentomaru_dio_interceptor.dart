@@ -8,6 +8,7 @@ import 'models.dart';
 import 'pinning/pinning_install.dart';
 import 'pinning/sentomaru_pins.dart';
 import 'sentomaru_client.dart';
+import 'sentomaru_location.dart';
 import 'sentomaru_routes.dart';
 import 'server_response_sink.dart';
 
@@ -85,7 +86,10 @@ class SentomaruDioInterceptor extends Interceptor {
   final Dio _dio;
   Dio? _followDio;
 
-  SentomaruDioInterceptor(this.client, {required Dio dio, this.onRiskEvent, this.routes}) : _dio = dio;
+  /// Geo rule, opt-in, null (off) by default: the unsigned header `x-sentomaru-location` on the signed operations.
+  final SentomaruLocationSharing? location;
+
+  SentomaruDioInterceptor(this.client, {required Dio dio, this.onRiskEvent, this.routes, this.location}) : _dio = dio;
 
   Dio get _followUps => _followDio ??= Dio()
     ..httpClientAdapter = _dio.httpClientAdapter
@@ -242,6 +246,15 @@ class SentomaruDioInterceptor extends Interceptor {
         options.headers[name] = value;
       });
 
+      // Geo (opt-in): added after signing, outside Signature-Input; the SDK owns the header, so a caller's copy is
+      // replaced (or removed without a position). With sharing off nothing is touched.
+      final sharing = location;
+      if (sharing != null) {
+        _removeHeaders(options.headers, const [SentomaruLocationSharing.headerName]);
+        final value = await sharing.headerFor(operation);
+        if (value != null) options.headers[SentomaruLocationSharing.headerName] = value;
+      }
+
       // Ensure Content-Type is strictly exact application/json.
       options.headers['content-type'] = profileContentType;
       options.extra[_signedKey] = true;
@@ -345,11 +358,21 @@ class SentomaruDioInterceptor extends Interceptor {
         (data is String && _sessionExpiredCode.hasMatch(data)) ||
         (data is List<int> && _sessionExpiredCode.hasMatch(utf8.decode(data, allowMalformed: true)));
     if (!expired) return null;
+    // LIFE-02: the answer belongs to a request signed with an older grant when a logout or an account switch happened
+    // meanwhile. It renews nothing and resends nothing (the resend would carry the old account's request under the new
+    // grant): the refusal goes back to the caller.
+    final sessionHeader = _findHeaderCaseInsensitive(request.headers, 'x-sentomaru-session');
+    final expectedSessionId = sessionHeader is Iterable ? sessionHeader.firstOrNull?.toString() : sessionHeader?.toString();
+    if (expectedSessionId != null && expectedSessionId != await client.sessionId()) return null;
+    final String renewedSession;
     try {
-      await client.renewSession();
+      renewedSession = await client.renewSession(expectedSessionId: expectedSessionId);
     } on SentomaruException {
       return null;
     }
+    // The grant must still be the one the renewal produced: an account switch between the renewal and the resend would
+    // otherwise send the old account's request (and body) under the new account's grant.
+    if (expectedSessionId != null && renewedSession != await client.sessionId()) return null;
     final headers = Map<String, dynamic>.from(request.headers);
     _removeHeaders(headers, [...signatureHeaders, 'x-sentomaru-session']);
     return _followUps.fetch<dynamic>(request.copyWith(
@@ -396,7 +419,7 @@ class SentomaruDioInterceptor extends Interceptor {
       // Becomes GET (HEAD stays HEAD) without body; no longer the signed operation.
       method = method == 'HEAD' ? 'HEAD' : 'GET';
       data = null;
-      _removeHeaders(headers, [...callerHeaders, 'x-sentomaru-signals', operationIdHeader, txSignatureHeader, 'content-type', 'content-length']);
+      _removeHeaders(headers, [...callerHeaders, 'x-sentomaru-signals', operationIdHeader, txSignatureHeader, SentomaruLocationSharing.headerName, 'content-type', 'content-length']);
       for (final key in [..._operationExtraKeys, ..._signalsExtraKeys, 'sentomaru_operation_id', 'sentomaru_tx_signature']) {
         extra.remove(key);
       }
@@ -466,7 +489,7 @@ class SentomaruDioInterceptor extends Interceptor {
   }
 
   void _stripSentomaruHeaders(Map<String, dynamic> headers) {
-    _removeHeaders(headers, [...callerHeaders, ...signatureHeaders, 'x-sentomaru-signals', operationIdHeader, txSignatureHeader]);
+    _removeHeaders(headers, [...callerHeaders, ...signatureHeaders, 'x-sentomaru-signals', operationIdHeader, txSignatureHeader, SentomaruLocationSharing.headerName]);
   }
 
   dynamic _findHeaderCaseInsensitive(Map<String, dynamic> headers, String target) {
@@ -520,18 +543,22 @@ extension SentomaruDioExtension on Dio {
   /// C-03a (0.16.0): [pins] (the `network-pinning` section) installs [SentomaruPinningDioExtension.addSentomaruPinning]
   /// first, so the redirect follow-ups of the interceptor share the pinned adapter. Android only; elsewhere [pins] is
   /// ignored (call `addSentomaruPinning` to get the [SentomaruPinningInstall] outcome).
+  ///
+  /// Geo rule: [location], off by default, adds the unsigned header `x-sentomaru-location` to the signed operations
+  /// (see [SentomaruLocationSharing]); the app's own source decides whether a position exists.
   SentomaruDioInterceptor addSentomaru(
     SentomaruClient client, {
     void Function(SentomaruRiskEvent event)? onRiskEvent,
     SentomaruRoutes? routes,
     SentomaruPins? pins,
+    SentomaruLocationSharing? location,
   }) {
     // A route host the client does not allow could only ever fail closed: refuse the installation instead.
     if (routes != null && client.isInitialized && !client.config.allowedHosts.containsAll(routes.hosts)) {
       throw ArgumentError('network-signing.hosts not within allowedHosts');
     }
     if (pins != null) addSentomaruPinning(pins);
-    final interceptor = SentomaruDioInterceptor(client, dio: this, onRiskEvent: onRiskEvent, routes: routes);
+    final interceptor = SentomaruDioInterceptor(client, dio: this, onRiskEvent: onRiskEvent, routes: routes, location: location);
     interceptors.add(interceptor);
     return interceptor;
   }

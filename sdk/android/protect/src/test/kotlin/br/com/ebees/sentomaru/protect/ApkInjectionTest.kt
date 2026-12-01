@@ -63,13 +63,14 @@ class ApkInjectionTest {
             </manifest>
         """.trimIndent()
 
-        private fun stored(out: ZipOutputStream, name: String, bytes: ByteArray) {
+        private fun stored(out: ZipOutputStream, name: String, bytes: ByteArray, time: Long? = null) {
             val e = ZipEntry(name).apply { method = ZipEntry.STORED; size = bytes.size.toLong(); compressedSize = bytes.size.toLong()
-                crc = CRC32().also { it.update(bytes) }.value }
+                crc = CRC32().also { it.update(bytes) }.value; if (time != null) this.time = time }
             out.putNextEntry(e); out.write(bytes); out.closeEntry()
         }
 
-        private fun buildApk(name: String, extraPermission: String, withDex: Boolean = true): File {
+        private fun buildApk(name: String, extraPermission: String, withDex: Boolean = true, pad: Int = 0, secondSo: Boolean = false,
+            time: Long? = null, signed: Boolean = true): File {
             val (aapt2, platform) = tools()
             val dir = work.resolve(name).apply { mkdirs() }
             val m = dir.resolve("AndroidManifest.xml").apply { writeText(manifest(extraPermission)) }
@@ -79,12 +80,17 @@ class ApkInjectionTest {
             val arsc = ZipFile(linked).use { z -> z.getEntry("resources.arsc")?.let { z.getInputStream(it).readBytes() } } ?: ByteArray(64)
             val unsigned = work.resolve("$name-unsigned.apk")
             ZipOutputStream(unsigned.outputStream()).use { z ->
-                z.putNextEntry(ZipEntry("AndroidManifest.xml")); z.write(manifestBytes); z.closeEntry()
-                if (withDex) { z.putNextEntry(ZipEntry("classes.dex")); z.write(ProtectCliTest.appDex); z.closeEntry() }
-                stored(z, "resources.arsc", arsc)
-                stored(z, "lib/arm64-v8a/libfixture.so", SO)
-                stored(z, "assets/odd.bin", ByteArray(333) { it.toByte() })
+                fun plain(n: String, bytes: ByteArray) { z.putNextEntry(ZipEntry(n).apply { if (time != null) this.time = time }); z.write(bytes); z.closeEntry() }
+                plain("AndroidManifest.xml", manifestBytes)
+                if (withDex) plain("classes.dex", ProtectCliTest.appDex)
+                // Incompressible bytes before the libraries: a different `pad` moves every later offset.
+                if (pad > 0) plain("res/pad.bin", java.util.Random(pad.toLong()).let { r -> ByteArray(pad).also { r.nextBytes(it) } })
+                stored(z, "resources.arsc", arsc, time)
+                stored(z, "lib/arm64-v8a/libfixture.so", SO, time)
+                if (secondSo) stored(z, "lib/armeabi-v7a/libother.so", ByteArray(4097) { (it * 3).toByte() }, time)
+                stored(z, "assets/odd.bin", ByteArray(333) { it.toByte() }, time)
             }
+            if (!signed) return unsigned
             return sign(unsigned, work.resolve("$name.apk"))
         }
 
@@ -160,6 +166,151 @@ class ApkInjectionTest {
             at += 46 + nameLength + extraLength + commentLength
         }
         return result
+    }
+
+    private fun assertAligned(label: String, file: File) {
+        val offsets = storedOffsets(file)
+        assertTrue("$label: stored entries missing: ${offsets.keys}", offsets.keys.containsAll(listOf("resources.arsc", "lib/arm64-v8a/libfixture.so", "assets/odd.bin")))
+        for ((name, at) in offsets) assertEquals("$label: $name at $at", 0L, at % (if (name.endsWith(".so")) 16384 else 4))
+    }
+
+    /** Local header extra fields of every entry: name to the list of (id, payload). */
+    private fun localExtras(file: File): Map<String, List<Pair<Int, ByteArray>>> {
+        val bytes = file.readBytes()
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        var eocd = bytes.size - 22
+        while (b.getInt(eocd) != 0x06054b50) eocd--
+        var at = b.getInt(eocd + 16)
+        val result = LinkedHashMap<String, List<Pair<Int, ByteArray>>>()
+        repeat(b.getShort(eocd + 10).toInt() and 0xffff) {
+            val nameLength = b.getShort(at + 28).toInt() and 0xffff
+            val extraLength = b.getShort(at + 30).toInt() and 0xffff
+            val commentLength = b.getShort(at + 32).toInt() and 0xffff
+            val local = b.getInt(at + 42)
+            val name = String(bytes, at + 46, nameLength, Charsets.UTF_8)
+            val localName = b.getShort(local + 26).toInt() and 0xffff
+            var x = local + 30 + localName
+            val end = x + (b.getShort(local + 28).toInt() and 0xffff)
+            val fields = mutableListOf<Pair<Int, ByteArray>>()
+            while (x + 4 <= end) {
+                val id = b.getShort(x).toInt() and 0xffff
+                val len = b.getShort(x + 2).toInt() and 0xffff
+                fields += id to bytes.copyOfRange(x + 4, x + 4 + len)
+                x += 4 + len
+            }
+            result[name] = fields
+            at += 46 + nameLength + extraLength + commentLength
+        }
+        return result
+    }
+
+    // B2: the offsets depend on everything written before, so the layouts differ (a pad entry of every residue, and a large one),
+    // with two stored .so, and the result is read from the file for the unsigned output and for the signed one.
+    @Test fun storedEntriesStayAlignedWhateverTheLayoutWithTwoSharedLibraries() {
+        FakeRegistry().use { registry ->
+            for (pad in listOf(0, 1, 2, 3, 4, 5, 6, 7, 3001, 5000)) {
+                val input = buildApk("al$pad", "", pad = pad, secondSo = true)
+                val none = work.resolve("out-al-none-$pad")
+                val (c1, _, e1) = real(registry, input, none, runtime, "--sign", "none")
+                assertEquals("pad $pad: $e1", 0, c1)
+                val unsigned = none.resolve("al$pad.protected.apk")
+                assertAligned("none pad $pad", unsigned)
+                assertTrue("second .so", storedOffsets(unsigned).containsKey("lib/armeabi-v7a/libother.so"))
+                val signedOut = work.resolve("out-al-sig-$pad")
+                val (c2, _, e2) = real(registry, input, signedOut, runtime, *sign(), env = pass)
+                assertEquals("pad $pad: $e2", 0, c2)
+                assertAligned("keystore pad $pad", signedOut.resolve("al$pad.protected.apk"))
+                // The padding extra carries the alignment value, like zipalign: 16384 for the .so, 4 for the others.
+                for ((name, fields) in localExtras(unsigned)) for ((id, payload) in fields) if (id == 0xD935) {
+                    val value = (payload[0].toInt() and 0xff) or ((payload[1].toInt() and 0xff) shl 8)
+                    assertEquals("$name alignment value", if (name.endsWith(".so")) 16384 else 4, value)
+                }
+            }
+        }
+    }
+
+    /** Zeroes the alignment value (first two payload bytes) of every 0xD935 extra: the padding as it was written before the value was added. */
+    private fun withoutAlignmentValues(source: File, target: File) {
+        val bytes = source.readBytes()
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        var eocd = bytes.size - 22
+        while (b.getInt(eocd) != 0x06054b50) eocd--
+        var at = b.getInt(eocd + 16)
+        repeat(b.getShort(eocd + 10).toInt() and 0xffff) {
+            val nameLength = b.getShort(at + 28).toInt() and 0xffff
+            val extraLength = b.getShort(at + 30).toInt() and 0xffff
+            val commentLength = b.getShort(at + 32).toInt() and 0xffff
+            val local = b.getInt(at + 42)
+            var x = local + 30 + (b.getShort(local + 26).toInt() and 0xffff)
+            val end = x + (b.getShort(local + 28).toInt() and 0xffff)
+            while (x + 4 <= end) {
+                val len = b.getShort(x + 2).toInt() and 0xffff
+                if ((b.getShort(x).toInt() and 0xffff) == 0xD935 && len >= 2) { bytes[x + 4] = 0; bytes[x + 5] = 0 }
+                x += 4 + len
+            }
+            at += 46 + nameLength + extraLength + commentLength
+        }
+        target.writeBytes(bytes)
+    }
+
+    // B3: the flag is what keeps the layout. With the padding as it was written before the alignment value (so apksig cannot read the
+    // alignment from it), signing with apksig's default (alignment not preserved) moves a stored entry off its alignment for at least one
+    // layout; with the flag, as the CLI signs, nothing moves.
+    @Test fun withoutTheAlignmentPreservedFlagApksigMovesStoredEntries() {
+        FakeRegistry().use { registry ->
+            var moved = 0
+            for (pad in listOf(0, 1, 2, 3, 4, 5, 6, 7)) {
+                val input = buildApk("fl$pad", "", pad = pad, secondSo = true)
+                val none = work.resolve("out-fl-$pad")
+                assertEquals(0, real(registry, input, none, runtime, "--sign", "none").first)
+                val unsigned = none.resolve("fl$pad.protected.apk")
+                assertAligned("before signing pad $pad", unsigned)
+                val ks = KeyStore.getInstance("PKCS12").apply { keystore.inputStream().use { load(it, STORE_PASS.toCharArray()) } }
+                val config = com.android.apksig.ApkSigner.SignerConfig.Builder("fixture", com.android.apksig.KeyConfig.Jca(
+                    ks.getKey("fixture", STORE_PASS.toCharArray()) as java.security.PrivateKey), listOf(ks.getCertificate("fixture") as X509Certificate)).build()
+                val stripped = work.resolve("fl$pad-stripped.apk").also { withoutAlignmentValues(unsigned, it) }
+                fun resign(preserved: Boolean): File {
+                    val out = work.resolve("fl$pad-$preserved.apk")
+                    com.android.apksig.ApkSigner.Builder(listOf(config)).setInputApk(stripped).setOutputApk(out).setMinSdkVersion(28)
+                        .setV1SigningEnabled(false).setV2SigningEnabled(true).setV3SigningEnabled(true).setAlignmentPreserved(preserved).build().sign()
+                    return out
+                }
+                assertAligned("preserved pad $pad", resign(true))
+                val offsets = storedOffsets(resign(false))
+                if (offsets.any { (name, at) -> at % (if (name.endsWith(".so")) 16384 else 4) != 0L }) moved++
+            }
+            assertTrue("apksig's default layout never moved an entry: the flag would be untested", moved > 0)
+        }
+    }
+
+    // A time before 1980 makes ZipOutputStream add an extended-timestamp extra (0x5455) that moves the data after the padding.
+    @Test fun anEntryDatedBefore1980DoesNotBreakTheAlignment() {
+        FakeRegistry().use { registry ->
+            for (pad in listOf(0, 1, 2, 3)) {
+                val input = buildApk("old$pad", "", pad = pad, time = 0L)
+                assertTrue("the fixture has the old time", localExtras(input).values.flatten().any { it.first == 0x5455 })
+                val out = work.resolve("out-old-$pad")
+                val (code, _, err) = real(registry, input, out, runtime, "--sign", "none")
+                assertEquals(err, 0, code)
+                val protected = out.resolve("old$pad.protected.apk")
+                assertAligned("old pad $pad", protected)
+                assertFalse("no 0x5455 extra in the output", localExtras(protected).values.flatten().any { it.first == 0x5455 })
+            }
+        }
+    }
+
+    @Test fun theAlignmentCheckFailsWithControlFailedOnAMisalignedFile() {
+        val bad = work.resolve("misaligned.zip")
+        ZipOutputStream(bad.outputStream()).use { z ->
+            z.putNextEntry(ZipEntry("a.txt")); z.write(ByteArray(3)); z.closeEntry()
+            stored(z, "libx.so", ByteArray(10))
+        }
+        val e = try { ApkInjector.checkAlignment(bad); null } catch (e: ProtectException) { e }
+        assertEquals(ErrorCode.CONTROL_FAILED, e?.error)
+        assertTrue(e?.detail, e?.detail?.contains("libx.so") == true)
+        val good = work.resolve("aligned-ok.zip")
+        ZipOutputStream(good.outputStream()).use { z -> z.putNextEntry(ZipEntry("a.txt")); z.write(ByteArray(3)); z.closeEntry() }
+        ApkInjector.checkAlignment(good)
     }
 
     @Test fun axmlRoundTripKeepsTheManifestReadable() {

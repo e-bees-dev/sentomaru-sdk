@@ -93,6 +93,8 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
     private let factory: Factory
     private let transactionKeys: @Sendable () -> TransactionKeys
     private let signals: SignalsCollector
+    /// D-15c (iOS): the signal events of the EventChannel; nothing is built while Dart does not listen.
+    let eventHub = SignalEventsHub()
     private let lock = NSLock()
     private var current: Native?
     private var detached = false
@@ -106,6 +108,13 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
         self.signals = signals
     }
 
+    /// The collector of one collection: the shared one, with the events of the current subscription (none when nobody listens).
+    private func collector() -> SignalsCollector {
+        var collector = signals
+        collector.events = eventHub.current()
+        return collector
+    }
+
     private var native: Native? { lock.lock(); defer { lock.unlock() }; return current }
 
     /// The engine went away: replies still in flight are dropped and new calls are refused.
@@ -113,6 +122,7 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         detached = true
         current = nil
+        eventHub.cancel()
     }
 
     private func keep(_ built: Native) {
@@ -165,11 +175,18 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                 return .success(Self.headersReply(signed))
             }
         case "renewSession":
+            // LIFE-02: the session of the request the `session-expired` answered (optional): when the grant is another
+            // one now nothing is marked or renewed and the call answers `Cancelled`.
+            // Present but not a string: refused, as Android does (never silently ignored).
+            let rawExpected = args["expectedSessionId"]
+            if let rawExpected, !(rawExpected is NSNull), !(rawExpected is String) {
+                return send(.failure(SentomaruError.invalidRequest(.PARAMS).code))
+            }
+            let expectedSessionId = rawExpected as? String
             withClient(send) { native in
                 let gate = try await native.client.renewalGate()
                 if let refusal = Self.renewalRefusal(gate) { return refusal }
-                try await native.client.markGrantStale()
-                return .success(try await native.client.renew(send: native.renew).sessionId)
+                return .success(try await native.client.renewAfterExpiry(signedSession: expectedSessionId, send: native.renew).sessionId)
             }
         case "reset":
             run(send) { [weak self] in
@@ -183,10 +200,10 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                 return .success(try await native.client.sessionId())
             }
         case "collectSignals":
-            let signals = self.signals
+            let signals = collector()
             collect(send) { .success(Self.observationsReply(signals.snapshot().observations)) }
         case "collectSignalsSnapshot":
-            let signals = self.signals
+            let signals = collector()
             guard let rasp = Self.flag(args["rasp"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
             let appIntegrity = !(args["expectedSignerDigests"] == nil || args["expectedSignerDigests"] is NSNull)
             guard let screen = Self.flag(args["screen"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
@@ -507,4 +524,48 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
 
     /// The standard codec sends Dart `bool` as an NSNumber of the boolean type; a count must not accept it.
     static func isBool(_ number: NSNumber) -> Bool { CFGetTypeID(number) == CFBooleanGetTypeID() }
+}
+
+/// D-15c (iOS): the EventChannel side of the Swift `SentomaruSignalEvents`. While Dart listens there is ONE
+/// `SentomaruSignalEvents` (a new one per subscription, so a new listener sees the first observation of each capability again),
+/// fed by the collections of the bridge; each event reaches `post` on the main queue (where the Flutter sink is called) as the
+/// same map the Android EventChannel sends. On cancel, or when the engine detaches, the instance is dropped: nothing is kept
+/// once Dart stops listening. Informative events only; the Swift SDK emits them for seven capabilities and only the ones the
+/// collection really ran appear (the bridge collects `root_indicated`, `debug_attached` and `emulator_detected`).
+final class SignalEventsHub: @unchecked Sendable {
+    private let lock = NSLock()
+    private var events: SentomaruSignalEvents?
+    private var generation = 0
+
+    /// The instance the collections feed while Dart listens; nil otherwise (no event is built then).
+    func current() -> SentomaruSignalEvents? { lock.lock(); defer { lock.unlock() }; return events }
+
+    func listen(post: @escaping @Sendable ([String: Any]) -> Void) {
+        let instance = SentomaruSignalEvents()
+        lock.lock()
+        generation += 1
+        let mine = generation
+        events = instance
+        lock.unlock()
+        // A sink of an older subscription never receives: each listener checks it is still the current one.
+        instance.addListener(queue: .main) { [weak self] event in
+            guard let self, self.isCurrent(mine) else { return }
+            post(SignalEventsHub.reply(event))
+        }
+    }
+
+    func cancel() {
+        lock.lock(); defer { lock.unlock() }
+        generation += 1
+        events = nil
+    }
+
+    private func isCurrent(_ mine: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return generation == mine && events != nil }
+
+    /// What the EventChannel sends to Dart for one event (the keys of the Android reply; closed vocabulary only).
+    static func reply(_ event: SentomaruSignalEvent) -> [String: Any] {
+        ["kind": "signal", "type": event.type, "capabilityId": event.capabilityId, "capabilityVersion": event.capabilityVersion,
+         "state": event.state.rawValue, "reasonCodes": event.reasonCodes, "catalogVersion": event.catalogVersion,
+         "sequence": event.sequence]
+    }
 }

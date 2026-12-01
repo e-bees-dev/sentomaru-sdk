@@ -28,7 +28,14 @@ class SentomaruConfig @JvmOverloads constructor(val organization: String, val ap
      * never reads either back. Defaulting to `false` is deliberate: an app that forgets to set this is a true "not
      * enforcing", not an "unknown" — the same gap the Prontidão (Fase A) exists to catch.
      */
-    val declaredEnforce: Boolean = false, val declaredInstallationResponse: Boolean = false) {
+    val declaredEnforce: Boolean = false, val declaredInstallationResponse: Boolean = false,
+    /**
+     * Geo rule, opt-in, null (off) by default: with it the signed operations carry the unsigned header
+     * `x-sentomaru-location` with the approximate position of the device, only while the app itself holds the location
+     * permission. The SDK never asks for it. See [SentomaruLocationSharing] and the SDK location guide. Not part of
+     * the installation identity.
+     */
+    val locationSharing: SentomaruLocationSharing? = null) {
     val allowedHosts: Set<String> = allowedHosts.toSet()
     init {
         require(!rotationGracePeriod.isNegative && !rotationGracePeriod.isZero) { "Invalid rotation grace period" }
@@ -222,7 +229,13 @@ abstract class EnrollmentError(code: String) : SentomaruError(code) {
      * The grant is unchanged; try again later.
      */
     class RenewalBackoff : EnrollmentError("RenewalBackoff")
-    class ServerRejected(val reason: Rejection) : EnrollmentError("ServerRejected:${reason.name}")
+    /**
+     * [serverCode] (issue Sentomaru#401): the stable `code` member of Sentomaru's own refusal (`hardware-not-proven`, `session-binding-limit`,
+     * `enrollment-context`...), kept so an app can tell the refusals apart when [reason] is [Rejection.INVALID], which is every 4xx without
+     * its own reason. Only a bounded kebab-case token is kept (`[a-z][a-z0-9-]{2,63}`); a body that is not JSON, has no `code` or has a
+     * `code` of another shape (a proxy's page, free text) leaves it null. It is never user text and never part of [code], which is unchanged.
+     */
+    class ServerRejected(val reason: Rejection, val serverCode: String? = null) : EnrollmentError("ServerRejected:${reason.name}")
     /**
      * D-04d (contract v1.6): `401 predecessor-invalid` — the server refused to re-enroll this installation with the
      * current key: it was quarantined, already replaced, belongs to another subject/tenant, or the proof does not verify.

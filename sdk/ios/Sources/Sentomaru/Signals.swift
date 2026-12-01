@@ -8,6 +8,9 @@ import MachO
 #if canImport(UIKit) && os(iOS)
 import UIKit
 #endif
+#if canImport(CallKit) && os(iOS)
+import CallKit
+#endif
 
 /// D-10e: observation states of the signals catalog (`contracts/sdk/signals-catalog-v1.json`), with the server's wire
 /// names. Local observation only; never an authorization. `STALE` is the server's and is never declared here.
@@ -30,8 +33,10 @@ public struct SignalObservation: Sendable, Equatable {
     public let observedAt: Date
     public let detail: [String: String]
 
-    /// Capabilities whose catalog `version` is not 1.0.0 (`SignalsTests.testIdsVersionsAndStatesAreTheCatalogs` keeps this equal to the
-    /// catalog): `screen_capture` 1.1.0 (catalog 1.15.0, Android scope `all`), `synthetic_input` 1.1.0 (D-27).
+    /// Capabilities whose catalog `version` is not 1.0.0 (`SignalsTests.testIdsVersionsAreTheCatalogs` keeps this equal to the
+    /// catalog): `screen_capture` 1.1.0 (catalog 1.15.0, Android scope `all`), `synthetic_input` 1.1.0 (D-27). `call_active`
+    /// stays 1.0.0 here: the catalog does not yet declare `ios` for it (pending, a later catalog change), so this
+    /// collector's `result=active` is not yet in the catalog's own prose, though nothing in the 1.0.0 shape excludes it.
     static let capabilityVersions = ["screen_capture": "1.1.0", "synthetic_input": "1.1.0"]
 
     init(_ capabilityId: String, _ state: SignalState, at observedAt: Date, detail: [String: String] = [:]) {
@@ -49,8 +54,9 @@ public struct SignalObservation: Sendable, Equatable {
 /// proves the snapshot left the process that holds the key unchanged, not that its values are true.
 public struct SignalsSnapshot: Sendable, Equatable {
     /// Catalog version the observations follow (the catalog JSON `version`). 1.7.0 declared `ios` in
-    /// `supportedPlatforms` of the four capabilities this collector answers with a value (`SignalsTests`).
-    public static let catalogVersion = "1.15.0"
+    /// `supportedPlatforms` of the four capabilities this collector answers with a value (`SignalsTests`). `call_active`
+    /// (``SignalsCollector/callActive()``) is collected opt-in ahead of a catalog declaration; see its own doc comment.
+    public static let catalogVersion = "1.21.0"
     /// The server refuses the whole forwarded message for a longer header value (`message-format`).
     public static let maxHeaderLength = 4096
 
@@ -118,6 +124,19 @@ public struct SignalsEnvironment: Sendable {
     let osVersion: @Sendable () -> String
     /// D-27: what the screens show right now, or nil when it cannot be read (not on the main thread, no UIKit).
     var screens: @Sendable () -> ScreenFacts? = { nil }
+    /// F-08/D-24 parity: whether any call is active right now (`CXCallObserver`), or nil off an iPhone/iPad (no CallKit).
+    var activeCall: @Sendable () -> Bool? = { nil }
+    /// D-19: whether `DYLD_INSERT_LIBRARIES` is set in this process; nil when it cannot be read.
+    var dyldInsertSet: @Sendable () -> Bool? = { nil }
+    /// D-19: whether a local connection to the Frida port (27042) is accepted (false = refused, a complete answer);
+    /// nil when the probe did not finish (timeout or error).
+    var fridaPortOpen: @Sendable () -> Bool? = { nil }
+    /// D-12c iOS (catalog 1.17.0): the load-command facts of the main image; nil when they cannot be read.
+    var mainImage: @Sendable () -> MainImageFacts? = { nil }
+    /// D-12c iOS: whether a file exists inside the app bundle (relative path); nil when the bundle path is unknown.
+    var bundleHasFile: @Sendable (String) -> Bool? = { _ in nil }
+    /// iOS RASP (catalog 1.18.0): the app bundle's path, to tell its own images from foreign ones; nil when unknown.
+    var bundlePath: @Sendable () -> String? = { nil }
 
     /// D-27: public UIKit facts only. `captured`: any screen reports `isCaptured` (screen recording, mirroring, AirPlay);
     /// `screenCount`: `UIScreen.screens.count` (more than one = an external display). No screen name, id or app.
@@ -132,7 +151,10 @@ public struct SignalsEnvironment: Sendable {
         osVersion: {
             let v = ProcessInfo.processInfo.operatingSystemVersion
             return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
-        }, screens: liveScreens)
+        }, screens: liveScreens, activeCall: liveActiveCall,
+           dyldInsertSet: NativeInstrumentationProbe.liveDyldInsertSet, fridaPortOpen: NativeInstrumentationProbe.liveFridaPortOpen,
+           mainImage: MachOInspector.liveMainImage, bundleHasFile: MachOInspector.liveBundleHasFile,
+           bundlePath: { Bundle.main.bundlePath })
 
     static var liveRuntime: Runtime {
         let info = ProcessInfo.processInfo
@@ -160,6 +182,17 @@ public struct SignalsEnvironment: Sendable {
         guard Thread.isMainThread else { return nil }
         let screens = UIScreen.screens
         return ScreenFacts(captured: screens.contains { $0.isCaptured }, screenCount: screens.count)
+        #else
+        return nil
+        #endif
+    }
+
+    /// `CXCall.hasEnded == false` for any call `CXCallObserver` knows of, right now. No UUID, direction, hold state
+    /// or app is read. nil off an iPhone/iPad (no `CallKit` to import: the simulator still has it, so it answers
+    /// `false` there, same as a device with no call).
+    @Sendable static func liveActiveCall() -> Bool? {
+        #if canImport(CallKit) && os(iOS)
+        return CXCallObserver().calls.contains { !$0.hasEnded }
         #else
         return nil
         #endif
@@ -246,6 +279,15 @@ public struct SignalsCollector: Sendable {
     /// D-20/D-27 consultive screen capabilities (catalog 1.12.0), opt-in: `screen_shared` is read from `UIScreen`;
     /// `screen_capture` is `UNSUPPORTED` (iOS gives no per-screen capture callback; a screenshot is reported after the fact).
     public static let screenCapabilityIds = ["screen_capture", "screen_shared"]
+    /// F-08/D-24 consultive session capability, opt-in, the iOS side of the Android `SignalsCollector.sessionDetectors(...)`
+    /// group: `call_active`, read from `CXCallObserver`. The catalog does not declare `ios` for it yet (``callActive()``).
+    public static let sessionCapabilityIds = ["call_active"]
+    /// D-19 (catalog 1.16.0) consultive capability, opt-in: signs of dynamic instrumentation in this process (`NativeInstrumentation.swift`).
+    public static let instrumentationCapabilityIds = ["native_instrumentation"]
+    /// D-12c iOS (catalog 1.17.0) consultive capability, opt-in: signs of a repackaged or decrypted binary (`BinaryIntegrity.swift`).
+    public static let binaryIntegrityCapabilityIds = ["binary_integrity"]
+    /// iOS RASP (catalog 1.18.0) consultive capabilities, opt-in, iOS only (`IosRaspSignals.swift`).
+    public static let iosRaspCapabilityIds = ["jailbreak_artifacts", "dyld_injection"]
 
     /// Well-known jailbreak artifacts (rootful and rootless). Only their presence is reported, never which one.
     static let jailbreakPaths = [
@@ -265,6 +307,8 @@ public struct SignalsCollector: Sendable {
     let environment: SignalsEnvironment
     let now: @Sendable () -> Date
     let rootCache: RootCheckCache
+    /// Opt-in signal events: when set, each snapshot is also fed to it (state changes become `SentomaruSignalEvent`s).
+    public var events: SentomaruSignalEvents?
 
     /// The live environment; the `root_indicated` result is shared by every collector of the process.
     public init() {
@@ -284,7 +328,9 @@ public struct SignalsCollector: Sendable {
     /// marks STALE by each `observedAt`, never by `collectedAt`). `collectedAt` is the start of this call.
     /// `durationMs` comes from the wall clock (`Date`, no boot-time API), not a monotonic clock: a clock change during
     /// the call can skew it; it is never negative.
-    public func snapshot(rasp: Bool = false, appIntegrity: Bool = false, screen: Bool = false) -> SignalsSnapshot {
+    public func snapshot(rasp: Bool = false, appIntegrity: Bool = false, screen: Bool = false, session: Bool = false,
+                         instrumentation: Bool = false, binaryIntegrity: Bool = false,
+                         iosRasp: Bool = false) -> SignalsSnapshot {
         let collectedAt = now()
         var observations = defaultObservations()
         let extra = (rasp ? Self.raspCapabilityIds : []) + (appIntegrity ? Self.appIntegrityCapabilityIds : [])
@@ -294,9 +340,24 @@ public struct SignalsCollector: Sendable {
             observations.append(SignalObservation("screen_capture", .unsupported, at: now()))
             observations.append(screenShared())
         }
+        if session {
+            observations.append(callActive())
+        }
+        if instrumentation {
+            observations.append(nativeInstrumentation())
+        }
+        if binaryIntegrity {
+            observations.append(self.binaryIntegrity())
+        }
+        if iosRasp {
+            observations.append(jailbreakArtifacts())
+            observations.append(dyldInjection())
+        }
         let elapsed = now().timeIntervalSince(collectedAt)
-        return SignalsSnapshot(catalogVersion: SignalsSnapshot.catalogVersion, collectedAt: collectedAt,
-                               durationMs: max(0, Int((elapsed * 1000).rounded(.down))), observations: observations)
+        let snapshot = SignalsSnapshot(catalogVersion: SignalsSnapshot.catalogVersion, collectedAt: collectedAt,
+                                       durationMs: max(0, Int((elapsed * 1000).rounded(.down))), observations: observations)
+        events?.observe(snapshot)
+        return snapshot
     }
 
     func defaultObservations() -> [SignalObservation] {
@@ -362,6 +423,20 @@ public struct SignalsCollector: Sendable {
         if facts.captured { found.append("screen_recording") }
         return SignalObservation("screen_shared", found.isEmpty ? .notDetected : .detected, at: at,
                                  detail: ["indicators": found.isEmpty ? "none" : found.joined(separator: ",")])
+    }
+
+    /// F-08/D-24 (consultive): any call active right now, `CXCallObserver.calls` with `hasEnded == false`. `CXCall` has
+    /// no public property splitting a cellular call from a VoIP/communication one (unlike Android's
+    /// `AudioManager.getMode()`, `MODE_IN_CALL` vs `MODE_IN_COMMUNICATION`), so this never reports `result=cellular`
+    /// or `result=communication`: `result=active` covers both. No call UUID, direction, hold state or app is read.
+    /// The catalog's `call_active` entry does not declare `ios` yet; see `capabilityVersions`' doc comment.
+    func callActive() -> SignalObservation {
+        let at = now()
+        guard let active = environment.activeCall() else {
+            return SignalObservation("call_active", .unknown, at: at, detail: ["result": "partial", "reason": "not_ios_device"])
+        }
+        return SignalObservation("call_active", active ? .detected : .notDetected, at: at,
+                                 detail: ["result": active ? "active" : "none"])
     }
 
     func appSigningDigest() -> SignalObservation {

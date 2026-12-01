@@ -9,17 +9,19 @@ e dizem o que ele não pode fazer. Nenhum bloco contém segredo, e nenhum deve r
 **nomes** dos secrets, e quem grava os valores é uma pessoa, no cofre ou nas configurações do CI. Tokens e senhas
 nunca entram na conversa com o agente.
 
-O repositório do Sentomaru e o feed de pacotes são privados. Para ler os guias e baixar o pacote .NET, o agente usa
-uma credencial de leitura que o operador do Sentomaru concede (`contents: read`, e `read:packages` para o NuGet, com
-prazo curto), como no [kit de PoC](../poc/README.md). Quem configura essa credencial é você, fora da conversa: `gh auth
-login`, ou uma variável de ambiente no terminal do agente.
+Os guias, o SDK Android, o plugin Flutter e as Actions estão no repositório público de distribuição
+`e-bees-dev/sentomaru-sdk`: o agente lê sem token. Só o pacote .NET fica num feed privado (AWS CodeArtifact); para ele
+o operador do Sentomaru concede uma credencial de leitura de prazo curto. Quem configura essa credencial é você, fora
+da conversa, numa variável de ambiente no terminal do agente.
 
 O CI do Sentomaru confere este arquivo:
 - a versão da CLI é a release publicada (o "Estado" do
   [contrato da distribuição](../../contracts/devsecops/cli-distribution-v1.md); o código pode estar numa versão ainda a
   publicar), e os pinos são os da linha dessa release;
 - os caminhos citados existem;
-- cada `§` citado existe como seção no arquivo citado na mesma linha;
+- a Action do Sentomaru só aparece fixada por SHA de commit completo ou pelo marcador `<SHA-DO-RELEASE>`, enquanto ela
+  não está publicada no repositório público; nenhum outro marcador entre `<` e `>` passa;
+- cada `§` citado existe como seção no arquivo citado na mesma linha, e cada `seção "…"` é um título desse arquivo;
 - os identificadores do SDK e do adaptador citados existem no código;
 - só os marcadores `{{org}}`, `{{app}}` e `{{env}}` aparecem.
 
@@ -32,36 +34,50 @@ O que ela não confere: se o agente segue as instruções. Quem protege é o por
 Tarefa: configurar o Sentomaru DevSecOps no CI deste repositório (app Android que gera AAB de release).
 Escopo do app no Sentomaru: {{org}}/{{app}}/{{env}}.
 
-Fontes (leia antes de escrever qualquer arquivo), no repositório público e-bees-dev/sentomaru-sdk, na tag do release que você vai usar (liste com git ls-remote --tags; cli-v0.6.1 é a do repositório de origem e pode não existir no público; confira também em Releases: SENTOMARU_CLI_VERSION exige a tag cli-v<versão> com release publicado, tag sem release dá cli-download-failed:http-404):
-- docs/devsecops/CLI_PIPELINE.md §1a, §2, §3b, §3c e §5 (CLI verificada, perfil, Action, portões, saídas)
+Fontes (leia antes de escrever qualquer arquivo), no repositório público e-bees-dev/sentomaru-sdk, no SHA de main que o operador indicar (cli-v0.6.3 é a tag do repositório de origem; na medição de 29/11/2026 o público tinha um commit e nenhuma tag cli-v*, confira com git ls-remote --tags):
+- docs/devsecops/CLI_PIPELINE.md §1a, §2, §3, §3b, §3c e §5 (CLI verificada, perfil, CI, Action, portões, saídas)
+- docs/devsecops/GUIA_TERCEIRO.md, seção "Só pós-build (sem SDK)" (app sem o SDK)
 - contracts/devsecops/cli-v1.md e contracts/devsecops/cli-distribution-v1.md (contratos da CLI e da distribuição)
 - contracts/devsecops/policy-gate-v1.md (portões de política)
 Se não conseguir ler essas fontes, pare e me peça para autenticar o gh no seu terminal. Nunca me peça o token na
 conversa. Não invente opções, rotas nem versões.
 
+Se o app não usa o SDK (só o pós-build), siga docs/devsecops/GUIA_TERCEIRO.md, seção "Só pós-build (sem SDK)": o
+perfil leva runtime-injection sem network-signing e o manifesto principal declara a permissão INTERNET. O SBOM exige o
+plugin CycloneDX (org.cyclonedx.bom) no build Gradle do app; não há SBOM extraído de um APK pronto. Se eu só tiver o
+binário, sem o projeto Gradle, não crie o passo 3: me diga que ele fica de fora.
+
 Faça, nesta ordem:
 1. Crie .sentomaru/protect-profile.json (protect-profile v1, docs/devsecops/CLI_PIPELINE.md §2) com scope
    organization={{org}}, app={{app}}, environment={{env}}. Em enrollmentUrl, use a rota de inscrição do NOSSO
-   backend, que eu informo. Se não souber, pergunte. Em network-signing, use os hosts e as rotas que o app chama e que
-   o backend protege.
-2. Crie .github/workflows/sentomaru-protect.yml seguindo o bloco "github-action" do guia, com a CLI verificada
-   (docs/devsecops/CLI_PIPELINE.md §3b e §1a). Depois do build do AAB de release:
-   - baixe o release cli-v0.6.1 com curl do bucket S3 público
-     https://sentomaru-cli-releases-hml.s3.sa-east-1.amazonaws.com/cli/v0.6.1/ (sem token; o release do GitHub é
-     o espelho); a chave pública de release fica no repositório em .sentomaru/release-key.pub, que eu entrego com o pino;
-   - alternativa: omita `distribution` e este download; a Action baixa e verifica o release do repositório público
-     e-bees-dev/sentomaru-sdk, com o `GITHUB_TOKEN` do workflow (docs/devsecops/CLI_PIPELINE.md §3b, "Download
-     pela Action"); o pino da chave e a chave pública seguem como abaixo;
-   - confira os verificadores pelos pinos da versão 0.6.1: verify_cli.py
+   backend, que eu informo. Se não souber, pergunte. Em network-signing (só com o SDK no app), use os hosts e as rotas
+   que o app chama e que o backend protege.
+2. Crie .github/workflows/sentomaru-protect.yml seguindo o bloco "github-actions" do guia, o caminho principal
+   (docs/devsecops/CLI_PIPELINE.md §3 e §1a). Depois do build do AAB de release:
+   - instale a CLI pelo bloco "install-release" do guia, salvo em .sentomaru/install-cli.sh: ele baixa o release
+     cli-v0.6.3 com curl do bucket S3 público
+     https://sentomaru-cli-releases-hml.s3.sa-east-1.amazonaws.com/cli/v0.6.3/ (sem token) e o confere com
+     verify_cli.py antes de extrair;
+   - a chave pública de release fica no repositório em .sentomaru/release-key.pub, copiada de
+     contracts/devsecops/keys/shield-cli-release-hml-g1.pub do repositório público; o pino da chave vai na variável
+     SENTOMARU_RELEASE_KEY_SHA256 e chega por outro canal, que eu entrego: nunca o tire do mesmo download;
+   - confira os verificadores pelos pinos da versão 0.6.3: verify_cli.py
      443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b e verify_release.py
      66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2;
-   - use a Action e-bees-dev/sentomaru-sdk/actions/protect fixada pelo SHA do guia, com expect-repository
-     e-bees-dev/Sentomaru (o repositório que construiu e assinou o release, campo repository do statement; não é o repositório público de distribuição), dry-run "true" e o pino da chave de release na variável SENTOMARU_RELEASE_KEY_SHA256 (o pino
-     chega por outro canal: nunca o tire do mesmo download);
-   - guarde report.json como artefato, inclusive quando falhar.
-3. Crie .github/workflows/sentomaru-policy-gate.yml seguindo o bloco "policy-gate" do guia
-   (docs/devsecops/CLI_PIPELINE.md §3c), com a Action e-bees-dev/sentomaru-sdk/actions/policy-gate fixada pelo SHA do guia. Ela confere o perfil, o SBOM
-   CycloneDX (gerado pelo plugin org.cyclonedx.bom do Gradle) e as dependências vulneráveis.
+   - rode sentomaru protect com --dry-run e guarde report.json como artefato, inclusive quando falhar.
+   A Action e-bees-dev/sentomaru-sdk/actions/protect (bloco "github-action", docs/devsecops/CLI_PIPELINE.md §3b) só
+   quando publicada: hoje ela não está no repositório público. Use-a só se eu informar o SHA do release, no lugar do
+   marcador de e-bees-dev/sentomaru-sdk/actions/protect@<SHA-DO-RELEASE>; nunca use um SHA copiado de outro lugar. Com
+   ela, mantenha expect-repository e-bees-dev/Sentomaru (o repositório que construiu e assinou o release, campo
+   repository do statement; não é o repositório público de distribuição) e dry-run "true". O espelho no GitHub (o
+   release cli-v0.6.3 do repositório público, baixado pela Action com o GITHUB_TOKEN) ainda não está publicado: não
+   omita o download do bucket.
+3. Crie .github/workflows/sentomaru-policy-gate.yml com os portões de política (docs/devsecops/CLI_PIPELINE.md §3c).
+   Eles conferem o perfil, o SBOM CycloneDX (gerado pelo plugin org.cyclonedx.bom do Gradle) e as dependências
+   vulneráveis. Enquanto a Action não estiver publicada, rode tools/devsecops/policy_gate.py da revisão do repositório
+   público que eu indicar, com as dependências de tools/devsecops/policy-gate.requirements.lock. A Action
+   e-bees-dev/sentomaru-sdk/actions/policy-gate (bloco "policy-gate" do guia) só quando publicada, fixada pelo SHA do
+   release que eu informar no lugar de e-bees-dev/sentomaru-sdk/actions/policy-gate@<SHA-DO-RELEASE>.
 4. Execução real (dry-run desligado, injeção e registro da corrida): só quando eu pedir. Ela usa os secrets
    SENTOMARU_BUILDER_TOKEN e SENTOMARU_API e a assinatura por keystore ou OpenBao (docs/devsecops/CLI_PIPELINE.md §3d).
 
@@ -73,7 +89,7 @@ Regras:
   .sentomaru/policy-exceptions.json e não ligue nenhuma opção allow-*. Se o portão falhar, me mostre o motivo.
 - Não troque osv-api sem me perguntar. Com osv-api "true", os nomes e as versões das bibliotecas do app, inclusive as
   internas, vão para a API do OSV (docs/devsecops/CLI_PIPELINE.md §3c).
-- A execução real aceita só AAB (APK de entrada ainda não existe). O runtime injetado só inicializa: não escreva que
+- A execução real da CLI publicada (`cli-v0.6.3`) aceita AAB e APK; com APK `runtime-injection`, `ui-shield` e `asset-encryption` (`network-pinning` dá `control-failed`; na 0.6.2 e antes o `asset-encryption` em APK também dava), sem relatório de proteção e sem prova em aparelho. O runtime injetado só inicializa: não escreva que
   o app passa a ter proteção em tempo de execução, anti-debug ou detecção de root.
 - A CLI confere só que o SDK ou o plugin está linkado. Quem recusa a chamada sem assinatura é o backend.
 
@@ -82,7 +98,8 @@ Pronto quando:
 - o portão de política fica verde;
 - ao provocar cada portão num branch de teste, ele falha com a saída do guia: perfil ausente sai 3, SBOM ausente sai 4
   e dependência vulnerável sai 5.
-Mostre os arquivos criados e os runs, e liste o que ficou para mim (secrets a criar, SHA a confirmar). Se não rodou
+Mostre os arquivos criados e os runs, e liste o que ficou para mim (secrets e variáveis a criar, pino da chave, SHA
+da Action quando publicada). Se não rodou
 algo, diga que não rodou.
 ```
 
@@ -96,14 +113,14 @@ Escopo do app no Sentomaru: {{org}}/{{app}}/{{env}}.
 
 Fontes, no repositório público e-bees-dev/sentomaru-sdk, no SHA de main que o operador indicar:
 - docs/api/INTEGRATION_GUIDE.md §4 e §7 (rotas de inscrição do backend e o que o app envia)
-- contracts/sdk/sdk-api-v1.md e sdk/android/README.md (módulos, SDK 0.2.0-rc.6, API do SDK)
+- contracts/sdk/sdk-api-v1.md e sdk/android/README.md (módulos, SDK 1.0.0-rc.1, API do SDK)
 - sdk/flutter/README.md (como gerar o repositório Maven local do SDK)
 - docs/devsecops/CLI_PIPELINE.md §2b (tabela de rotas em uma linha)
 Se não conseguir ler essas fontes, pare e me peça para autenticar o gh no seu terminal. Nunca me peça o token na
 conversa.
 
 Faça:
-1. Adicione br.com.ebees.sentomaru:sdk:0.2.0-rc.6. Ele não está no Maven Central: sai de um repositório Maven
+1. Adicione br.com.ebees.sentomaru:sdk:1.0.0-rc.1. Ele não está no Maven Central: sai de um repositório Maven
    local gerado do código (./gradlew publishAllPublicationsToLocalRepoRepository em sdk/android, como no
    sdk/flutter/README.md). Se não houver um repositório combinado com o operador, pare e pergunte. minSdk 28 e
    permissão INTERNET.
@@ -190,7 +207,7 @@ Se não conseguir ler essas fontes, pare e me peça para autenticar o gh no seu 
 conversa.
 
 Faça:
-1. Adicione o pacote NuGet Sentomaru.AspNetCore 4.4.0 do feed privado https://nuget.pkg.github.com/e-bees-dev/index.json.
+1. Adicione o pacote NuGet Sentomaru.AspNetCore 4.4.0 do feed privado AWS CodeArtifact (domínio `sentomaru`, repositório `nuget`, URL https://sentomaru-294953081604.d.codeartifact.us-east-1.amazonaws.com/nuget/nuget/v3/index.json; login com `aws codeartifact login --tool dotnet --domain sentomaru --domain-owner 294953081604 --repository nuget --region us-east-1`).
    A credencial do feed (read:packages) fica no nuget.config do usuário ou no secret do CI, nunca no nuget.config
    versionado. Se o feed recusar, pare e pergunte.
 2. Registre AddSentomaruClient(builder.Configuration, "Sentomaru") com Org={{org}}, App={{app}}, Env={{env}},
@@ -217,3 +234,7 @@ Pronto quando:
 - o aceite do docs/api/INTEGRATION_GUIDE.md §8 está preenchido, com a proposta de troca para ZeroTrust.
 Se não rodou algo, diga que não rodou.
 ```
+
+## Substituir `<SHA-DO-RELEASE>`
+
+Os exemplos fixam a Action por SHA de commit completo (40 caracteres hexadecimais), nunca por branch ou tag móvel. Troque `<SHA-DO-RELEASE>` pelo SHA do commit do release que você verificou: `git ls-remote https://github.com/e-bees-dev/sentomaru-sdk.git refs/tags/cli-v<versão> 'refs/tags/cli-v<versão>^{}' | tail -n 1 | cut -f1` (com tag anotada a última linha é o commit apontado, `^{}`; com tag leve só existe a primeira, que já é o commit), e confira que é o mesmo commit que o release informa.

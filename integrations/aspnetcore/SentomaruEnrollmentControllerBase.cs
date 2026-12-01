@@ -82,6 +82,26 @@ public abstract class SentomaruEnrollmentControllerBase(
         return Answer(result, "session renewal", StatusCodes.Status200OK);
     }
 
+    /// <summary>4.21.0 (D-26): forwards the app-signed <c>offline_permit</c> request as received (<see cref="ISentomaruClient.IssueOfflinePermitAsync"/>); 201 the permit.</summary>
+    protected async Task<IActionResult> IssueOfflinePermitAsync(string? env, CancellationToken cancellationToken)
+    {
+        if (Gate(env) is { } refused) return refused;
+        var (message, failure) = await ExtractAsync(cancellationToken);
+        if (failure is not null) return failure;
+        var result = await sentomaru.IssueOfflinePermitAsync(new OfflineChainEnvelopeDto { Request = message! }, cancellationToken);
+        return Answer(result, "offline permit", StatusCodes.Status201Created);
+    }
+
+    /// <summary>4.21.0 (D-26): forwards the app-signed <c>offline_reconcile</c> request as received (<see cref="ISentomaruClient.ReconcileOfflineAsync"/>); 200 the verdict, a rejected chain included.</summary>
+    protected async Task<IActionResult> ReconcileOfflineAsync(string? env, CancellationToken cancellationToken)
+    {
+        if (Gate(env) is { } refused) return refused;
+        var (message, failure) = await ExtractAsync(cancellationToken);
+        if (failure is not null) return failure;
+        var result = await sentomaru.ReconcileOfflineAsync(new OfflineChainEnvelopeDto { Request = message! }, cancellationToken);
+        return Answer(result, "offline reconciliation", StatusCodes.Status200OK);
+    }
+
     /// <summary>Forwards step 1 of the app-signed reattestation (4.9.0 <see cref="ISentomaruClient.IssueReattestationChallengeAsync"/>).</summary>
     protected async Task<IActionResult> IssueReattestationChallengeAsync(string? env, CancellationToken cancellationToken)
     {
@@ -171,6 +191,7 @@ public abstract class SentomaruEnrollmentControllerBase(
     {
         "session-unavailable", "session-expired", "operation-context", "enrollment-context",
         "reattestation-disabled", "reattestation-unsupported", // 4.9.0: the scope has it off / an App Attest installation
+        "offline-disabled", // 4.21.0: the scope has offline permits off (the default)
         "installation-suspended", // 4.3.0: temporary suspension (installation response); the app waits, never re-enrolls
     };
 
@@ -186,6 +207,8 @@ public abstract class SentomaruEnrollmentControllerBase(
         {
             400 or 409 or 413 or 422 or 429 => true,
             401 => code is "proof-invalid" or "challenge-invalid",
+            404 => code is "permit-unknown", // 4.21.0: offline reconciliation of a permit this installation does not hold
+            410 => code is "permit-expired", // 4.21.0: more than 24 h after the permit validUntil
             403 => SessionRefusals.Contains(code),
             503 => code is "verifier-unavailable", // 4.9.0: reattestation only; the challenge was not consumed, the app may retry once
             _ => false,

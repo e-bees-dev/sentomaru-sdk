@@ -14,7 +14,9 @@ class SignalsCatalogContractTest {
 
     @Suppress("UNCHECKED_CAST")
     private val clientObserved: List<Map<String, Any?>>
-        get() = (contract["capabilities"] as List<Map<String, Any?>>).filter { it["source"] == "client_observed" }
+        // D-12c iOS (catalog 1.17.0): an iOS-only entry (binary_integrity) is not part of the Android SDK catalog.
+        get() = (contract["capabilities"] as List<Map<String, Any?>>)
+            .filter { it["source"] == "client_observed" && (it["supportedPlatforms"] as List<*>).contains("android") }
 
     @Test
     fun catalogVersionIsTheContractVersion() {

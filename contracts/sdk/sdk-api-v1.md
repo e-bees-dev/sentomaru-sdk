@@ -24,22 +24,39 @@ Todos os módulos utilizam `group = "br.com.ebees.sentomaru"` e versão `0.1.0`:
 
 ### 2.1 Configuração (`SentomaruConfig`)
 
+Fonte: `sdk/android/sdk/src/main/kotlin/br/com/ebees/sentomaru/sdk/EnrollmentTypes.kt`. Os cinco primeiros parâmetros não têm
+padrão; o resto tem (`@JvmOverloads`).
+
 ```kotlin
-data class SentomaruConfig(
+class SentomaruConfig @JvmOverloads constructor(
     val organization: String,
     val app: String,
     val environment: String,
-    val allowedHosts: Set<String>,
-    val clockSkewToleranceSeconds: Long = 30,
-    val signatureTtlSeconds: Long = 60,
-    val maxBodyBytes: Long = 65536,
-    val alias: String = "sentomaru_installation",
-    val requireStrongBox: Boolean = false,
+    allowedHosts: Set<String>,
+    val enrollmentUrl: String,
+    val rotationGracePeriod: java.time.Duration = java.time.Duration.ofDays(7),
+    val playIntegrityCloudProjectNumber: Long? = null,
+    val renewalUrl: String? = null,                    // J-04r, §2.1.0
+    val declaredEnforce: Boolean = false,              // D-F1: o app declara; o SDK não lê de volta
+    val declaredInstallationResponse: Boolean = false, // D-F1
+    val locationSharing: SentomaruLocationSharing? = null, // regra geo, opt-in
 )
 ```
 
-- **`allowedHosts`**: Host allowlist estrita. Qualquer requisição para host fora desta lista não recebe assinatura nem credenciais (`SentomaruError.HostNotAllowed`).
-- **`maxBodyBytes`**: Limite estrito de 65.536 bytes para corpo de requisição. Corpos maiores são rejeitados com `SentomaruError.BodyTooLarge`.
+- **`organization`, `app`, `environment`**: o escopo da instalação. Entram na identidade da instalação.
+- **`allowedHosts`**: lista estrita de hosts. Requisição para host fora dela não recebe assinatura nem credenciais
+  (`SentomaruError.HostNotAllowed`). O SDK guarda uma cópia (`toSet()`).
+- **`enrollmentUrl`**: a rota de inscrição **do backend do app** (o terceiro), não da API do Sentomaru; no formato
+  `https://<backend>/integrity/v1/<org>/<app>/<env>/installations`. Obrigatória.
+- **`rotationGracePeriod`**: quanto tempo o SDK guarda a chave antiga no aparelho depois de uma rotação (padrão 7 dias).
+- **`playIntegrityCloudProjectNumber`**: liga o token Play Integrity consultivo na inscrição (§2.1.1); `null` desliga.
+- **`renewalUrl`**: ver §2.1.0. **`declaredEnforce` / `declaredInstallationResponse`**: o que o app declara sobre a própria
+  integração, enviado como `sdkModes` na inscrição e na reatestação, só informativo. **`locationSharing`**: regra geo
+  (`x-sentomaru-location`, sem assinatura), só com a permissão de localização que o app já tem.
+- Não existem mais, nesta configuração, `clockSkewToleranceSeconds`, `signatureTtlSeconds`, `maxBodyBytes`, `alias` nem
+  `requireStrongBox`. `strongBox` e `requiresHardware` são argumentos de `enroll` e `rotate` (§2.2). O limite de corpo
+  de 65.536 bytes continua valendo, mas é uma constante do SDK (`SentomaruError.BodyTooLarge` para corpos maiores), não
+  um campo de configuração.
 
 ### 2.1.0 Renovação assinada da sessão (J-04r)
 
@@ -101,6 +118,11 @@ plugin Flutter 0.9.0, `SentomaruConfig(renewalUrl: …)`). O grant vive 10 min n
 - **Desvio aceito:** se a renovação do Dio falhar (`ServerRejected:SUSPENDED`, `RenewalBackoff` ou qualquer outra
   `SentomaruException`), o erro é engolido e o chamador recebe o `403 session-expired` original, sem o motivo. Quem
   precisa do motivo chama `SentomaruClient.renewSession()` direto e trata o código (é o que faz o binder do ExampleApp).
+- Resposta tardia (LIFE-02): `renewSession(expectedSessionId)` aceita, opcional, a sessão da requisição a que o
+  `session-expired` respondeu (`x-sentomaru-session` do pedido assinado). Se o grant atual for outro (logout, troca de
+  conta), nada é marcado, renovado nem enviado e a chamada responde `Cancelled`; o interceptor/Dio/helper do iOS fazem o
+  mesmo e não reenviam o pedido antigo sob o grant novo. Sem o argumento, o comportamento é o de antes. Quem chama
+  `renewSession` direto (Capacitor, Cordova, React Native, KMP, .NET) deve passar a sessão do pedido que falhou.
 - Sem `renewalUrl`, nada muda (sessão longa termina em `session-expired`).
 - `403 installation-suspended` (contrato v1.5): suspensão temporária da instalação, por operador ou regra de resposta,
   respondida só à chave da própria instalação. **Não** é `EnrollmentRequired`: o grant fica e o app tenta de novo mais
@@ -320,6 +342,18 @@ Nenhuma exceção não tratada deve vazar para a aplicação hospedeira. Erros s
 - `EnrollmentError.StrongBoxUnavailable`: Hardware StrongBox solicitado (`requiresStrongBox: true`), mas ausente no dispositivo.
 - `EnrollmentError.NetworkUnavailable`: Falha transitória de conectividade com o servidor.
 - `EnrollmentError.ServerRejected(statusCode, errorCode, detail)`: Servidor P1 rejeitou a inscrição (e.g. 403 context, 409 conflict, 422 hardware-not-proven).
+  - **`serverCode` (issue Sentomaru#401, aditivo, sem mudar o código estável):** `EnrollmentError.ServerRejected(reason, serverCode)`. `reason` continua um de
+    `EXPIRED`, `REVOKED`, `INVALID`, `RATE_LIMITED`, `UNAVAILABLE`, `SUSPENDED`, `CONFLICT` e `code` continua `ServerRejected:<reason>`. `serverCode` é o membro
+    `code` do corpo de recusa do Sentomaru (`hardware-not-proven`, `session-binding-limit`, `enrollment-context`, `attestation-invalid`...), guardado só quando é um
+    token `[a-z][a-z0-9-]{2,63}`; corpo ausente, que não seja JSON, sem `code` ou com texto livre deixa `null`. Existe porque todo 4xx sem razão própria cai em
+    `INVALID`: sem o código, o app não distingue "a loja tem build mais novo" de "limite de aparelhos do usuário" de "contexto de inscrição inválido". Na ponte dos
+    híbridos (Flutter, React Native, Cordova) o código vai no fim da `message` do erro: `ServerRejected:INVALID server-code=<código>`; `code` e `details` não mudam. No Dart,
+    `SentomaruException.serverCode` lê esse sufixo (só em `serverRejected`); no React Native, `SentomaruError.serverCode` (getter em `types.ts`) lê o mesmo sufixo,
+    mesma validação. Não é texto para o usuário final (`userMessage` não muda) e não vale como prova de nada: é dado do app para decisão própria e para o suporte.
+    **iOS (13/11/2026):** `SentomaruError.serverRejected` ganhou o segundo membro associado `serverCode: String?` (preenchido em `SentomaruTransport.mapEnrollment`
+    e na recusa de renovação, mesma validação `safeServerCode`; os quatro casos locais de `INVALID` — grant malformado numa resposta 2xx — continuam sem código,
+    porque não há recusa do servidor a repassar) e a propriedade `SentomaruError.serverCode` (`Sources/SentomaruCore/SentomaruError.swift`). Antes ficava sempre
+    nulo no iOS; a ponte do plugin Flutter para iOS continua sem repassar o sufixo no canal (fora do escopo desta mudança, que é só o SDK nativo).
 - `EnrollmentError.KeyUnavailable`: Falha na geração/acesso à chave no AndroidKeyStore.
 - `EnrollmentError.StorageUnavailable`: Falha de I/O no armazenamento de credenciais.
 - `EnrollmentError.Cancelled`: Operação cancelada antes da conclusão.
@@ -495,6 +529,10 @@ class SentomaruClient {
   `SentomaruErrorCode.unsupported` (novo, no fim do enum) com `details` `Unsupported:APP_ATTEST` ou
   `Unsupported:SECURE_ENCLAVE`. Sem parâmetro de ambiente App Attest: vale o entitlement
   `com.apple.developer.devicecheck.appattest-environment` do build, igual ao `apple_attest_environment` do escopo.
+- **Dart, `KeyUnavailable` e `StorageUnavailable` (1.0.0-rc.1):** `SentomaruErrorCode.keyUnavailable` e
+  `SentomaruErrorCode.storageUnavailable`, acrescentados no fim do enum (os ordinais antigos não mudam). Antes viravam `unknown`
+  com o token em `nativeCode`. `userMessage()` dá a situação `attestation_failed`, como o `mobileCodes` do
+  `user-message-vectors-v1.json` já manda.
   Nenhuma mudança de protocolo. Provado só no simulador com fakes; aparelho e servidor pendentes.
 - **D-10e (sinais iOS; plugin Flutter 0.19.0):** `SignalsCollector` coleta no iOS as seis capacidades do catálogo
   1.0.0, com os mesmos ids, versões, ordem e formato do Android. O `SentomaruURLSession` criado com

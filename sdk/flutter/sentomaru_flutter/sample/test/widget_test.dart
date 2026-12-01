@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sentomaru_flutter/sentomaru_flutter.dart';
 import 'package:sentomaru_flutter_sample/main.dart';
 
-class SampleFakePlatform implements SentomaruFlutterPlatform {
+class SampleFakePlatform extends SentomaruFlutterPlatform {
   @override
   Future<String?> scaffoldInfo() async => 'sample:0.0.1';
 
@@ -79,7 +79,7 @@ class SampleFakePlatform implements SentomaruFlutterPlatform {
   bool? lastRasp;
 
   @override
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity}) async {
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false}) async {
     lastRasp = rasp;
     return SignalsSnapshot(collectedAt: DateTime.utc(2026, 10, 21), durationMs: 3, observations: await collectSignals());
   }
@@ -97,7 +97,7 @@ class SampleFakePlatform implements SentomaruFlutterPlatform {
   Future<ReenrollmentReason?> reenrollmentReason() async => null;
 
   @override
-  Future<String> renewSession() async => 'sess-2';
+  Future<String> renewSession({String? expectedSessionId}) async => 'sess-2';
 }
 
 void main() {

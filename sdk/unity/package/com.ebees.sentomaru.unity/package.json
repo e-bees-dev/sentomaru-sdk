@@ -1,0 +1,30 @@
+{
+  "name": "com.ebees.sentomaru.unity",
+  "displayName": "Sentomaru",
+  "version": "1.0.0-rc.1",
+  "unity": "2022.3",
+  "description": "Sentomaru SDK for Unity (Android and iOS). A C# facade over the hybrid-bridge-v1 contract: initialize, enroll, sign, signals. Private distribution.",
+  "documentationUrl": "Documentation~/index.md",
+  "keywords": [
+    "sentomaru",
+    "integrity",
+    "attestation"
+  ],
+  "samples": [
+    {
+      "displayName": "Minimal smoke",
+      "description": "initialize, state, collectSignalsSnapshot and sessionId, logging only method names and outcomes.",
+      "path": "Samples~/Minimal"
+    },
+    {
+      "displayName": "Event lab",
+      "description": "One button per monitored event against an HML app: lifecycle, signals, signed requests, policy events. HML only.",
+      "path": "Samples~/EventLab"
+    },
+    {
+      "displayName": "Integration",
+      "description": "initialize, state, enroll with a challenge from your backend, one signed request; error classes. Placeholders to fill.",
+      "path": "Samples~/Integration"
+    }
+  ]
+}

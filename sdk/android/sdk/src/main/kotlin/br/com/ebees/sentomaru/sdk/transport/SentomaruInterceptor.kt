@@ -3,6 +3,8 @@ package br.com.ebees.sentomaru.sdk.transport
 import br.com.ebees.sentomaru.core.*
 import br.com.ebees.sentomaru.sdk.RenewedGrant
 import br.com.ebees.sentomaru.sdk.SentomaruClient
+import br.com.ebees.sentomaru.sdk.signedSession
+import br.com.ebees.sentomaru.sdk.SentomaruLocationHeader
 import br.com.ebees.sentomaru.signals.SentomaruSignalEvents
 import br.com.ebees.sentomaru.signals.ServerResponseCodes
 import okhttp3.*
@@ -77,8 +79,15 @@ class SentomaruInterceptor private constructor(val client: SentomaruClient, val 
             }
         }
 
+        // Geo (opt-in, off by default): the SDK-owned, unsigned x-sentomaru-location header, read once per operation.
+        val request = if (client.config.locationSharing == null) originalRequest else {
+            val builder = originalRequest.newBuilder().removeHeader(SentomaruLocationHeader.NAME)
+            SentomaruWire.locationHeader(client, operation)?.let { builder.header(SentomaruLocationHeader.NAME, it) }
+            builder.build()
+        }
+
         // Freeze request body bytes (Decision E2 / SIGN-2 / SIGN-8)
-        val frozenBody = readBodyBytes(originalRequest.body)
+        val frozenBody = readBodyBytes(request.body)
         if (frozenBody.size > Profile.MAX_BODY_BYTES) {
             throw SentomaruException(SentomaruError.BodyTooLarge(frozenBody.size))
         }
@@ -87,8 +96,8 @@ class SentomaruInterceptor private constructor(val client: SentomaruClient, val 
         if (client.needsRenewal()) tryRenew(chain, ifDue = true)
 
         // Sign the request
-        val signed = client.sign(originalRequest.method, urlString, operation, frozenBody, optional)
-        var currentRequest = buildSignedRequest(originalRequest, signed, frozenBody)
+        val signed = client.sign(request.method, urlString, operation, frozenBody, optional)
+        var currentRequest = buildSignedRequest(request, signed, frozenBody)
         // Whether the request on the wire for the current hop is the signed operation (method + frozen body).
         var currentHopSigned = true
 
@@ -96,12 +105,19 @@ class SentomaruInterceptor private constructor(val client: SentomaruClient, val 
         failIfFollowedByOkHttp(response)
         // J-04r: the consumer answered session-expired (nothing was done: the evaluation rolled back). Renew once and
         // resend once with a fresh signature; never a loop.
-        if (sessionExpired(response) && client.canRenewNow()) {
-            client.markGrantStale()
-            if (tryRenew(chain)) {
+        // LIFE-02: an answer to a request signed with an older grant (logout or account switch meanwhile) renews nothing.
+        if (sessionExpired(response) && client.sessionId() == signed.signedSession() && client.canRenewNow()) {
+            client.markGrantStale(signed.signedSession())
+            val renewedSession = tryRenew(chain, expectedSession = signed.signedSession())
+            val resend = if (renewedSession == null) null else try {
+                buildSignedRequest(request,
+                    client.sign(request.method, urlString, operation, frozenBody, optional, expectedSession = renewedSession), frozenBody)
+            } catch (_: SentomaruException) {
+                null // the account changed after the renewal: the old request is not resent under another grant
+            }
+            if (resend != null) {
                 response.close()
-                currentRequest = buildSignedRequest(originalRequest,
-                    client.sign(originalRequest.method, urlString, operation, frozenBody, optional), frozenBody)
+                currentRequest = resend
                 response = proceed(chain, currentRequest)
                 failIfFollowedByOkHttp(response)
             }
@@ -191,11 +207,12 @@ class SentomaruInterceptor private constructor(val client: SentomaruClient, val 
     }
 
     /** J-04r: one renewal through this chain; false (current grant kept) on any failure. */
-    private fun tryRenew(chain: Interceptor.Chain, ifDue: Boolean = false): Boolean = try {
-        if (ifDue) client.renewIfDue { signed -> sendRenewal(chain, signed) } else client.renew { signed -> sendRenewal(chain, signed) }
-        true
+    /** The session id of the renewed grant, or null when nothing was renewed. */
+    private fun tryRenew(chain: Interceptor.Chain, ifDue: Boolean = false, expectedSession: String? = null): String? = try {
+        if (ifDue) client.renewIfDue { signed -> sendRenewal(chain, signed) }?.sessionId
+        else client.renew(expectedSession) { signed -> sendRenewal(chain, signed) }.sessionId
     } catch (_: SentomaruException) {
-        false
+        null
     }
 
     private fun sendRenewal(chain: Interceptor.Chain, signed: SignedMessage): RenewedGrant {

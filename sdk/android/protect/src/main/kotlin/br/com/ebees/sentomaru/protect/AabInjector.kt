@@ -267,6 +267,28 @@ object AabInjector {
         return root.toBuilder().setElement(builder).build() to changes
     }
 
+    /** `device-signals`: one meta-data in the init provider (the list of optional device signals). Refused without the provider or when the key is already there. */
+    internal fun deviceSignals(root: Resources.XmlNode, detectors: List<String>): Pair<Resources.XmlNode, List<Change>> {
+        val manifest = root.element
+        val appIndex = manifest.childList.indexOfFirst { it.hasElement() && it.element.name == "application" && it.element.namespaceUri.isEmpty() }
+        if (appIndex < 0) throw ProtectException(ErrorCode.APP_INCOMPATIBLE, "manifest without <application>")
+        val application = manifest.getChild(appIndex).element
+        val providerIndex = application.childList.indexOfFirst { c ->
+            c.hasElement() && c.element.name == "provider" && c.element.attributeList.any { it.resourceId == ATTR_NAME && it.value == RuntimeInjection.PROVIDER }
+        }
+        if (providerIndex < 0) throw ProtectException(ErrorCode.INTERNAL, "device-signals: the init provider is not in the manifest")
+        val provider = application.getChild(providerIndex).element
+        if (provider.childList.any { c -> c.hasElement() && c.element.name == "meta-data" &&
+                c.element.attributeList.any { it.resourceId == ATTR_NAME && it.value == DeviceSignalsControl.KEY } })
+            throw ProtectException(ErrorCode.APP_INCOMPATIBLE, "the app already declares the device-signals configuration")
+        val meta = Resources.XmlNode.newBuilder().setElement(Resources.XmlElement.newBuilder().setName("meta-data")
+            .addAttribute(text("name", ATTR_NAME, DeviceSignalsControl.KEY)).addAttribute(text("value", ATTR_VALUE, detectors.joinToString(","))))
+        val newProvider = provider.toBuilder().addChild(meta)
+        val newApplication = application.toBuilder().setChild(providerIndex, application.getChild(providerIndex).toBuilder().setElement(newProvider))
+        val builder = manifest.toBuilder().setChild(appIndex, manifest.getChild(appIndex).toBuilder().setElement(newApplication))
+        return root.toBuilder().setElement(builder).build() to listOf(Change("manifest.meta-data.added", "device-signals"))
+    }
+
     internal fun parseManifest(bytes: ByteArray): Resources.XmlNode = parse(bytes)
 
     private fun parse(bytes: ByteArray): Resources.XmlNode = try {

@@ -1,6 +1,6 @@
 name: sentomaru_flutter
 description: "Sentomaru Flutter adapter (Android and iOS): native RFC 9421 signing via the Sentomaru SDKs and a Dio interceptor."
-version: 0.20.0-rc.6
+version: 1.0.0-rc.1
 publish_to: none
 
 environment:

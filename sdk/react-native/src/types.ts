@@ -100,6 +100,32 @@ export class SentomaruError extends Error {
   userMessage(locale?: string | null, overrides?: MessageOverrides): string | null {
     return userMessageForCode(this.code, locale, overrides);
   }
+
+  /**
+   * Issue Sentomaru#401: for a `ServerRejected:*` code, the server's own refusal code (`hardware-not-proven`,
+   * `session-binding-limit`, `enrollment-context`...) when the native answer carried one — the bridge appends it to
+   * the message (`ServerRejected:INVALID server-code=<code>`, same shape as the Flutter plugin's channel and the
+   * Android `EnrollmentError.ServerRejected.serverCode`); null for every other code, and when none was carried.
+   * Never user text (`userMessage` is unchanged) and never part of `code` or `message`, which stay as given: a
+   * diagnostic token for the app's own logic and support data, never proof of anything.
+   */
+  get serverCode(): string | null {
+    if (!this.code.startsWith('ServerRejected:')) return null;
+    const match = /(?:^|\s)server-code=([a-z][a-z0-9-]{2,63})$/.exec(this.message);
+    return match ? match[1] : null;
+  }
+
+  /**
+   * L18 (28/11): for a `ServerRejected:*` code, the server's `attestationReason` (underscored token such as
+   * `app_id_mismatch`) when the 422 `hardware-not-proven` answer carried one: the bridge writes
+   * ` attestation-reason=<token>` in the message, before `server-code=`. Null when none was carried (older server or
+   * bridge) and for every other code. A diagnostic token, never user text (`userMessage` is unchanged).
+   */
+  get attestationReason(): string | null {
+    if (!this.code.startsWith('ServerRejected:')) return null;
+    const match = /(?:^|\s)attestation-reason=([a-z][a-z0-9_]{2,63})(?=\s|$)/.exec(this.message);
+    return match ? match[1] : null;
+  }
 }
 
 /** The one native entry point (Kotlin `SentomaruModule.call`). */

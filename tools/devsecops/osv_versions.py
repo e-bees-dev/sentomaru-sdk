@@ -149,7 +149,7 @@ def pep440(a, b):
 
 
 COMPARATORS = {"SEMVER": semver, "npm": semver, "NuGet": nuget, "crates.io": semver, "Hex": semver, "Pub": semver,
-               "Go": go, "Maven": maven, "PyPI": pep440}
+               "Go": go, "Maven": maven, "PyPI": pep440, "SwiftURL": semver}
 
 
 def comparator(range_type, ecosystem):

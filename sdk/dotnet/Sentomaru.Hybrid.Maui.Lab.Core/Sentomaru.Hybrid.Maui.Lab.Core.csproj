@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Laboratorio de eventos (MAUI): toda a logica testavel do app, sem MAUI, Android ou iOS. O app (Sentomaru.Hybrid.Maui.Lab)
+       so fornece o transporte nativo, a tela e o arquivo de log. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Sentomaru.Hybrid.Maui.Lab.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sentomaru.Hybrid/Sentomaru.Hybrid.csproj" />
+  </ItemGroup>
+</Project>

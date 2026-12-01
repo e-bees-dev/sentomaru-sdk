@@ -74,6 +74,10 @@ inputs:
     description: Name of the uploaded report artifact
     required: false
     default: sentomaru-protect-report
+  keep-report:
+    description: '"true" (default) uploads the report as a run artifact; "false" leaves the file in `out` for the caller to keep (e.g. when its own storage is the destination)'
+    required: false
+    default: "true"
   cosign:
     description: Path to a cosign binary; empty downloads the pinned v3.1.3 (linux-amd64)
     required: false
@@ -192,7 +196,7 @@ runs:
         echo "code=$first" >> "$GITHUB_OUTPUT"
         exit 0
     - name: Keep the report
-      if: always()
+      if: always() && inputs.keep-report == 'true'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: ${{ inputs.report-name }}

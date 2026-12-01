@@ -1,0 +1,10 @@
+{
+  "organization": "org-example",
+  "app": "lab-ios",
+  "environment": "hml",
+  "enrollmentUrl": "https://api.hml.example/ios/integrity/v1/org-example/lab-ios/hml/installations",
+  "allowedHost": "api.hml.example",
+  "challengeUrl": "https://api.hml.example/ios/integrity/challenges",
+  "labBase": "https://api.hml.example/ios/lab",
+  "demoUser": "lab"
+}

@@ -23,8 +23,16 @@ public static class LabCertificate
         var now = clock.GetUtcNow();
         using var made = request.CreateSelfSigned(now.AddMinutes(-5), now.AddDays(2));
         // Round trip through PKCS#12 so Kestrel gets a certificate with an exportable-free private key on every platform.
-        return X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pfx), null);
+        return X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.Exportable);
     }
+
+    /// <summary>
+    /// Item 35 (local lab): a certificate made outside the host, kept for the whole run so the device's network security
+    /// config can trust it before the host starts. A PKCS#12 file with a password, both given by the runner in a
+    /// temporary directory; never a file of the repository.
+    /// </summary>
+    public static X509Certificate2 Load(string pfxPath, string password) =>
+        X509CertificateLoader.LoadPkcs12FromFile(pfxPath, password);
 
     public static string Sha256(X509Certificate2 certificate) => Convert.ToHexStringLower(certificate.GetCertHash(HashAlgorithmName.SHA256));
 }

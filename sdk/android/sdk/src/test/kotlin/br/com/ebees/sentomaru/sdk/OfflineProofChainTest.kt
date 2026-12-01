@@ -176,6 +176,22 @@ class OfflineProofChainTest {
         assertNull(OfflinePermit.parse(ok + ok))
     }
 
+    @Test fun permitAcceptsTheServerOffsetFormatWithSevenDigitFraction() {
+        // O servidor (DateTimeOffset) escreve `+00:00` e fração de 7 dígitos; `Instant.parse` recusa isso no Android 12 (API 31/32).
+        val body = "{\"permitId\":\"$permitId\",\"chainSeed\":\"${b64.encodeToString(seed)}\",\"issuedAt\":\"2026-11-05T08:00:00.1234567+00:00\"," +
+            "\"validUntil\":\"2026-11-06T05:00:00-03:00\",\"maxItems\":50,\"driftToleranceSeconds\":120}"
+        val p = OfflinePermit.parse(body)!!
+        assertEquals(java.time.Instant.parse("2026-11-05T08:00:00.123456700Z"), p.issuedAt)
+        assertEquals(java.time.Instant.parse("2026-11-06T08:00:00Z"), p.validUntil)
+    }
+
+    @Test fun serverTimestampsAreNeverParsedWithInstantParse() {
+        // JDK 17 (testes de unidade) aceita offset em Instant.parse; o Android 12 não. Guarda de origem para o que vem do servidor.
+        val dir = java.io.File("src/main/kotlin/br/com/ebees/sentomaru/sdk")
+        val src = java.io.File(dir, "OfflineProofChain.kt").readText()
+        assertFalse("OfflineProofChain.kt usa Instant.parse em texto do servidor", Regex("""(?<![A-Za-z.])Instant\.parse\(""").containsMatchIn(src.replace("java.time.OffsetDateTime.parse", "")))
+    }
+
     @Test fun requestPermitStoresTheStateAndMapsRefusals() {
         val ok = "{\"permitId\":\"$permitId\",\"chainSeed\":\"${b64.encodeToString(seed)}\",\"issuedAt\":\"2026-11-05T08:00:00Z\"," +
             "\"validUntil\":\"2026-11-06T08:00:00Z\",\"maxItems\":50,\"driftToleranceSeconds\":120}"

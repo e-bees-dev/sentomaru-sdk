@@ -1,0 +1,26 @@
+{
+  "name": "sentomaru-adapter",
+  "version": "0.1.0",
+  "description": "Adaptador de servidor (Node) do Sentomaru: monta o envelope RFC 9421 da requisição do consumidor e aplica a decisão do servidor Sentomaru, que é quem verifica a prova. Nome provisório; não publicado.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.3"
+  },
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    }
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test --test-reporter=spec \"test/*.test.js\""
+  }
+}

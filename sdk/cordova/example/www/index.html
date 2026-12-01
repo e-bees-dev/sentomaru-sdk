@@ -1,16 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: gap: https://ssl.gstatic.com; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src https://api.example.test">
-    <title>Sentomaru Cordova example</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: gap: https://ssl.gstatic.com; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+    <title>Sentomaru Lab</title>
   </head>
   <body>
-    <button id="run">Run Sentomaru</button>
-    <ul id="log"></ul>
     <script src="cordova.js"></script>
-    <script src="js/flow.js"></script>
+    <script src="js/lab-core.js"></script>
+    <script src="js/lab-ui.js"></script>
+    <script src="js/lab-adapters.js"></script>
+    <script src="js/rasp-probe.js"></script>
     <script src="js/index.js"></script>
   </body>
 </html>

@@ -1,0 +1,1096 @@
+{
+  "versao": 1,
+  "escopo": {
+    "org": "ebees",
+    "app": "rasp-lab",
+    "env": "hml"
+  },
+  "console": "Console do lab local (ou HML quando o roteiro disser): Confiança > Decisões do aparelho (painel 'Decisões do aparelho'); Confiança > Políticas para a política efetiva.",
+  "roteiros": [
+    {
+      "id": "saudavel",
+      "titulo": "Compra saudável",
+      "objetivo": "Caminho feliz: app release, assinante registrado, todos os sinais ligados. O servidor libera.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "passos": [
+        "Abra o menu de roteiros e escolha 'Compra saudável'.",
+        "Entre, adicione um produto, abra o carrinho, feche e confirme a compra.",
+        "Leia o painel Sentomaru no fim da compra."
+      ],
+      "appMostra": [
+        "Veredito: aprovado (allow), sem faixa de desafio.",
+        "Organização/App/Ambiente: ebees / rasp-lab / hml.",
+        "Resposta do servidor: 200.",
+        "Sinais enviados: os 9 (6 RASP + 3 integridade do app)."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Linha nova com ação allow, regra rule_allow_default."
+        },
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Identidade do app: não detectada (app_identity_state not_detected)."
+        },
+        {
+          "onde": "Instalação",
+          "texto": "Hardware e atestação com o status que o app mostrou no painel."
+        }
+      ],
+      "gate": {
+        "acao": "allow",
+        "razao": null,
+        "identidade": "not_detected"
+      }
+    },
+    {
+      "id": "assinante-trocado",
+      "titulo": "Assinante do app diferente do registrado",
+      "objetivo": "O servidor só conhece OUTRO certificado de assinatura para este app. O app (assinado pela chave de debug) deve ser desafiado por identidade.",
+      "cenario": {
+        "assinante": "outro",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "passos": [
+        "Escolha 'Assinante do app diferente do registrado'.",
+        "Faça a compra completa.",
+        "Observe a faixa de desafio e o código no painel."
+      ],
+      "appMostra": [
+        "Veredito: desafio (challenge) com a faixa de desafio visível.",
+        "Código/razão: APP_IDENTITY_MISMATCH.",
+        "O sinal local app_signer_mismatch continua NÃO detectado: quem acusa é o servidor (a política 2.2.0 não lê o sinal do cliente)."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Linha nova com ação challenge e razão APP_IDENTITY_MISMATCH (regra rule_challenge_app_identity)."
+        },
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Identidade do app: detectada (app_identity_state detected)."
+        }
+      ],
+      "gate": {
+        "acao": "challenge",
+        "razao": "APP_IDENTITY_MISMATCH",
+        "identidade": "detected"
+      }
+    },
+    {
+      "id": "sem-sinais",
+      "titulo": "Todos os sinais desligados",
+      "objetivo": "Compra sem nenhum sinal local. O servidor decide só com a atestação e a identidade do app.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "nenhum",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "passos": [
+        "Escolha 'Todos os sinais desligados' (o app desliga os 9 interruptores sozinho).",
+        "Confira em Configurações que todos estão desligados.",
+        "Faça a compra completa."
+      ],
+      "appMostra": [
+        "Sinais enviados: 0.",
+        "Organização/App/Ambiente: ebees / rasp-lab / hml.",
+        "Resposta do servidor: 200 e veredito allow (hipótese: a política padrão não exige sinais; o gate confirma)."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Linha nova sem sinais locais associados; ação allow."
+        },
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Compare com o roteiro 'Compra saudável': mesma ação, menos evidência."
+        }
+      ],
+      "gate": {
+        "acao": "allow",
+        "razao": null,
+        "identidade": "not_detected"
+      }
+    },
+    {
+      "id": "e01-sem-prova",
+      "titulo": "E01 · Requisição sem prova",
+      "objetivo": "Chama a rota protegida sem assinar nada. O servidor deve exigir a prova.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "evento",
+        "evento": "E01"
+      },
+      "passos": [
+        "Abra o roteiro e toque em 'Disparar evento'."
+      ],
+      "appMostra": [
+        "Resultado: 401 proof-required.",
+        "Esperado igual: 'Conforme o esperado'."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Evento de requisição sem prova na rota concluir_pedido (nenhuma decisão de aparelho: não houve assinatura)."
+        }
+      ],
+      "gate": {
+        "status": 401,
+        "codigo": "proof-required"
+      }
+    },
+    {
+      "id": "e09-corpo-adulterado",
+      "titulo": "E09 · Corpo adulterado após assinar",
+      "objetivo": "Assina um corpo e envia outro. A assinatura não deve valer.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "evento",
+        "evento": "E09"
+      },
+      "passos": [
+        "Abra o roteiro e toque em 'Disparar evento'."
+      ],
+      "appMostra": [
+        "Resultado: 401 proof-invalid.",
+        "Cartão 'Reação do app: Assinatura recusada'.",
+        "'Conforme o esperado'."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Requisição recusada por assinatura inválida; nenhuma decisão allow para esta operação."
+        }
+      ],
+      "gate": {
+        "status": 401,
+        "codigo": "proof-invalid"
+      }
+    },
+    {
+      "id": "e10-replay",
+      "titulo": "E10 · Replay da mesma requisição",
+      "objetivo": "Envia a mesma requisição assinada duas vezes. A segunda deve ser recusada como replay.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "evento",
+        "evento": "E10"
+      },
+      "passos": [
+        "Abra o roteiro e toque em 'Disparar evento'."
+      ],
+      "appMostra": [
+        "Resultado: 409 (replay) na segunda; a linha 'Resultado' mostra a segunda e o detalhe mostra o status da primeira.",
+        "'Conforme o esperado' confere o status 409."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Uma operação aceita e a repetição recusada como replay."
+        }
+      ],
+      "gate": {
+        "status": 409
+      }
+    },
+    {
+      "id": "e12-host-fora",
+      "titulo": "E12 · Host fora da lista",
+      "objetivo": "Pede ao SDK para assinar uma requisição para um host que não está na lista permitida. O SDK recusa e nada chega ao servidor.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "evento",
+        "evento": "E12"
+      },
+      "passos": [
+        "Abra o roteiro e toque em 'Disparar evento'."
+      ],
+      "appMostra": [
+        "Resultado: sem envio hostNotAllowed.",
+        "Esperado igual."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "NENHUM registro novo: a requisição nunca saiu do aparelho. Ausência de linha é o resultado correto."
+        }
+      ],
+      "gate": {
+        "codigo": "hostNotAllowed"
+      }
+    },
+    {
+      "id": "geo-observe",
+      "titulo": "Geo: alerta em observação",
+      "objetivo": "Regra rule_alert_geo (São Paulo, 50 km) em stage observe: a regra só conta, a compra segue liberada em qualquer lugar.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0+geo-observe",
+        "lugar": "sao-paulo"
+      },
+      "passos": [
+        "Abra Configurações (engrenagem) e escolha o 'Lugar declarado'.",
+        "Faça a compra completa.",
+        "Repita para cada lugar da lista de casos."
+      ],
+      "appMostra": [
+        "São Paulo, Tóquio, Lisboa e sem localização: sempre aprovado (allow).",
+        "O painel mostra 'Lugar declarado: <lugar>'.",
+        "A localização é uma declaração simulada do app."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Quatro linhas allow. Em Tóquio e Lisboa, a regra rule_alert_geo aparece entre as regras que casaram (observe: só conta)."
+        },
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "São Paulo: a regra não casa. Sem localização: não casa e o motivo GEO_UNKNOWN aparece."
+        }
+      ],
+      "casos": [
+        {
+          "lugar": "sao-paulo",
+          "gate": {
+            "acao": "allow"
+          }
+        },
+        {
+          "lugar": "toquio",
+          "gate": {
+            "acao": "allow"
+          }
+        },
+        {
+          "lugar": "lisboa",
+          "gate": {
+            "acao": "allow"
+          }
+        },
+        {
+          "lugar": "nenhum",
+          "gate": {
+            "acao": "allow"
+          }
+        }
+      ],
+      "gate": {
+        "acao": "allow"
+      }
+    },
+    {
+      "id": "geo-enforce",
+      "titulo": "Geo: desafio fora da área",
+      "objetivo": "A mesma regra em stage enforce: fora de São Paulo (50 km) a compra recebe challenge GEO_OUTSIDE_AREA.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0+geo-enforce",
+        "lugar": "sao-paulo"
+      },
+      "passos": [
+        "Abra Configurações (engrenagem) e escolha o 'Lugar declarado'.",
+        "Faça a compra completa.",
+        "Repita para cada lugar da lista de casos."
+      ],
+      "appMostra": [
+        "São Paulo e sem localização: aprovado (allow; sem localização a regra falha aberta).",
+        "Tóquio: faixa de desafio, resposta 401 challenge-required.",
+        "O cartão 'Reação do app' explica o desafio."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Tóquio: ação challenge, regra rule_alert_geo, razão GEO_OUTSIDE_AREA."
+        },
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "São Paulo: allow. Sem localização: allow com GEO_UNKNOWN (falha aberta)."
+        }
+      ],
+      "casos": [
+        {
+          "lugar": "sao-paulo",
+          "gate": {
+            "acao": "allow"
+          }
+        },
+        {
+          "lugar": "toquio",
+          "gate": {
+            "acao": "challenge",
+            "razao": "GEO_OUTSIDE_AREA"
+          }
+        },
+        {
+          "lugar": "nenhum",
+          "gate": {
+            "acao": "allow"
+          }
+        }
+      ],
+      "gate": {
+        "acao": "allow"
+      }
+    },
+    {
+      "id": "biometria-exigida",
+      "titulo": "Biometria exigida na compra",
+      "objetivo": "A política exige a assinatura de presença (biometria) em concluir_pedido. Sem a chave biométrica a compra recebe challenge TX_SIGNATURE_MISSING; com a chave cadastrada e a biometria dada, a compra é aprovada.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0+presenca-enforce",
+        "lugar": "nenhum"
+      },
+      "passos": [
+        "Parte automática: faça a compra SEM cadastrar nada. O app mostra a faixa de desafio.",
+        "Parte manual (precisa de biometria ou bloqueio de tela cadastrado no aparelho): em Configurações, toque 'Cadastrar chave biométrica' e confirme no prompt.",
+        "Toque 'Ver cadastro no servidor': deve dizer OK: enrolled.",
+        "Ligue 'Assinar a compra com biometria' e faça a compra: o prompt da biometria aparece e a compra é aprovada.",
+        "Repita a compra e CANCELE o prompt: o cartão 'Reação do app' diz 'Biometria não concluída' e o carrinho fica."
+      ],
+      "appMostra": [
+        "Sem chave: 401 challenge-required e a faixa 'Precisamos confirmar que é você'.",
+        "Com chave e biometria: 200 aprovado.",
+        "Prompt cancelado: reação 'Biometria não concluída', sem envio ao servidor."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Compra sem chave: ação challenge, regra rule_require_presence, razão TX_SIGNATURE_MISSING."
+        },
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Compra com biometria: ação allow e a regra de presença não casa."
+        },
+        {
+          "onde": "Instalação",
+          "texto": "Chave de transação cadastrada, classe biometric-or-credential."
+        }
+      ],
+      "casos": [
+        {
+          "lugar": "nenhum",
+          "gate": {
+            "acao": "challenge",
+            "razao": "TX_SIGNATURE_MISSING"
+          }
+        }
+      ],
+      "gate": {
+        "acao": "challenge",
+        "razao": "TX_SIGNATURE_MISSING"
+      }
+    },
+    {
+      "id": "loja-valor-adulterado",
+      "titulo": "Loja: valor alterado no caminho",
+      "objetivo": "Um intermediário troca o total depois que o app assinou (compra de R$ X vira R$ X/10). A assinatura não bate e a compra é recusada.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "tamper"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Entre, adicione um produto, abra o carrinho, feche e confirme a compra."
+      ],
+      "appMostra": [
+        "Linha 'Caso do lab: Valor alterado no caminho' e os dois valores (assinado e enviado).",
+        "Resposta do servidor: 401 e o cartão 'Reação do app: Assinatura recusada'.",
+        "A compra não conclui e o carrinho fica."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Nenhuma decisão allow nova: a requisição foi recusada por assinatura inválida antes da política."
+        }
+      ],
+      "gate": {
+        "status": 401
+      }
+    },
+    {
+      "id": "loja-toque-duplo",
+      "titulo": "Loja: toque duplo no Confirmar",
+      "objetivo": "A mesma compra assinada chega duas vezes (toque duplo, reenvio do sistema). A primeira conclui, a segunda é recusada como replay: não nasce um segundo pedido.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "doubleTap"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Entre, adicione um produto, abra o carrinho, feche e confirme a compra."
+      ],
+      "appMostra": [
+        "Pedido aprovado (200) e a linha 'Reenvio: 409 replay'.",
+        "Só um número de pedido é mostrado."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Uma decisão allow para a primeira. A repetição não vira decisão nova: foi recusada como replay."
+        }
+      ],
+      "gate": {
+        "status": 200,
+        "reenvio": 409
+      }
+    },
+    {
+      "id": "loja-cobranca-retry",
+      "titulo": "Loja: cobrança com retry de rede",
+      "objetivo": "O app perde a conexão e reenvia a cobrança com o mesmo id de operação. O servidor devolve o mesmo recibo e cobra uma vez só.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "payRetry"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Entre, adicione um produto, abra o carrinho, feche e confirme a compra."
+      ],
+      "appMostra": [
+        "Pedido aprovado (200), 'Reenvio: 200' e 'Recibo igual no reenvio: sim'.",
+        "Cobrança única: o recibo é o mesmo nas duas respostas."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Operação pagar_pedido admitida uma vez; o reenvio com o mesmo id de operação é replay legítimo e não gera cobrança nova."
+        }
+      ],
+      "gate": {
+        "status": 200,
+        "reenvio": 200,
+        "reciboIgual": true
+      }
+    },
+    {
+      "id": "loja-sem-sdk",
+      "titulo": "Loja: compra por script, sem o SDK",
+      "objetivo": "Um script chama a rota de compra sem assinar nada (bot, automação). O servidor exige a prova e recusa.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "noSdk"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Entre, adicione um produto, abra o carrinho, feche e confirme a compra."
+      ],
+      "appMostra": [
+        "Resposta do servidor: 401 proof-required.",
+        "Cartão 'Reação do app: Prova de integridade ausente'."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Evento de requisição sem prova na rota concluir_pedido; nenhuma decisão de aparelho."
+        }
+      ],
+      "gate": {
+        "status": 401,
+        "codigo": "proof-required"
+      }
+    },
+    {
+      "id": "loja-novo-lugar-stepup",
+      "titulo": "Loja: compra de outro lugar pede reautenticação",
+      "objetivo": "Compra declarada de fora de São Paulo cai na regra de lugar com desafio step_up: quem fez login há pouco passa; quem fez login há 30 minutos precisa entrar de novo.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0+geo-stepup",
+        "lugar": "toquio"
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "normal"
+      },
+      "passos": [
+        "Aplique o roteiro (lugar Tóquio, login recente) e compre: aprovado.",
+        "Em Configurações, escolha 'Login antigo (30 min)' e compre de novo: pede nova autenticação.",
+        "Em Configurações, escolha 'Login recente' e compre: aprovado outra vez."
+      ],
+      "appMostra": [
+        "Login recente: 200 aprovado.",
+        "Login antigo: 401 challenge-required, faixa 'Precisamos confirmar que é você' e cartão 'Confirmação extra pedida'."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "As duas compras de Tóquio aparecem com ação challenge, regra rule_alert_geo, razão GEO_OUTSIDE_AREA e desafio step_up."
+        },
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Quem passa ou não é o host (login recente); o Sentomaru não verifica o step-up."
+        }
+      ],
+      "casos": [
+        {
+          "lugar": "toquio",
+          "login": "recente",
+          "gate": {
+            "acao": "challenge",
+            "razao": "GEO_OUTSIDE_AREA",
+            "status": 200
+          }
+        },
+        {
+          "lugar": "toquio",
+          "login": "antigo",
+          "gate": {
+            "acao": "challenge",
+            "razao": "GEO_OUTSIDE_AREA",
+            "status": 401,
+            "codigo": "challenge-required"
+          }
+        },
+        {
+          "lugar": "sao-paulo",
+          "login": "antigo",
+          "gate": {
+            "acao": "allow",
+            "status": 200
+          }
+        }
+      ],
+      "gate": {
+        "acao": "challenge",
+        "razao": "GEO_OUTSIDE_AREA"
+      }
+    },
+    {
+      "id": "e02-telemetria",
+      "titulo": "E02 · Telemetria sem prova (Observe)",
+      "objetivo": "Consulta de pedido, rota só de telemetria: responde mesmo sem assinatura e fica registrada como desprotegida.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "evento",
+        "evento": "E02"
+      },
+      "passos": [
+        "Abra o roteiro e toque em 'Disparar evento'."
+      ],
+      "appMostra": [
+        "Resultado: 200.",
+        "Cartão 'Reação do app: Aprovado'."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Evento de telemetria sem proteção na operação consultar_pedido; nenhuma decisão de bloqueio."
+        }
+      ],
+      "gate": {
+        "status": 200
+      }
+    },
+    {
+      "id": "e11-rajada",
+      "titulo": "E11 · Rajada de 20 requisições assinadas",
+      "objetivo": "20 compras assinadas em sequência. O servidor aceita todas ou aplica o limite de volume por instalação.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "evento",
+        "evento": "E11"
+      },
+      "passos": [
+        "Abra o roteiro e toque em 'Disparar evento'."
+      ],
+      "appMostra": [
+        "Resultado: 200 e o detalhe '20 requisições assinadas: 20 aceitas, 0 recusadas'; ou 429 se o limite agir."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Vinte avaliações da mesma instalação em poucos segundos; se houver regra de volume, ela aparece entre as casadas."
+        }
+      ],
+      "gate": {
+        "status": 200
+      }
+    },
+    {
+      "id": "e13-rotacao",
+      "titulo": "E13 · Rotação de chave",
+      "objetivo": "Troca a chave da instalação provando com a chave atual. A instalação (código, nome, tags) continua a mesma.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "evento",
+        "evento": "E13"
+      },
+      "passos": [
+        "Abra o roteiro e toque em 'Disparar evento'."
+      ],
+      "appMostra": [
+        "Resultado: sem envio rotated.",
+        "Cartão 'Reação do app: Operação do SDK concluída'."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Instalação",
+          "texto": "A mesma instalação, com a geração de chave incrementada (rotação); nenhuma instalação nova."
+        }
+      ],
+      "gate": {
+        "codigo": "rotated"
+      }
+    },
+    {
+      "id": "e14-reinscricoes",
+      "titulo": "E14 · Reinstalação repetida (reset + novo cadastro ×3)",
+      "objetivo": "Zera a instalação e cadastra de novo três vezes seguidas: cada volta cria uma instalação nova no servidor.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "evento",
+        "evento": "E14"
+      },
+      "passos": [
+        "Abra o roteiro e toque em 'Disparar evento'."
+      ],
+      "appMostra": [
+        "Resultado: sem envio reenrolled."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Instalações",
+          "texto": "Três instalações novas em sequência para o mesmo aparelho; regra de volume de instalações pode agir."
+        }
+      ],
+      "gate": {
+        "codigo": "reenrolled"
+      }
+    },
+    {
+      "id": "e15-reatestacao",
+      "titulo": "E15 · Reatestação",
+      "objetivo": "Pede ao servidor uma nova atestação de hardware (escopo com reatestação ligada).",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0",
+        "reatestacao": true
+      },
+      "acao": {
+        "tipo": "evento",
+        "evento": "E15"
+      },
+      "passos": [
+        "Abra o roteiro e toque em 'Disparar evento'."
+      ],
+      "appMostra": [
+        "Resultado: sem envio completed.",
+        "Se o escopo estivesse sem reatestação: refused."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Instalação",
+          "texto": "Reatestação consumida e registrada; atestação de hardware verificada de novo."
+        }
+      ],
+      "gate": {
+        "codigo": "completed"
+      }
+    },
+    {
+      "id": "sensivel-hardware",
+      "titulo": "Compra sensível exige hardware",
+      "objetivo": "concluir_pedido vira operação sensível: a política só libera com atestação de hardware verificada. Em aparelho real com chave no TEE, libera.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0+sensivel"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Faça a compra completa."
+      ],
+      "appMostra": [
+        "Aprovado (200) com 'Hardware: hardware' e 'Atestação: verified'.",
+        "Em emulador ou aparelho sem hardware: 403 e o cartão 'Operação negada' (não testável neste aparelho)."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Linha allow com atestação hardware verificada; a regra rule_require_hardware_sensitive não casa."
+        }
+      ],
+      "gate": {
+        "acao": "allow"
+      }
+    },
+    {
+      "id": "loja-reatestacao",
+      "titulo": "Loja · compra que exige reatestação",
+      "objetivo": "A política pede uma reatestação recente na compra. O app recebe o desafio, reatesta sozinho e repete a compra.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0+reatestacao",
+        "reatestacao": true
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "reattest"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Faça a compra completa (Adicionar, Carrinho, Fechar compra, Confirmar compra)."
+      ],
+      "appMostra": [
+        "Aprovado (200) com 'Reatestação: completed' e 'Primeira tentativa: 401 challenge-required'."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Duas avaliações de concluir_pedido: challenge (LAB_REATTEST_REQUIRED) e depois allow."
+        },
+        {
+          "onde": "Instalação",
+          "texto": "Reatestação consumida; atestação de hardware verificada de novo."
+        }
+      ],
+      "gate": {
+        "acao": "allow",
+        "status": 200,
+        "notas": {
+          "reatestacao": "completed"
+        }
+      }
+    },
+    {
+      "id": "loja-troca-chave",
+      "titulo": "Loja · troca de chave antes da compra",
+      "objetivo": "O app rotaciona a chave da instalação e compra em seguida; a compra deve passar com a chave nova.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "rotateBuy"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Faça a compra completa (Adicionar, Carrinho, Fechar compra, Confirmar compra)."
+      ],
+      "appMostra": [
+        "Aprovado (200) com a nota 'Chave rotacionada antes da compra'."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Instalação",
+          "texto": "A mesma instalação com a geração de chave incrementada."
+        },
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Compra avaliada allow, assinada com a chave nova."
+        }
+      ],
+      "gate": {
+        "acao": "allow",
+        "status": 200
+      }
+    },
+    {
+      "id": "loja-reinstalacao",
+      "titulo": "Loja · reinstala o app 3 vezes e compra",
+      "objetivo": "Três reinstalações seguidas (reset + novo cadastro) e a compra na última instalação.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "reinstallBuy"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Faça a compra completa (Adicionar, Carrinho, Fechar compra, Confirmar compra)."
+      ],
+      "appMostra": [
+        "Aprovado (200) com 'Instalações novas antes da compra: 3', ou a resposta da regra de volume."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Instalações",
+          "texto": "Três instalações novas em sequência para o mesmo aparelho."
+        },
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Compra da última instalação avaliada; regra de volume de instalações pode agir."
+        }
+      ],
+      "gate": {
+        "status": 200
+      }
+    },
+    {
+      "id": "loja-promocao-relampago",
+      "titulo": "Loja · promoção relâmpago, 20 pedidos",
+      "objetivo": "Vinte compras assinadas e distintas em poucos segundos, como numa promoção. Todas aceitas ou limitadas por volume.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "flashSale"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Faça a compra completa (Adicionar, Carrinho, Fechar compra, Confirmar compra)."
+      ],
+      "appMostra": [
+        "Resultado 200 com 'Pedidos aceitos: 20', ou 'Pedidos recusados: N' se o limite agir."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Vinte avaliações da mesma instalação em poucos segundos; regra de volume entre as casadas, se existir."
+        }
+      ],
+      "gate": {
+        "status": 200,
+        "notas": {
+          "aceitos": "20"
+        }
+      }
+    },
+    {
+      "id": "loja-acompanhar-pedido",
+      "titulo": "Loja · compra e acompanhar pedido",
+      "objetivo": "Depois de comprar, a tela consulta o pedido (rota só de telemetria). A consulta responde mesmo sem prova.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0"
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "trackOrder"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Faça a compra completa (Adicionar, Carrinho, Fechar compra, Confirmar compra)."
+      ],
+      "appMostra": [
+        "Aprovado (200) com 'Acompanhar pedido: 200'."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Compra allow; a consulta aparece como telemetria sem proteção (consultar_pedido)."
+        }
+      ],
+      "gate": {
+        "acao": "allow",
+        "status": 200,
+        "notas": {
+          "acompanhar": "200"
+        }
+      }
+    },
+    {
+      "id": "loja-sessao-roubada",
+      "titulo": "Loja · token de outra pessoa (sessão roubada)",
+      "objetivo": "A compra é assinada pelo aparelho, mas a sessão de login é de outra pessoa. O host recusa porque o hash do token não bate com o vínculo do aparelho.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0",
+        "vinculo": true
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "hijackedSession"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Faça a compra completa."
+      ],
+      "appMostra": [
+        "Resposta 403 token-hardware-mismatch e o cartão 'Reação do app: Sessão não confere com o aparelho'.",
+        "Nenhum pedido é criado."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Eventos de risco",
+          "texto": "Evento session_hijack_attempt (banda block), fonte token-binding, da instalação do aparelho."
+        },
+        {
+          "onde": "Prontidão",
+          "texto": "Módulo threat com eventos de risco nos últimos 7 dias."
+        }
+      ],
+      "gate": {
+        "status": 403,
+        "codigo": "token-hardware-mismatch"
+      }
+    },
+    {
+      "id": "loja-biometria-ausente",
+      "titulo": "Loja: compra de alto valor sem biometria",
+      "objetivo": "A compra de R$ 500,00 ou mais é a operação concluir_pedido_alto_valor. A política exige a assinatura de presença (biometria forte) nela. O app, de propósito, manda a compra sem a assinatura: o servidor desafia.",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0+biometria-alto-valor",
+        "lugar": "nenhum"
+      },
+      "acao": {
+        "tipo": "loja",
+        "caso": "highValueNoBio"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Adicione o 'Fone Aurora ANC' (R$ 899,00), abra o carrinho, feche e confirme a compra."
+      ],
+      "appMostra": [
+        "Faixa de desafio 'Precisamos confirmar que é você' (401 challenge-required) e a nota 'Caso do lab: Compra de alto valor sem biometria'.",
+        "Nenhum pedido é criado."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "concluir_pedido_alto_valor: ação challenge, regra rule_tx_signature_alto_valor, razão TX_SIGNATURE_MISSING."
+        }
+      ],
+      "gate": {
+        "acao": "challenge",
+        "razao": "TX_SIGNATURE_MISSING",
+        "status": 401,
+        "codigo": "challenge-required"
+      }
+    },
+    {
+      "id": "loja-biometria-ok",
+      "titulo": "Loja: compra de alto valor com biometria",
+      "objetivo": "Na compra de R$ 500,00 ou mais o app sempre pede a biometria antes de enviar (regra do próprio app, como num app de banco): na primeira vez cadastra a chave transacional (cadeia de atestação), abre o prompt do aparelho e envia a compra assinada; a regra de presença da política não casa e a compra é aprovada. Biometria forte quando o aparelho tem; senão rosto fraco ou PIN (o A05m só tem rosto).",
+      "cenario": {
+        "assinante": "registrado",
+        "sinais": "todos",
+        "authAgeSeconds": 30,
+        "politica": "padrao-2.2.0+biometria-alto-valor",
+        "lugar": "nenhum"
+      },
+      "passos": [
+        "Escolha o roteiro e toque 'Aplicar sinais e começar'.",
+        "Adicione o 'Fone Aurora ANC' (R$ 899,00), abra o carrinho, feche e confirme a compra.",
+        "Valide no prompt do aparelho (rosto ou PIN). Parte manual. Na primeira vez são dois pedidos: cadastro da chave e assinatura.",
+        "Cancele o prompt de uma compra para ver 'Tentar de novo'. Para ver o desafio do servidor, ligue em Configurações 'Biometria só quando o servidor pedir': a compra vai sem assinatura e, se a política exigir, o app explica e pede a biometria."
+      ],
+      "appMostra": [
+        "Pedido aprovado (200) em /pedidos/…/concluir-alto-valor.",
+        "Se cancelar o prompt: reação 'Biometria não concluída' e o carrinho fica."
+      ],
+      "consoleMostra": [
+        {
+          "onde": "Decisões do aparelho",
+          "texto": "Primeira compra: challenge TX_SIGNATURE_MISSING (ou allow em observe). Depois: allow, a regra não casa."
+        },
+        {
+          "onde": "Instalação",
+          "texto": "Chave de transação cadastrada, classe biometric-strong ou biometric-or-credential."
+        },
+        {
+          "onde": "Prontidão",
+          "texto": "Módulo tx_signature em uso."
+        }
+      ],
+      "gate": {
+        "acao": "allow",
+        "status": 200
+      }
+    }
+  ]
+}

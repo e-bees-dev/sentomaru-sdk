@@ -62,9 +62,9 @@ sentomaru policy study (--scope <org>/<app>/<env> --operations <op,op,...> --sen
   nova: a CLI executa, com `python3 -I`, os mesmos `verify_receipt.py` e `verify_audit_export.py` que um terceiro rodava a partir de
   `tools/trust/` (biblioteca padrão e `openssl`; a distribuição os traz sem alteração em `lib/verify/`), repassa os argumentos depois
   do nome, imprime o que eles imprimem e devolve o código de saída deles: **0** válido, **1** inválido (a única linha de stdout é o
-  código do motivo), **2** erro de uso. Não usa rede nem a API do Sentomaru, não lê `SENTOMARU_API` nem credenciais. Se o verificador
+  código do motivo), **2** erro de uso, **3** válido mas **não vinculado**, só com `--strict` (o resultado e a saída são os de 0; o código 3 sem `--strict` é tratado como saída fora do contrato, abaixo). `--strict` falha fechado: sem `--pubkey-sha256`, `--expect-scope` e `--expect-operation-id` (recibo; o último só quando o recibo tem `operationId`), sem `--expect-organization`, `--expect-from` e `--expect-to` (exportação e dossiê), ou com um dossiê sem `--mappings`, a saída é 3. Sem `--strict` nada muda. Não usa rede nem a API do Sentomaru, não lê `SENTOMARU_API` nem credenciais. Se o verificador
   não puder rodar (sem Python 3 confiável, sem o script na distribuição, sem `openssl`, mais de 120 s) ou terminar com saída que não é a do
-  contrato (código fora de 0/1/2, `0` sem a linha `ok` ou o resumo JSON, `1` sem uma única linha de motivo), a saída é **2** com uma
+  contrato (código fora de 0/1/2, ou 3 sem `--strict`, `0` sem a linha `ok` ou o resumo JSON, `1` sem uma única linha de motivo), a saída é **2** com uma
   linha `verify-unavailable: …` em stderr, nunca 0 nem 1. `SENTOMARU_PYTHON` troca o interpretador (padrão: o primeiro `python3` de um diretório absoluto do `PATH`). Confiança, em
   POSIX: o interpretador e o script são resolvidos (links seguidos) e é o caminho resolvido que se executa; cada um precisa ser arquivo
   regular, de root ou do usuário atual, sem escrita por grupo ou outros, e **cada diretório acima** (pelo caminho dado e pelo
@@ -128,12 +128,12 @@ sentomaru policy study (--scope <org>/<app>/<env> --operations <op,op,...> --sen
 - **Estado da implementação (G-03e1):** `--sign keystore` assina o **AAB** (assinatura JAR SHA-256 pelo signer do
   JDK; antes do registro a CLI confere, com `JarFile` em verificação, que **todas** as entradas estão assinadas pelo
   mesmo certificado); as senhas vêm só do ambiente: `SENTOMARU_KEYSTORE_PASSWORD` e, se a chave tiver outra,
-  `SENTOMARU_KEY_PASSWORD`. Uma execução real com **APK** de entrada (G-03b3) aplica `runtime-injection` e `ui-shield`
+  `SENTOMARU_KEY_PASSWORD`. Uma execução real com **APK** de entrada (G-03b3) aplica `runtime-injection` e `ui-shield` (e, desde a `cli-v0.6.3`, `asset-encryption`)
   (DEX `classesN.dex` e manifesto binário; saída `<entrada>.protected.apk`, alinhada como o `zipalign` e assinada pelo
   apksig, v2/v3 habilitados e v1 desligado; a assinatura de entrada é descartada, com o aviso `input-signature-removed`).
   `--sign openbao` com APK → `usage` (o assinador do OpenBao assina um pacote JAR, não um APK); um controle que ainda só edita
-  AAB (`network-pinning`) responde `control-failed`. **Estado:** código em `main` desde a G-03b3, ainda sem release: a
-  `cli-v0.6.1` publicada executa só AAB. `network-signing` (G-03c) não muda o binário: confere que o app embute o transporte de
+  AAB (`network-pinning`, e `asset-encryption` até a 0.6.2) responde `control-failed`. **Estado:** a entrada APK (G-03b3) está na `cli-v0.6.2`, publicada em 17/11/2026
+  (a `cli-v0.6.1` executa só AAB); o `asset-encryption` em APK (20/11/2026) está na `cli-v0.6.3`, publicada em 21/11/2026. `network-signing` (G-03c) não muda o binário: confere que o app embute o transporte de
   assinatura do SDK e o registra no relatório (ver o controle).
 
 - **`--sign openbao` (G-03e2):** a assinatura JAR SHA-256 do AAB é feita por uma chave **RSA não exportável** do
@@ -201,15 +201,23 @@ vez de 1 MiB), e uma corrida registrada só pode ter o comportamento da CLI dist
 | Perfil | JSON segundo o esquema v1; campo desconhecido dentro de uma seção de controle é **recusado** | `profile-format` |
 | Escopo | `scope` do perfil tem de ser o da credencial | `scope-mismatch` |
 
-### Entrada IPA (G-03g1, só `--dry-run`)
+### Escrita de `.ipa` (F5 N1, 27/11/2026; parecer jurídico: opção A)
 
-Um `--input` com extensão `.ipa` é só inspecionado e exige `--dry-run`; sem ele, `usage`. O perfil ainda é lido e validado (escopo e
-formato), mas nenhum controle é avaliado (`controls` vazio e o aviso `ipa-controls-not-evaluated`). `input` traz `kind` `ipa`, `sha256`,
+Um `--input` `.ipa` **sem** `--dry-run` grava `<nome>.protected.ipa` em `--out`: **só `--sign none`** (padrão; outro modo é `usage`), só `Info.plist`, só o controle `device-signals` (qualquer outro controle do perfil: `control-not-available`; seção fechada `version` `1` e `detectors`, de 1 a 4 entre `native_instrumentation`, `binary_integrity`, `jailbreak_artifacts`, `dyld_injection`, sem repetição, senão `profile-format`). Grava a chave `SentomaruDeviceSignals` (lista de textos) que `SentomaruDeviceSignals.fromBundle` do SDK iOS lê; chave já existente: `app-incompatible`. XML: um bloco de texto antes do fechamento do dicionário; binário: objetos novos acrescentados e tabela refeita (sem espaço nas referências: `app-incompatible`). O resto do zip é copiado byte a byte (dados comprimidos, horas, modos Unix); só a pasta `_CodeSignature/` do próprio app sai, e quem reassina é o dono da identidade. Não troca Bundle ID nem time, não toca executável, frameworks, direitos nem perfil embutido, não copia biblioteca, não guarda certificado. `.xcarchive` continua só `--dry-run`. A execução **não é registrada** na API (`registration.status` `not-registered`, aviso `ipa-run-not-registered`); `output.signed` é `false`; o relatório traz `iosChanges` (`level` `N1`, `environment` `hml-only`) e avisos `output-unsigned` e `device-signals-needs-sdk`. Sem prova em aparelho; só testes sobre `.ipa` sintético.
+
+### Entrada IPA e `.xcarchive` (G-03g1 e F5, só `--dry-run`)
+
+Um `--input` com extensão `.ipa` ou `.xcarchive` (diretório) é só inspecionado e exige `--dry-run`; sem ele, `usage`. O perfil ainda é lido e validado (escopo e
+formato), mas nenhum controle é avaliado (`controls` vazio e o aviso `ipa-controls-not-evaluated`). `input` traz `kind` (`ipa` ou `xcarchive`), `sha256`
+(do arquivo; do `.xcarchive`, o SHA-256 das linhas `caminho` e SHA-256 do arquivo, ordenadas, dos arquivos regulares),
 `bundleId`, `shortVersion`, `buildVersion`, `minimumOsVersion`, `executable`, `frameworks` (nomes em `Frameworks/`),
 `sentomaruFramework` (há um `Sentomaru*.framework`; SDK compilado dentro do app, como o pod do Flutter, não é visto, e o aviso
-`ipa-sdk-framework-absent` diz isso) e `hasProvisioningProfile` (só a presença). Recusas: `input-format` (não é zip, nenhum ou mais de um
-`Payload/*.app`, `Info.plist` ausente, ilegível ou sem `CFBundleIdentifier`, nome de entrada inseguro), `input-too-large`. Não lê a assinatura
-nem o perfil de provisionamento e não grava artefato.
+`ipa-sdk-framework-absent` diz isso), `hasProvisioningProfile` (presença) e `provisioning`: o que o próprio perfil de provisionamento embutido diz
+(`readable`, `applicationIdentifier`, `teamId`, `appAttestEnvironment`, `getTaskAllow`, `distribution`, `matchesBundleId`, `entitlementKeys`: só os nomes dos direitos que o perfil permite, não os que o app assinou) e `ats` (`NSAppTransportSecurity` do `Info.plist`: `present`, `allowsArbitraryLoads`, `pinnedDomains`, `exceptionDomainCount`). `provisioning` **não confere a
+assinatura do perfil**, não traz lista de aparelhos nem certificados, e `readable: false` quando o texto do perfil não é lido. O `.xcarchive` é lido em
+`Products/Applications/<nome>.app`. Recusas: `input-format` (não é zip, nenhum ou mais de um `Payload/*.app` ou `Products/Applications/*.app`, `Info.plist`
+ausente, ilegível ou sem `CFBundleIdentifier`, nome de entrada inseguro, **link simbólico dentro do `.xcarchive`**, diretório que não é `.xcarchive`),
+`input-too-large`. Não lê a assinatura de código e não grava artefato.  O relatório traz também `iosPlan` (`applied: false`, `changes`, com `proposedReportLines` quando há linha de relatório proposta, `unchanged`): o que uma etapa futura mudaria para o perfil, só listado; nada é escrito. O relatório traz ainda `protectionReport` (`kind` `ios-dry-run`, `isProtectionReport: false`): os nomes de campo do relatório de proteção do Shield (`appliedControls`, sempre vazio, e `notVerified`) mais `declaredControls` com `ios-post-build-dry-run` e `applied: false`, e `commercialLimit` ("CLI pós-build (Android); iOS por SDK, CLI em desenvolvimento"). Não é um relatório de proteção v1 e nenhuma frase dele diz que algo foi alterado, assinado ou protegido (teste de honestidade no `IpaReaderTest`). A etapa real (reassinatura) não existe.
 
 ## Perfil de proteção (`protect-profile` v1)
 
@@ -257,6 +265,7 @@ etapa `inject` → `instrument` → `harden`, e dentro da etapa por `order`; dep
 | `dex-obfuscation` | D-21a (onda 2) | harden / 30 | ofuscação de DEX | — |
 | `network-pinning` | D-07 (onda 2; seção do perfil fechada na D-07a) | harden / 40 | `network_security_config` com pinos SHA-256 do SPKI, pino de backup e expiração, gerado como recurso XML do módulo `base` e ligado no `<application>`; com o SDK no app, uma meta-data com os hosts fixados (ver [`network-pinning`](#network-pinning-d-07)). No código da CLI (`Controls.all`) desde a D-07f, depois da prova em aparelho e emulador (D-07e/C-03b); está na release `cli-v0.5.0` (publicada em 30/10/2026) (da D-07b à D-07e, só com `SENTOMARU_LAB=1`) | — |
 | `ui-shield` | G-10 (HU-05, onda épicos; seção do perfil fechada na G-10a) | harden / 50 | **só o manifesto**: três `meta-data` no provider de inicialização do `runtime-injection` (`UI_SHIELD_MODE`, `UI_SHIELD_ACTIVITIES`, `UI_SHIELD_HIDE_OVERLAY`) e, se o perfil pede e o app não declara, `<uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>` antes de `<application>`. O DEX do app não é reescrito; quem protege as telas é o runtime injetado (ver [`ui-shield`](#ui-shield-g-10)). Está em `Controls.all` desde a G-10c (código da CLI 0.6.0; entra na release `cli-v0.6.0`, a publicar), sem depender do gate; `controls --json` o lista por último. Ainda não tem linha no relatório de proteção (BPR/D-16): a corrida registrada com ele aplicado não gera relatório até essa linha existir | `runtime-injection` (ausente → `control-prerequisite`) |
+| `device-signals` | 20/11/2026 (seção do perfil fechada) | harden / 60 | **só o manifesto**: uma `meta-data` (`br.com.ebees.sentomaru.runtime.DEVICE_SIGNALS`) no provider de inicialização do `runtime-injection`, com os ids dos sinais opcionais da D-05 que o perfil nomeia (de `debugger_attached`, `app_debuggable`, `dev_settings_enabled`, `root_artifacts`, `emulator_indicated`, `hook_framework_java`; 1 a 6, sem repetição). **O runtime injetado não coleta nem envia nada**; quem lê a lista é o SDK, se o app o linkar (`SentomaruDeviceSignals.fromManifest`), e o app anexa o snapshot à requisição. Está em `Controls.all` desde o código da CLI 0.6.4 (decidido em 23/11/2026; a `cli-v0.6.4` está preparada e **não publicada**); `controls --json` o lista por último, sem depender do gate. Sem prova em aparelho do fluxo inteiro; um aviso `device-signals-needs-sdk` em toda corrida. Tem linha no relatório de proteção desde o gerador 1.0.19 (a lista de detectores está no manifesto; não diz que o app coleta nem que um sinal é confiável); toda corrida da build 0.6.4 é `cli-build-unknown` no relatório até a release | `runtime-injection` (ausente → `control-prerequisite`) |
 
 **O que `network-signing` afirma (aceito pelo dono, 17/10/2026):** só que o SDK ou o plugin de assinatura está
 linkado no app. A CLI **não afirma** que o app chama a linha de instalação, nem com quais rotas: isso não aparece no
@@ -377,7 +386,7 @@ validador que afirma `format: date` (como o do portão de política) e, sempre, 
 | `resources.pb` ausente, sem pacote ou com mais de um, pacote com id diferente de `0x7f` ou tabela sem id livre; mais de um tipo `xml`; tipo ou entrada sem id; `resources.pb` acima de 32 MiB (ou sem memória para lê-lo); o app já tem o recurso `xml/sentomaru_network_security_config` (ou o `_debug`, que a plataforma leria como `debug-overrides`) ou a entrada `base/res/xml/sentomaru_network_security_config.xml` | 5 | `app-incompatible` | `resource-table-unsupported` |
 | `resources.pb` que não é um `ResourceTable` legível | 3 | `input-format` | `unreadable resource table` |
 | `android:usesCleartextTraffic` é uma referência a recurso (não um literal que possa ser copiado para o `base-config`) | 5 | `app-incompatible` | `cleartext-attribute-unsupported` |
-| APK de entrada com `network-pinning` (execução real) | 6 | `control-failed` | o controle só edita AAB; `runtime-injection` e `ui-shield` editam APK desde a G-03b3 (código em `main`, sem release) |
+| APK de entrada com `network-pinning` (execução real) | 6 | `control-failed` | o controle só edita AAB (precisa da tabela de recursos do AAB; no APK seria o `resources.arsc`, não feito); `runtime-injection` e `ui-shield` editam APK desde a 0.6.2, `asset-encryption` desde a 0.6.3 (publicada em 21/11/2026) |
 | expiração a menos de 30 dias | 0 | — | aviso `network-pinning-expiration-near` |
 | host fixado fora de `network-signing.hosts` (ou sem essa seção) | 0 | — | aviso `network-pinning-host-unsigned` |
 | app Flutter (a classe do plugin no DEX do `base`) | 0 | — | aviso `network-pinning-dart-line` |
@@ -493,7 +502,7 @@ sem mudar a versão do controle (o valor já existe).
 |---|---|---|---|
 | campo desconhecido na seção | 4 | `profile-format` | `build-obfuscation.<campo>` |
 | `version` que esta CLI não tem | 4 | `control-version-unsupported` | `build-obfuscation <versão>` |
-| APK de entrada com `network-pinning` (execução real) | 6 | `control-failed` | o controle só edita AAB; `runtime-injection` e `ui-shield` editam APK desde a G-03b3 (código em `main`, sem release) |
+| APK de entrada com `network-pinning` (execução real) | 6 | `control-failed` | o controle só edita AAB (precisa da tabela de recursos do AAB; no APK seria o `resources.arsc`, não feito); `runtime-injection` e `ui-shield` editam APK desde a 0.6.2, `asset-encryption` desde a 0.6.3 (publicada em 21/11/2026) |
 | execução real só com `build-obfuscation` (nada a aplicar) | 6 | `control-failed` | `nothing to apply` |
 | execução de laboratório (`--lab-unregistered`) com a seção | 6 | `control-failed` | `build-obfuscation: not applicable by this build` (como a `network-signing`) |
 | `sdkProbeRenamed` = `false` | 0 | — | aviso `build-obfuscation-sdk-not-renamed` |
@@ -551,8 +560,8 @@ seção sai 4 (`control-not-available`). Diferente da `network-pinning`, o códi
 limite por arquivo (abaixo, "Limites"): 1 MiB sem ele, o teto do formato (4 MiB) com ele; como a execução real
 registrada recusa o gate, uma corrida registrada sempre tem o limite de 1 MiB. Sem a seção, o artefato é o de antes,
 byte a byte; no relatório só muda `cli.build` (`0.5.0` desde a D-08f). Num APK, o `--dry-run` confere e planeja com os
-caminhos na raiz do APK (sem `base/`, sem `assets.pb`); a execução real de um APK com a seção responde `control-failed`
-(saída 6, a regra do APK para um controle que só edita AAB, o `network-pinning`), **depois** da compatibilidade (um APK que o controle recusa sai 5, por exemplo
+caminhos na raiz do APK (sem `base/`, sem `assets.pb`); a execução real de um APK com a seção **aplica** o controle a partir da `cli-v0.6.3` (publicada em 21/11/2026; na 0.6.2 e antes responde `control-failed`): as entradas seladas ficam em `assets/sentomaru/sealed/` na raiz, os originais saem,
+não há `assets.pb` a atualizar e o APK é assinado como nos outros controles. A compatibilidade vem antes (um APK que o controle recusa sai 5, por exemplo
 sem o leitor); com o gate, a execução real sai antes, 2 (`usage`, `lab-gate-registered`).
 
 **Mudança de comportamento na D-14e, ainda CLI 0.5.0 (registrada; a versão do controle segue `"1"`):** a 0.5.0 ainda não tinha sido
@@ -638,8 +647,8 @@ detectáveis sem efeito, como no resto do contrato:
 | | algum arquivo acima de 1 MiB em claro (1 048 576 bytes; com o gate de laboratório, acima do teto do formato, 4 MiB), pelo tamanho declarado no ZIP e de novo pelos bytes descomprimidos | 5 | `app-incompatible` | `asset-too-large` |
 | | cada arquivo dentro do limite, mas a soma acima de 32 MiB (D-14e: antes vinha com `asset-too-large`) | 5 | `app-incompatible` | `assets-total-too-large` |
 | | JSON de strings que não é UTF-8, não é objeto plano de textos, tem chave fora do padrão ou repetida, ou mais de 1024 entradas | 5 | `app-incompatible` | `strings-invalid` |
-| aviso | sempre que aplicado | 0 | — | `asset-encryption-read-line` (Android e Flutter: o app precisa ler pelo SDK ou pelo plugin) |
-| controles (só a execução real) | APK de entrada com controle só de AAB | 6 | `control-failed` | a regra para um controle que só edita AAB (`network-pinning`); vem **depois** da compatibilidade, como nos outros controles (um APK que o controle recusa dá 5 também na execução real) |
+| aviso | sempre que aplicado | 0 | — | `asset-encryption-read-line` (Android e Flutter: o app precisa ler pelo SDK ou pelo plugin); `asset-encryption-plain-fallback` (entrada não depurável: o leitor Android ignora `allowPlainFallback = true` nela; a CLI não vê a configuração do app) |
+| controles (só a execução real) | APK de entrada com controle só de AAB | 6 | `control-failed` | a regra para um controle que só edita AAB (hoje só o `network-pinning`); vem **depois** da compatibilidade, como nos outros controles (um APK que o controle recusa dá 5 também na execução real) |
 
 A lista de `asset-engine-managed` é uma recusa larga de propósito (conferida no APK de release do exemplo do plugin,
 Flutter 3.41.9, que traz `NativeAssetsManifest.json` na raiz): os assets do app ficam em subdiretórios de
@@ -717,7 +726,11 @@ o app sem os arquivos, D-14x4); atualizar o app gera `dek` novo e não há nada 
   arquivo inteiro já decifrado em memória (o GCM só entrega o claro depois de validar a tag), não streaming.
 - **Desenvolvimento sem a CLI (D-14x10):** `SentomaruSealed.configure(allowPlainFallback = true)` lê o arquivo em claro
   pelo caminho canônico **só** quando o pacote não tem `header.bin`. Desligada por padrão; o guia manda ligar só com
-  `BuildConfig.DEBUG`/`kDebugMode`. Com `header.bin` presente a opção não tem efeito (nem um `header.bin` que falha
+  `BuildConfig.DEBUG`/`kDebugMode`. **Em build de release (não depurável) o leitor Android ignora o `true` e recusa com
+  `not-sealed`** (decisão de 30/11/2026; vale para o SDK Android e para as pontes que o usam: React Native, Capacitor,
+  Cordova e Flutter). iOS, Unity e .NET **não têm leitor de selados** e, portanto, não têm esse fallback
+  (detalhe e linhas em `docs/sdk/provas/rn-selado-adulterado-2026-11-30.md`); um leitor novo nessas plataformas deve
+  seguir a mesma regra, com `#if DEBUG` no iOS. Com `header.bin` presente a opção não tem efeito (nem um `header.bin` que falha
   abre caminho para o claro: o erro é o do cabeçalho). Sem cabeçalho não há caminho do arquivo de strings; o segundo
   parâmetro, opcional, dá esse caminho para o `string()` em claro (`plainStringsPath`, caminho canônico, no Android;
   `plainStringsKey`, chave do `pubspec.yaml`, no Flutter); sem ele, `string()` num pacote sem selagem é `not-sealed`.
@@ -969,6 +982,47 @@ sentomaru scope check --manifest <sentomaru-scope.yaml> [--api <url>] [--expect 
 Prova: `ScopeCliTest` (29 testes; servidor de teste em loopback: rotas, ordem, cookie, CSRF, nada de aprovação nem retirada, idempotência, conflito,
 credencial) e `verification/devsecops/test_scope_manifest_schema.py` (esquema e leitor listam as mesmas chaves).
 
+## `sentomaru declare`, `sentomaru sbom` e `sentomaru profile fetch` (plano 37, acréscimo; não são parte de `protect`)
+
+Os três comandos que a Action de um passo (`actions/shield`, guia em `docs/devsecops/ACAO_UNICA.md`) usa no lugar do
+código que os clientes escreviam no workflow. Erros no mesmo formato de `register`: `{"code", "detail"}` no stderr,
+com os códigos e as saídas da tabela abaixo.
+
+```text
+sentomaru declare --scope ORG/APP/ENV --artifact FILE --sbom FILE --profile-id ID [--build-version TEXT] [--version-code N]
+                  [--play-signing-cert-sha256 HEX] [--profile-digest HEX] [--protect-report FILE] [--signed-by TEXT] [--out FILE]
+sentomaru declare --source web|backend --scope ORG/APP/ENV --artifact FILE --sbom FILE [--commit SHA] [--build-version TEXT] [--out FILE]
+sentomaru sbom    --project DIR --out FILE [--platform android|flutter] [--gradle-bom FILE] [--pub-deps FILE]
+                  [--module :app] [--configuration releaseRuntimeClasspath]
+sentomaru profile fetch --scope ORG/APP/ENV --id ID --out FILE
+```
+
+- **`declare`:** `POST /v1/{org}/{app}/{env}/shield/builds` e, só se ele aceitar (201, ou 200 no reenvio idêntico),
+  `POST .../shield/sboms` com os bytes do SBOM, cujo SHA-256 é o `sbomDigest` declarado. O `artifactDigest` e o
+  `signingCertDigest` saem do arquivo (apksig no APK, assinatura JAR no AAB); um APK sem assinatura é `input-signature`.
+  `--play-signing-cert-sha256` declara o certificado da Play App Signing e só vale para AAB. `--protect-report` tem de
+  ser do mesmo escopo (`scope-mismatch`) e entra no `provenanceJson`, com as variáveis `GITHUB_*` da execução.
+  `build-conflict` (409) é `register-failed`.
+- **`declare --source web|backend` (migração 0277):** escopo web ou backend, sem APK, signer nem perfil Shield.
+  `POST .../shield/source-builds` com `{kind, commit, artifactDigest, sbomDigest, buildVersion?, provenanceJson}` e,
+  só se aceitar, o mesmo `POST .../shield/sboms`. `--commit` (40 ou 64 hex) tem padrão `GITHUB_SHA`; sem os dois é
+  `usage`. O `--artifact` é só lido para o SHA-256 (qualquer arquivo). `--profile-id`, `--version-code`,
+  `--play-signing-cert-sha256`, `--profile-digest`, `--protect-report` e `--signed-by` com `--source`, e `--commit`
+  sem `--source`, são `usage`. 422 `source-build-role-not-declared` e 409 `source-build-conflict` são `register-failed`;
+  503 `source-build-unavailable` (servidor sem a 0277) é `registry-unavailable`.
+- **`sbom`:** plugin CycloneDX do Gradle 2.3.1 por init script (resolvido pelo Gradle do cliente), mais, num projeto
+  Flutter, os pacotes pub de runtime. Acima de 2 MiB ou de 5000 componentes é `input-too-large`; falha do Gradle ou do
+  `flutter pub deps` é `input-format`.
+- **`profile fetch`:** `GET /v1/{org}/{app}/{env}/devsecops/profiles/{id}`, validado como `protect-profile` v1, com o
+  mesmo id e o mesmo escopo, gravado sem mudança. O servidor guarda o perfil desde a migração 0276 (`protect-profile-store-v1.md`)
+  e anuncia o SHA-256 dos bytes em `Sentomaru-Profile-Sha256`; com o cabeçalho presente e diferente, é `profile-format`. Sem a
+  migração ou sem o perfil, 404 vira `profile-format`. O id segue a regra única com o Shield, `^[a-z0-9][a-z0-9_-]{1,63}$`.
+- **Credencial (vale também para a execução real de `protect`):** `SENTOMARU_BUILDER_TOKEN`; sem ele, com
+  `ACTIONS_ID_TOKEN_REQUEST_URL` e `ACTIONS_ID_TOKEN_REQUEST_TOKEN` (GitHub Actions com `id-token: write`), o token OIDC
+  da audiência `sentomaru` trocado em `POST /v1/auth/ci/token` (`{"token", "scope"}` → `{"token", "expiresAt"}`).
+  **Contrato da troca provisório** (servidor de outro lote, migração 0273). Recusa da troca é `credential-missing`;
+  `workload-scope` é `scope-mismatch`; 5xx e 429 são `registry-unavailable`.
+
 ## Erros e códigos de saída (estáveis)
 
 | Saída | Códigos | Quando |
@@ -982,6 +1036,8 @@ credencial) e `verification/devsecops/test_scope_manifest_schema.py` (esquema e 
 | 6 | `control-failed` | um controle falhou ao aplicar (`detail` traz o id do controle) |
 | 7 | `sign-failed`, `signer-unavailable` | assinatura falhou ou OpenBao inacessível |
 | 8 | `credential-missing`, `entitlement-denied`, `registry-unavailable`, `register-failed` | sem credencial; módulo DevSecOps desligado para a organização (`module-disabled`, B-06); API inacessível; registro recusado |
+
+**Não publicado (próximo `cli-v*`): `sentomaru verify receipt|audit-export --strict`.** Com `--strict`, o resultado válido mas não vinculado (sem os `--expect-*` e o pino, ou dossiê sem `--mappings`) sai com **3**; antes a CLI só aceitava 0, 1 e 2 do verificador e tratava qualquer outro como `verify-unavailable`. Sem `--strict` nada muda, e o 3 sem `--strict` continua sendo `verify-unavailable`. Decisão D1-C do dono, 30/11/2026; o código está em `Verify.kt` (ainda sem o teste Kotlin rodado em CI) e a tag `cli-v*` é do dono.
 
 Precedência: o primeiro erro na ordem de execução (argumentos → leitura do perfil e do seu `scope` → gate de
 laboratório numa execução real (`lab-gate-registered`, saída 2, D-16-lab-gate) → credencial e direito → entrada → validação completa do perfil →

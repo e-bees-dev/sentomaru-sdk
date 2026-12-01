@@ -1,6 +1,6 @@
 {
-  "version": "1.15.0",
-  "updatedAt": "2026-11-05T22:00:00Z",
+  "version": "1.21.0",
+  "updatedAt": "2026-11-25T01:00:00Z",
   "capabilities": [
     {
       "capabilityId": "debug_attached",
@@ -585,6 +585,179 @@
         "source": "client_observed",
         "detail": {
           "result": "none"
+        }
+      }
+    },
+    {
+      "capabilityId": "native_instrumentation",
+      "version": "1.0.0",
+      "description": "D-19 (consultive, declared): signs of dynamic instrumentation in the process itself: a tracer attached, a Frida agent or gadget or a hook framework in the loaded images, Frida threads, a Frida port that answers locally or (iOS) DYLD_INSERT_LIBRARIES set; sent as fixed indicator codes, never a path, name, pid or address.",
+      "source": "client_observed",
+      "supportedPlatforms": ["android", "ios"],
+      "minSdk": 28,
+      "minIosVersion": "15.0",
+      "supportedStates": ["DETECTED", "NOT_DETECTED", "UNKNOWN", "UNSUPPORTED", "ERROR"],
+      "budgetMs": 25,
+      "limitations": "Declared by the app, not verified by the server: whoever instruments the process controls what the process reads. An agent, thread or port renamed, a mapping under another name, or a hook on the reading call returns a clean answer. NOT_DETECTED means only that these checks found nothing in this collection, never that the process is not instrumented. Android (Java over /proc, no NDK, budget 25 ms): tracer_attached (TracerPid greater than zero in /proc/self/status), frida_map and hook_map (mapped file names that carry frida-agent, frida-gadget, xposedbridge, liblspd, lsposed, edxposed or libsubstrate), frida_thread (gum-js-loop, pool-frida) and frida_port (a local connection to 27042 is accepted; needs the INTERNET permission the SDK already requires). iOS (public APIs only): tracer_attached (P_TRACED by sysctl), frida_map and hook_map (names of the images dyld loaded in the process), dyld_insert (the DYLD_INSERT_LIBRARIES environment variable is set) and frida_port. Not seen on either: trampolines in memory already mapped, a preload with a neutral name, emulation, or a framework that hides its own file. tracer_attached is also true under a legitimate debugger. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a check did not run (detail partial); NOT_DETECTED only when every check ran. Detail carries the fixed indicator codes and the partial codes only, never a path, thread name, pid, address or image name. The SDK reports UNKNOWN when a known measurement fails, ERROR only for an unexpected exception in the detector, and UNSUPPORTED only where the check does not exist. Server side: the API reads a state outside supportedStates or another major version as UNKNOWN. Opt-in: never in defaultDetectors(), raspDetectors(), appIntegrityDetectors(), deviceThreatDetectors(), screenDetectors() nor sessionDetectors(): SignalsCollector.instrumentationDetectors() (Android) and SignalsCollector.snapshot(instrumentation: true) (iOS). budgetMs is provisional (not measured on a device yet; no false-positive rate and no adversarial row measured). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+      "fixture": {
+        "capabilityId": "native_instrumentation",
+        "version": "1.0.0",
+        "state": "NOT_DETECTED",
+        "source": "client_observed",
+        "detail": {
+          "indicators": "none"
+        }
+      }
+    },
+    {
+      "capabilityId": "binary_integrity",
+      "version": "1.0.0",
+      "description": "D-12c iOS (consultive, declared): signs that the installed binary is not the one the store signed and encrypted, read from public APIs only: no code signature load command in the main image, no CodeResources in the bundle, a decrypted main image without a provisioning profile, or an embedded provisioning profile (a development, ad hoc or enterprise install); sent as fixed indicator codes, never a path, profile content, team id or hash.",
+      "source": "client_observed",
+      "supportedPlatforms": [
+        "ios"
+      ],
+      "minIosVersion": "15.0",
+      "supportedStates": [
+        "DETECTED",
+        "NOT_DETECTED",
+        "UNKNOWN",
+        "UNSUPPORTED",
+        "ERROR"
+      ],
+      "budgetMs": 5,
+      "limitations": "Declared by the app, not verified by the server: the SDK of a repackaged app, or a hook on these readers, returns a clean answer, and a re-signed app that keeps its encryption command is not seen. NOT_DETECTED means only that these checks found nothing in this collection, never that the binary is the store one. No digest is compared (iOS offers the app no per-file hash of the store copy; the Android code_integrity aggregate is not reproduced). Indicators: signature_missing (no LC_CODE_SIGNATURE in the load commands of the main image, read in memory), resources_missing (_CodeSignature/CodeResources absent from the bundle), decrypted_binary (cryptid 0 in LC_ENCRYPTION_INFO and no embedded provisioning profile: a store binary is FairPlay encrypted on a device) and profile_embedded (embedded.mobileprovision exists: development, ad hoc or enterprise install; every development build is DETECTED by it, expected, and the reason the capability is opt-in). result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a source could not be read (detail partial) or off an iPhone or iPad (partial not_ios_device); NOT_DETECTED only when every check ran. Detail carries the fixed indicator codes and the partial codes only. Opt-in: never in the default group: SignalsCollector.snapshot(binaryIntegrity: true) (iOS only). budgetMs is provisional (not measured on a device; no store, TestFlight, development, ad hoc, re-signed or jailbroken row measured; no false-positive rate). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+      "fixture": {
+        "capabilityId": "binary_integrity",
+        "version": "1.0.0",
+        "state": "NOT_DETECTED",
+        "source": "client_observed",
+        "detail": {
+          "indicators": "none"
+        }
+      }
+    },
+    {
+      "capabilityId": "jailbreak_artifacts",
+      "version": "1.0.0",
+      "description": "iOS RASP (consultive, declared): file artifacts of a jailbreak, by kind: a package manager (Cydia, Sileo, Zebra, apt state), a remote shell (sshd, bash), rootful paths (MobileSubstrate, Substitute, libhooker), rootless paths (/var/jb, /var/binpack) and a write outside the app sandbox; sent as fixed indicator codes, never a path.",
+      "source": "client_observed",
+      "supportedPlatforms": [
+        "ios"
+      ],
+      "minIosVersion": "15.0",
+      "supportedStates": [
+        "DETECTED",
+        "NOT_DETECTED",
+        "UNKNOWN",
+        "UNSUPPORTED",
+        "ERROR"
+      ],
+      "budgetMs": 5,
+      "limitations": "Indicators: package_manager, remote_shell, rootful_path, rootless_path, sandbox_write (the write attempt is the one of root_indicated, kept 60 s: no second attempt). The simulator is UNKNOWN (it sees the Mac file system). The root_indicated capability keeps folding the same sources in one value for the default policy; this one only splits them. Declared by the app, not verified by the server and evadable: a hook on the readers, a hidden tweak or a renamed library returns a clean answer. NOT_DETECTED means only that these checks found nothing in this collection. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a source could not be read (detail partial) or off an iPhone or iPad (partial not_ios_device); NOT_DETECTED only when every check ran. Detail carries the fixed indicator codes and the partial codes only, never a path or image name. Opt-in: never in the default group: SignalsCollector.snapshot(iosRasp: true) (iOS only). budgetMs is provisional (not measured on a device; no false-positive rate and no adversarial row measured). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+      "fixture": {
+        "capabilityId": "jailbreak_artifacts",
+        "version": "1.0.0",
+        "state": "NOT_DETECTED",
+        "source": "client_observed",
+        "detail": {
+          "indicators": "none"
+        }
+      }
+    },
+    {
+      "capabilityId": "dyld_injection",
+      "version": "1.0.0",
+      "description": "iOS RASP (consultive, declared): signs of code injected through dyld: DYLD_INSERT_LIBRARIES set, a hook framework among the loaded images, or an image loaded from outside the system paths and the app bundle; sent as fixed indicator codes, never an image name or path.",
+      "source": "client_observed",
+      "supportedPlatforms": [
+        "ios"
+      ],
+      "minIosVersion": "15.0",
+      "supportedStates": [
+        "DETECTED",
+        "NOT_DETECTED",
+        "UNKNOWN",
+        "UNSUPPORTED",
+        "ERROR"
+      ],
+      "budgetMs": 5,
+      "limitations": "Indicators: insert_env, hook_image (Substrate, Substitute, libhooker, ElleKit, TweakInject and similar names) and foreign_image (an image outside /usr/lib, /System, /Library/Apple, preboot cryptexes, /Developer and this bundle; the weakest: a legitimate third-party injection can match, and no device was measured). native_instrumentation keeps its own dyld_insert and hook_map indicators for Frida and tracing; this one does not look at Frida. Declared by the app, not verified by the server and evadable: a hook on the readers, a hidden tweak or a renamed library returns a clean answer. NOT_DETECTED means only that these checks found nothing in this collection. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a source could not be read (detail partial) or off an iPhone or iPad (partial not_ios_device); NOT_DETECTED only when every check ran. Detail carries the fixed indicator codes and the partial codes only, never a path or image name. Opt-in: never in the default group: SignalsCollector.snapshot(iosRasp: true) (iOS only). budgetMs is provisional (not measured on a device; no false-positive rate and no adversarial row measured). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+      "fixture": {
+        "capabilityId": "dyld_injection",
+        "version": "1.0.0",
+        "state": "NOT_DETECTED",
+        "source": "client_observed",
+        "detail": {
+          "indicators": "none"
+        }
+      }
+    },
+    {
+      "capabilityId": "native_injection",
+      "version": "1.0.0",
+      "description": "Android RASP (consultive, declared): native code that entered the process from a place an installed app or the system does not put it: LD_PRELOAD set, a library mapped from a shell- or app-writable location, or code mapped from an anonymous memfd or a deleted file; sent as fixed indicator codes, never a path or library name. The Android counterpart of the iOS dyld_injection.",
+      "source": "client_observed",
+      "supportedPlatforms": [
+        "android"
+      ],
+      "minSdk": 28,
+      "supportedStates": [
+        "DETECTED",
+        "NOT_DETECTED",
+        "UNKNOWN",
+        "UNSUPPORTED",
+        "ERROR"
+      ],
+      "budgetMs": 10,
+      "limitations": "Declared by the app, not verified by the server and evadable: whoever controls the process controls what /proc/self/maps and the environment show; a library copied into the app's own native library directory, a mapping under a neutral name, or a hook on the read returns a clean answer. NOT_DETECTED means only that these checks found nothing in this collection. Indicators (Java over /proc, no NDK): ld_preload (the LD_PRELOAD variable is set), foreign_lib (a .so mapped from /data/local/tmp, /sdcard, /storage, /mnt or /dev/shm), app_data_lib (a .so mapped from /data/data or /data/user: a dropped library, but also what some SDKs extract there legitimately, so the weakest) and memfd_lib (a mapping from an anonymous memfd other than ART's jit-cache, jit-zygote-cache and doublemapper, or from a deleted .so). native_instrumentation keeps its own Frida and hook-framework indicators; this one does not look at Frida. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a check did not run (detail partial); NOT_DETECTED only when every check ran; a maps read cut at its line cap keeps its hits and leaves the misses partial. Detail carries the fixed indicator codes and the partial codes only, never a path or library name. Opt-in: never in defaultDetectors(), raspDetectors(), appIntegrityDetectors(), deviceThreatDetectors(), screenDetectors(), sessionDetectors() nor instrumentationDetectors(): SignalsCollector.injectionDetectors(). budgetMs is provisional (not measured on a device; no false-positive rate and no adversarial row measured). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+      "fixture": {
+        "capabilityId": "native_injection",
+        "version": "1.0.0",
+        "state": "NOT_DETECTED",
+        "source": "client_observed",
+        "detail": {
+          "indicators": "none"
+        }
+      }
+    },
+    {
+      "capabilityId": "boot_integrity",
+      "version": "1.0.0",
+      "description": "Android RASP (consultive, declared): what the boot chain and the kernel report about the device, read without a hidden API: the kernel command line says the bootloader is unlocked (verified boot state orange, vbmeta device state unlocked or flash locked 0), says verified boot ended in a custom key or a failure (state yellow or red), or the SELinux enforce file says permissive. Complements root_artifacts: a rooted or modified device usually has an unlocked bootloader, and a permissive SELinux is what many root and instrumentation setups need. Sent as a result plus the fixed indicator codes, never a property value, a boot parameter or a serial.",
+      "source": "client_observed",
+      "supportedPlatforms": ["android"],
+      "minSdk": 28,
+      "supportedStates": ["DETECTED", "NOT_DETECTED", "UNKNOWN", "UNSUPPORTED", "ERROR"],
+      "budgetMs": 5,
+      "limitations": "Declared by the app, not verified by the server and evadable: whoever controls the device controls what /proc/cmdline and the SELinux file show, and a module that hides the unlocked state (as some root managers do) returns a clean answer. NOT_DETECTED means only that these checks found nothing in this collection, never that the device is untouched. Indicators (Java reads, no NDK, no hidden API): bootloader_unlocked (androidboot.verifiedbootstate=orange, androidboot.vbmeta.device_state=unlocked or androidboot.flash.locked=0 in /proc/cmdline), boot_state_custom (verifiedbootstate yellow or red: a locked custom ROM is legitimate, so this is the weakest) and selinux_permissive (/sys/fs/selinux/enforce reads 0). An unlocked bootloader is also what developers and enthusiasts do on purpose: a false positive by design for those users. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a check did not run (detail partial; a device whose command line carries no boot-state token, or a denied read of either file, is UNKNOWN, never clean); NOT_DETECTED only when every check ran. Detail carries the fixed indicator codes and the partial codes only. Opt-in: never in defaultDetectors(), raspDetectors(), appIntegrityDetectors(), deviceThreatDetectors(), screenDetectors(), sessionDetectors(), instrumentationDetectors() nor injectionDetectors(): SignalsCollector.bootDetectors(). budgetMs is provisional (not measured on a device; no false-positive rate measured; whether untrusted_app may read both files was not checked on any device). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+      "fixture": {
+        "capabilityId": "boot_integrity",
+        "version": "1.0.0",
+        "state": "NOT_DETECTED",
+        "source": "client_observed",
+        "detail": {
+          "indicators": "none"
+        }
+      }
+    },
+    {
+      "capabilityId": "app_virtualized",
+      "version": "1.0.0",
+      "description": "Android RASP (consultive, declared): is the app running inside a virtual container or clone host (the VirtualApp family and parallel-space style apps) instead of as its own installed package. Reads only what the app's own Context reports: the data directory is not the app's own under a normal data root, the code path sits inside a data directory or shared storage, or the package manager has no package with this name or gives it another uid than the running process. Sent as a result plus the fixed indicator codes, never a path, a package name or a uid.",
+      "source": "client_observed",
+      "supportedPlatforms": ["android"],
+      "minSdk": 28,
+      "supportedStates": ["DETECTED", "NOT_DETECTED", "UNKNOWN", "UNSUPPORTED", "ERROR"],
+      "budgetMs": 3,
+      "limitations": "Declared by the app, not verified by the server and evadable: a container that rewrites what the Context reports (ApplicationInfo, PackageManager) returns a clean answer, and the OEM Dual Apps and work profile run as a separate Android user with a normal data directory and uid, so they are NOT detected (a limit, not a feature). NOT_DETECTED means only that these checks found nothing in this collection. Indicators (Context only, no hidden API, no NDK): data_dir_foreign (applicationInfo.dataDir is not exactly a known data root plus this package), source_dir_foreign (applicationInfo.sourceDir starts under /data/data, /data/user, /data/user_de, /storage, /sdcard or /mnt/sdcard: a container keeps the guest APK there) and uid_mismatch (PackageManager.getPackageUid has no package with this name, or returns a uid different from Process.myUid()). A device with an unusual data root (an OEM path outside the known list) is a false positive on data_dir_foreign. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a check did not run (detail partial); NOT_DETECTED only when every check ran. Detail carries the fixed indicator codes and the partial codes only. Opt-in: never in defaultDetectors(), raspDetectors(), appIntegrityDetectors(), deviceThreatDetectors(), screenDetectors(), sessionDetectors(), instrumentationDetectors(), injectionDetectors() nor bootDetectors(): SignalsCollector.virtualDetectors(). budgetMs is provisional (not measured on a device; no container was run; no false-positive rate measured). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+      "fixture": {
+        "capabilityId": "app_virtualized",
+        "version": "1.0.0",
+        "state": "NOT_DETECTED",
+        "source": "client_observed",
+        "detail": {
+          "indicators": "none"
         }
       }
     }

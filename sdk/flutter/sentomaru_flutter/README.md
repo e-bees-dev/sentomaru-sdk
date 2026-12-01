@@ -8,7 +8,7 @@ Plugin Flutter do Sentomaru para Android e, desde 0.18.0, iOS: assinatura RFC 94
 > Sentomaru.AspNetCore 4.x recusa com 403 `caller-context-missing` um chamador que a sessão não identifica (guia de
 > integração, `docs/api/INTEGRATION_GUIDE.md` §3; issues #142 e #143).
 
-## Garantia de inscrição portátil: `ensureEnrolled` (0.21.0, D-W-port)
+## Garantia de inscrição portátil: `ensureEnrolled` (0.20.0-rc.7, D-W-port)
 
 Decisão de projeto (11/11/2026): a lógica de "garantir a inscrição" que cada app reimplementava (reaproveitar a
 instalação, rotacionar depois de uma atualização do app, reinscrever só quando necessário) passa a morar no SDK.
@@ -84,7 +84,7 @@ troca efetiva de um app para esta API (fora deste SDK).
 
 ## Mensagem ao usuário final: `SentomaruUserMessage` (`sdk-user-message-v1`)
 
-Os códigos de erro não mudam; o plugin só acrescenta o texto que o app pode mostrar quando uma operação fica bloqueada: chave `critical_operations_blocked`, em `pt-BR`, `en` e `es`, sem código, motivo nem detalhe de detecção.
+Os códigos de erro antigos não mudam (desde 1.0.0-rc.1 o enum ganha `keyUnavailable` e `storageUnavailable`, no fim: `KeyUnavailable` e `StorageUnavailable` da plataforma, antes `unknown`, com a mesma situação `attestation_failed` de `keyInvalidated`; `SentomaruException.nativeCode` traz o token dos que o enum ainda não nomeia); o plugin só acrescenta o texto que o app pode mostrar quando uma operação fica bloqueada: chave `critical_operations_blocked`, em `pt-BR`, `en` e `es`, sem código, motivo nem detalhe de detecção.
 
 ```dart
 try { await sentomaru.renewSession(); } on SentomaruException catch (e) {
@@ -127,13 +127,13 @@ Flutter cai no CocoaPods para plugin sem `Package.swift`, o que não foi testado
 | `reenrollmentReason` | sempre `null` (a atestação da Apple não traz a versão do app) |
 | `collectSignals`, `collectSignalsSnapshot` | desde 0.19.0 as seis capacidades do catálogo 1.0.0 pelo SDK Swift: `debug_attached` por `P_TRACED`, `emulator_detected` `detected` no simulador, `root_indicated` por indícios de jailbreak só no aparelho, guardados 60 s (`unknown` no simulador e num Mac), `app_signing_digest` `unsupported`, `installer_source` `unknown`, `os_version`; com `rasp`/`appIntegrity`, os ids RASP e de integridade do app `UNSUPPORTED`. Antes, lista vazia (operação sensível saía `challenge` por `SIGNALS_MISSING`). Detalhes em `sdk/ios/README.md`, "Sinais" |
 | `reattestIfDue`, `reattest` | `ReattestationUnsupported` (sem chamar o canal) |
-| `signalEvents` | sem eventos `signal` (`signalEventsSupported` falso); `server_response` continua |
+| `signalEvents` | eventos `signal` só dos três ids de base (`root_indicated`, `debug_attached`, `emulator_detected`), pelo `EventChannel` `sentomaru_flutter/signal_events`, vindos das coletas que o app já faz (`signalEventsSupported` verdadeiro); códigos fixos (`jb_path`, `sandbox_write`, `hooking_library`, `debugger_connected`, `partial`), sem caminho nem texto. Só lógica: não provado em aparelho. `server_response` continua |
 | `SentomaruSealed`, `addSentomaruPinning` | não suportados (como antes) |
 | argumento de tipo errado no canal (corpo que não é bytes, expiração não numérica) | `invalidRequest` (`InvalidRequest:PARAMS`); no Android, `channelError`. Só acontece com chamada direta ao canal, não pela API Dart |
 | ordem das chamadas | uma fila por engine, na ordem de chegada, uma de cada vez (como o executor do Android): `sign` renova e assina sem nada no meio; de dois `initialize` aceitos, vale o último. Respondem na hora, antes das chamadas já na fila: `ConfigurationError` da validação dos argumentos de `initialize`, `scaffoldInfo` e método não implementado; `collectSignals` e `collectSignalsSnapshot` rodam fora da fila e da thread principal (não leem estado do cliente) |
 
 Desinstalar o app não apaga o Keychain no iOS: reinstalado, o app pode achar a instalação anterior. Usando
-`SentomaruEnrollmentAssurance` (0.21.0, acima) isto já é tratado por conta própria. Chamando `enroll`/`reset` direto
+`SentomaruEnrollmentAssurance` (0.20.0-rc.7, acima) isto já é tratado por conta própria. Chamando `enroll`/`reset` direto
 (sem `ensureEnrolled`), continua sendo responsabilidade do app: chame `reset()` na primeira execução (marcador em
 `SharedPreferences`/`UserDefaults`, que a desinstalação apaga).
 
@@ -145,6 +145,31 @@ No CI, o job `flutter-plugin-ios` (runner `ios-pr` do Mac mini, só em PR) roda 
 no `lib/`, nos testes `test/ios_*`, no Dart ou no `pubspec.yaml` do `sample/`, ou no `sdk/ios`. Mudança só nos jobs
 `sdk-ios`/`flutter-plugin-ios` do `ci.yml` não dispara o filtro (todo PR que mexe no `ci.yml` esperaria o Mac): prove-a
 com `workflow_dispatch` da branch do PR (`gh workflow run ci.yml --ref <branch>`).
+
+## Cadência de toque para o Fraud (opt-in, desligado, F-04e; não publicado)
+
+`SentomaruBehaviorMonitor` (Dart puro, sem canal nem permissão) calcula, no aparelho, agregados de cadência e pressão dos toques **das telas que o
+app marca** e os entrega ao app (`snapshot()` e `toJson()`); o plugin não envia nada. Desligado por padrão: sem
+`SentomaruBehaviorMonitor.shared.enable()` nada é guardado. Envolva a tela marcada em `SentomaruBehaviorRegion` (um `Listener` translúcido: só
+toque e caneta, nunca mouse; não muda nenhum gesto) e ponha o JSON em `behaviorSignals` da avaliação do Fraud, no seu backend.
+
+```dart
+SentomaruBehaviorMonitor.shared.enable(); // da configuração do app, com o aviso de privacidade em dia
+// na tela de login:
+SentomaruBehaviorRegion(child: LoginForm());
+// ao enviar a operação:
+final aggregate = SentomaruBehaviorMonitor.shared.snapshot(); // null com menos de 10 intervalos
+final behaviorSignals = aggregate?.toJson();
+```
+
+Guarda só o intervalo e a pressão de cada toque, em memória, no máximo 64, numa janela de 5 min; sem coordenada, texto, id nem hora absoluta.
+Se o aparelho não informa pressão, `touchPressureVariance` sai do JSON em vez de ir como zero. É dado comportamental (aviso de privacidade do
+app), evidência consultiva em modo observe, nunca motivo único de negação, e fraca contra automação com jitter e contra tecnologia assistiva.
+Não coleta entrada injetada nem automação de acessibilidade. Sem prova em aparelho; mesmo vetor do Android e do iOS.
+
+## Coordenada para a regra geográfica (opt-in)
+
+Desligada por padrão. `dio.addSentomaru(client, location: SentomaruLocationSharing(minhaFonte))` faz as operações assinadas levarem o cabeçalho `x-sentomaru-location` (até 128 bytes). O plugin **não tem código nativo de localização**: `minhaFonte` é do app (última posição que ele já lê, só com a permissão; `null` sem ela). O plugin nunca pede nem declara a permissão. O cabeçalho **não entra no `Signature-Input`** e a localização simulada não é detectada pelo servidor. O backend do integrador também deve mandar `clientCountry`. Sem prova em aparelho. Documentação completa, aviso de privacidade modelo e limites: o guia de localização do SDK (entregue com a documentação do integrador).
 
 ## Assinatura de rede numa linha (0.8.0)
 
@@ -187,7 +212,7 @@ que traz o `<queries>` dos gerenciadores de root), então o manifesto mesclado d
 
 ```kotlin
 // android/app/build.gradle.kts
-dependencies { implementation("br.com.ebees.sentomaru:signals-rasp:0.2.0-rc.6") }
+dependencies { implementation("br.com.ebees.sentomaru:signals-rasp:1.0.0-rc.1") }
 ```
 
 Sem ele a checagem não roda e `root_artifacts` nunca dá `NOT_DETECTED` (`UNKNOWN` com `partial=root_package`, ou
@@ -222,6 +247,8 @@ sozinhos: o `code_integrity` espera no máximo 15 ms pelo hash. Com `rasp`, o pr
 `UNKNOWN` `timeout`, como já acontecia com `rasp`. Os três são declarados pelo app e
 evadíveis: um APK reassinado com o SDK corrigido devolve `match`; para app inscrito o sinal forte é o
 `app_identity_mismatch` do servidor.
+
+**Operações sensíveis e `expectedSignerDigests`.** Se a operação consta em `sensitiveOperations` da política do escopo e a política cita um sinal do cliente que o snapshot não traz, o servidor soma a regra embutida `builtin_sensitive_signals` (challenge, prioridade 0, razão `SIGNALS_MISSING`) e o adaptador responde `401 challenge-required`, sem `challengeKind`. Os três sinais de integridade do app (`app_signer_mismatch`, `installer_class`, `code_integrity`) só entram no snapshot quando o app os pede, e o `app_signer_mismatch` só sai `NOT_DETECTED` num app saudável com a lista `expectedSignerDigests` (SHA-256 em hexadecimal do certificado que assina o app; mais de um quando há rotação). Portanto, se a política do escopo cita `app_signer_mismatch` (a regra `rule_deny_app_mismatch` da política do lab cita), um app que não pede esse sinal recebe `401 challenge-required` em toda operação sensível, mesmo num aparelho saudável e com assinatura válida. Operações fora de `sensitiveOperations` não são afetadas; se a política não cita esses sinais, a lista é opcional. Pergunte ao dono do escopo quais sinais a política cita antes de ir para produção. Medido em 28/11/2026 num aparelho Android de teste: sem a lista, as duas operações sensíveis do lab deram `401 challenge-required`; com ela, 200.
 
 - `app_signer_mismatch`: todos os certificados lidos contra a lista (hex de 64 dígitos, com ou sem `:`, qualquer
   caixa; outro valor = `configurationError` antes de chamar o nativo). `NOT_DETECTED` só se todos são esperados;
@@ -349,7 +376,7 @@ inscreve sem o token. Contrato: the Sentomaru Play Integrity API contract.
 ```dart
 final sub = client.signalEvents.listen((e) {
   switch (e.kind) {
-    case SentomaruSignalEventKind.signal:          // só Android (client.signalEventsSupported)
+    case SentomaruSignalEventKind.signal:          // Android; no iOS só os três ids de base (client.signalEventsSupported)
       log('${e.type} ${e.state?.wireName} ${e.reasonCodes}'); // no máximo avisar e registrar
     case SentomaruSignalEventKind.serverResponse:  // resposta 401/403 de requisição assinada pelo interceptor
       if (e.code == 'challenge-required' && e.challengeKind == 'step_up') pedirReautenticacao();
@@ -362,8 +389,8 @@ await client.collectSignalsSnapshot(rasp: true); // os eventos `signal` saem das
 ```
 
 Eventos informativos, não veredito: quem controla o processo pode suprimi-los ou inventá-los, e o servidor decide a
-cada requisição. Nada é construído enquanto ninguém escuta. No iOS não há eventos `signal` (`signalEventsSupported`
-falso); os `server_response` vêm do Dio em qualquer plataforma. Detalhes no CHANGELOG 0.14.0 e no guia de integração.
+cada requisição. Nada é construído enquanto ninguém escuta. No iOS os eventos `signal` são só os de `root_indicated`, `debug_attached` e
+`emulator_detected` (os detectores D-05/D-12c não existem lá); os `server_response` vêm do Dio em qualquer plataforma. Detalhes no CHANGELOG 0.14.0 e no guia de integração.
 
 **Desafio `reattest` (0.15.0).** A política pode exigir uma reatestação recente aprovada pelo servidor antes de
 uma operação. O app recebe `challenge-required` com `challengeKind: reattest`, chama `client.reattest()` (a reatestação

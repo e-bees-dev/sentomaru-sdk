@@ -6,6 +6,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import br.com.ebees.sentomaru.core.SentomaruException
 import br.com.ebees.sentomaru.sdk.EnrollmentChallenge
 import br.com.ebees.sentomaru.sdk.EnrollmentGrant
+import br.com.ebees.sentomaru.sdk.ReattestationAnswer
+import br.com.ebees.sentomaru.sdk.ReattestationCompleted
+import br.com.ebees.sentomaru.sdk.ReattestationNotNow
+import br.com.ebees.sentomaru.sdk.ReattestationOutcome
+import br.com.ebees.sentomaru.sdk.ReattestationRefused
+import br.com.ebees.sentomaru.sdk.SentomaruReattestation
 import br.com.ebees.sentomaru.sdk.SentomaruClient
 import br.com.ebees.sentomaru.sdk.SentomaruConfig
 import br.com.ebees.sentomaru.sdk.transport.SentomaruRoutes
@@ -174,6 +180,84 @@ class RaspLabStepUpInstrumentedTest {
         }
     }
 
+    /**
+     * Item 35, step 1 (local lab): the `reattest` challenge of the adapter, over HTTP, through the lab host. Run it alone
+     * (`-e class ...RaspLabStepUpInstrumentedTest#reattestChallengeViaHost`) against a scope whose policy has a rule
+     * `challenge` + `challengeKind: reattest` on `concluir_pedido` and whose reattestation is on.
+     * Cases: `enroll`; `reattest-first` (expected `401 challenge-required` `reattest`, from the adapter);
+     * `reattest-run` (one [SentomaruReattestation.reattest], both steps through the host routes, outcome and closed
+     * codes only); `reattest-retry` (the same operation once, new nonce: `200` when the server read the reattestation).
+     * The app never reattests twice for one operation (the routine of [RaspLabReattestChallenge]).
+     */
+    @Test
+    fun reattestChallengeViaHost() {
+        if (!enroll()) return
+        responses.clear()
+        val first = operation("reattest-first", RECENT_LOGIN_SECONDS, path = "$base/pedidos/lab-reattest/concluir")
+        val step = RaspLabReattestChallenge.afterAnswer(if (first.status == 401) "challenge" else null, first.kind)
+        if (step != RaspLabReattestChallenge.Step.REATTEST) {
+            instrumentation.sendStatus(STATUS_CODE, Bundle().apply {
+                putString(KEY, JSONObject().put("id", "reattest-step").put("step", step.name).toString())
+            })
+            return
+        }
+        val routes = "$base/integrity/v1/$org/$app/$env/reattestations"
+        val outcome: ReattestationOutcome? = try {
+            SentomaruReattestation(client, "$routes/challenges", routes).reattest { signed ->
+                check(signed.targetUri == routes || signed.targetUri == "$routes/challenges")
+                val request = Request.Builder().url(signed.targetUri).post(signed.body().toRequestBody(json))
+                signed.headers.forEach { (k, v) -> request.header(k, v) }
+                plain.newCall(request.build()).execute().use {
+                    val retryAfter = it.header("Retry-After")?.takeIf { v -> v.matches(Regex("[0-9]{1,7}")) }?.toLong()
+                    ReattestationAnswer(it.code, it.body?.string().orEmpty(), retryAfter)
+                }
+            }
+        } catch (e: Exception) {
+            report("reattest-run", null, "sdk:" + e.javaClass.simpleName.take(40))
+            null
+        }
+        if (outcome != null) reportReattest(outcome)
+        if (outcome !is ReattestationCompleted) return
+        // Once, with a new nonce and a new snapshot; the answer is final, whatever it says.
+        responses.clear()
+        operation("reattest-retry", RECENT_LOGIN_SECONDS, path = "$base/pedidos/lab-reattest/concluir")
+    }
+
+    /**
+     * MOBILE-02 (emulator, local lab): a scope with NO published policy (the built-in default) and an emulator. Cases:
+     * `enroll` (an emulator attests at `Software` level; the default never requires hardware at enrollment);
+     * `emulator-baseline` (the protected route without the snapshot: nothing to match, expected `200`);
+     * `emulator-with-signals` (the same route with the snapshot, which carries `emulator_detected`: the default policy
+     * answers `challenge`, which the adapter turns into `401 challenge-required`). Run it alone
+     * (`-e class ...RaspLabStepUpInstrumentedTest#emulatorChallengeViaHost`). The decision is read from the server
+     * database by the runner, never from this report.
+     */
+    @Test
+    fun emulatorChallengeViaHost() {
+        if (!enroll()) return
+        responses.clear()
+        operation("emulator-baseline", RECENT_LOGIN_SECONDS, path = "$base/pedidos/lab-emulator-baseline/concluir", withSignals = false)
+        responses.clear()
+        operation("emulator-with-signals", RECENT_LOGIN_SECONDS, path = "$base/pedidos/lab-emulator-signals/concluir")
+    }
+
+    private fun reportReattest(outcome: ReattestationOutcome) {
+        val out = JSONObject().put("id", "reattest-run")
+        fun put(key: String, value: String?) { if (value != null && TOKEN.matches(value)) out.put(key, value) }
+        when (outcome) {
+            is ReattestationCompleted -> {
+                val r = outcome.result
+                out.put("outcome", "completed").put("replayed", r.replayed)
+                put("hardwareStatus", r.hardwareStatus); put("attestationStatus", r.attestationStatus)
+                put("attestationReason", r.attestationReason); put("buildMatchState", r.buildMatchState)
+                put("appIdentityState", r.appIdentityState)
+            }
+            is ReattestationRefused -> { out.put("outcome", "refused").put("status", outcome.status); put("code", outcome.code) }
+            is ReattestationNotNow -> { out.put("outcome", "not-now"); put("wait", outcome.reason.name) }
+        }
+        instrumentation.sendStatus(STATUS_CODE, Bundle().apply { putString(KEY, out.toString()) })
+    }
+
     /** One status per collection: how many signal events and, per capability id, the state of the event (closed vocabulary). */
     private fun reportSignals(case: String) {
         val out = JSONObject().put("id", case).put("signalEvents", signalEvents.size)
@@ -224,7 +308,8 @@ class RaspLabStepUpInstrumentedTest {
     }
 
     /** One protected call with a fresh snapshot (signed by the transport) and the lab login of [ageSeconds]. */
-    private fun operation(case: String, ageSeconds: Int, path: String = "$base/pedidos/lab-$case/concluir", get: Boolean = false, withSignals: Boolean = true) {
+    private fun operation(case: String, ageSeconds: Int, path: String = "$base/pedidos/lab-$case/concluir", get: Boolean = false, withSignals: Boolean = true): Outcome {
+        var result = Outcome(null, null)
         try {
             val snapshot = collector.snapshot(context)
             val signals = snapshot.toJson()
@@ -233,15 +318,19 @@ class RaspLabStepUpInstrumentedTest {
                 else post(path, "{}".toByteArray(), ageSeconds)).newBuilder().apply { if (withSignals) header(SIGNALS_HEADER, signals) }.build()
             http.newCall(request).execute().use {
                 val parsed = try { JSONObject(it.body?.string().orEmpty()) } catch (_: Exception) { null }
+                val kind = parsed?.takeUnless { p -> p.isNull("challengeKind") }?.optString("challengeKind")
+                result = Outcome(it.code, kind)
                 report(case, it.code, code = parsed?.takeUnless { p -> p.isNull("code") }?.optString("code"),
-                    kind = parsed?.takeUnless { p -> p.isNull("challengeKind") }?.optString("challengeKind"),
-                    proceeded = it.header(PROCEEDED_HEADER) == "true")
+                    kind = kind, proceeded = it.header(PROCEEDED_HEADER) == "true")
             }
         } catch (e: Exception) {
             // check() failures carry the fixed code above; anything else is reported by its exception type only.
             report(case, null, if (e is IllegalStateException) "snapshot-too-large" else "sdk:" + e.javaClass.simpleName.take(40))
         }
+        return result
     }
+
+    private class Outcome(val status: Int?, val kind: String?)
 
     private fun post(url: String, body: ByteArray, ageSeconds: Int): Request = Request.Builder().url(url)
         .header(AGE_HEADER, ageSeconds.toString())
@@ -255,7 +344,7 @@ class RaspLabStepUpInstrumentedTest {
         if (code != null && TOKEN.matches(code)) out.put("code", code)
         if (kind != null && TOKEN.matches(kind)) out.put("challengeKind", kind)
         if (proceeded != null) out.put("stepUpProceeded", proceeded)
-        if (case.startsWith("step-up") || case.startsWith("observe-route") || case.startsWith("candidate")) {
+        if (case.startsWith("step-up") || case.startsWith("reattest-") || case.startsWith("observe-route") || case.startsWith("candidate") || case.startsWith("emulator-")) {
             out.put("events", JSONArray(responses.map { e ->
                 JSONObject().put("type", "server_response").put("code", e.code.takeIf { c -> TOKEN.matches(c) })
                     .put("challengeKind", e.challengeKind?.takeIf { c -> TOKEN.matches(c) }).put("httpStatus", e.httpStatus)

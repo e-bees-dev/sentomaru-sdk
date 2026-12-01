@@ -20,7 +20,7 @@ const sample: Record<string, unknown> = {
   organization: 'org', app: 'app', environment: 'hml', enrollmentUrl: 'https://api.example.test/enroll', allowedHosts: ['api.example.test'],
   rotationGracePeriodDays: 3, playIntegrityCloudProjectNumber: 1, renewalUrl: 'https://api.example.test/renew',
   reattestationChallengeUrl: 'https://api.example.test/c', reattestationSubmitUrl: 'https://api.example.test/s',
-  reattestationMinIntervalSeconds: 60, challenge: 'ch', strongBox: true, requiresHardware: false, method: 'POST',
+  reattestationMinIntervalSeconds: 60, challenge: { id: 'i', token: 't', expiresAtEpochMs: 1, attestationChallengeB64: 'AAAA' }, strongBox: true, requiresHardware: false, method: 'POST',
   targetUri: 'https://api.example.test/x', operation: 'op', body: new Uint8Array([1, 2, 3]), optional: { a: 'b' }, rasp: true,
   expectedSignerDigests: ['a'.repeat(64)], allowPlainFallback: false, plainStringsKey: 'k', key: 'asset',
 };
@@ -73,7 +73,7 @@ test('a rejection keeps the stable code; anything else is a ChannelError', async
 
 test('the facade adds no default: an omitted option goes as undefined', async () => {
   const { calls, sdk } = fake();
-  await sdk.enroll({ challenge: 'c' });
+  await sdk.enroll({ challenge: { id: 'i', token: 't', expiresAtEpochMs: 1, attestationChallengeB64: 'AAAA' } });
   assert.equal(calls[0]!.args.strongBox, undefined);
   assert.equal(calls[0]!.args.requiresHardware, undefined);
 });
@@ -95,4 +95,11 @@ test('a Capacitor rejection keeps its code', async () => {
 test('the facade is the React Native one (same code after the header comment): no second logic', () => {
   const body = (url: URL) => readFileSync(url, 'utf8').split('\n').filter((l) => !l.startsWith('//')).join('\n');
   assert.equal(body(new URL('../src/bridge.ts', import.meta.url)), body(new URL('../../react-native/src/bridge.ts', import.meta.url)));
+});
+
+// LIFE-02: the session of the `session-expired` answer reaches the native side, so it can refuse a late answer.
+test('renewSession passes the signed session to the native entry', async () => {
+  const { calls, sdk } = fake('sess-2');
+  assert.equal(await sdk.renewSession('sess-1'), 'sess-2');
+  assert.deepEqual(calls.at(-1), { method: 'renewSession', args: { expectedSessionId: 'sess-1' } });
 });

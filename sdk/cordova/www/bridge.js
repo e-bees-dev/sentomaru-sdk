@@ -48,7 +48,7 @@ function createSentomaru(native) {
     collectSignals: () => call('collectSignals'),
     collectSignalsSnapshot: (o = {}) => call('collectSignalsSnapshot', { rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests }),
     sessionId: () => call('sessionId'),
-    renewSession: () => call('renewSession'),
+    renewSession: (expectedSessionId) => call('renewSession', { expectedSessionId }),
     reattestationDue: () => call('reattestationDue'),
     reattestIfDue: (strongBox) => call('reattestIfDue', { strongBox }),
     reattest: (strongBox) => call('reattest', { strongBox }),

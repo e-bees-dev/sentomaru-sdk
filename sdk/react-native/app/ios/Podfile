@@ -1,0 +1,67 @@
+# Resolve react_native_pods.rb with node to allow for hoisting
+require Pod::Executable.execute_command('node', ['-p',
+  'require.resolve(
+    "react-native/scripts/react_native_pods.rb",
+    {paths: [process.argv[1]]},
+  )', __dir__]).strip
+
+# The Sentomaru iOS SDK needs iOS 15+ (the RN 0.76 default floor is 15.1; keep the SDK's own number explicit).
+platform :ios, '15.1'
+
+# Lab: bundle the git-ignored HML config when it is there (otherwise the app reads Documents/lab-config.json).
+require 'fileutils'
+lab_config = File.expand_path('../lab-config.json', __dir__)
+lab_resources = File.expand_path('Lab/Resources', __dir__)
+FileUtils.mkdir_p(lab_resources)
+FileUtils.rm_f(File.join(lab_resources, 'lab-config.json'))
+FileUtils.cp(lab_config, File.join(lab_resources, 'lab-config.json')) if File.exist?(lab_config)
+
+# Relative to this Podfile (a relative :path keeps the absolute checkout path out of Podfile.lock).
+sdk = '../../..'
+
+prepare_react_native_project!
+
+linkage = ENV['USE_FRAMEWORKS']
+if linkage != nil
+  Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
+  use_frameworks! :linkage => linkage.to_sym
+end
+
+target 'SentomaruRn' do
+  config = use_native_modules!
+
+  use_react_native!(
+    :path => config[:reactNativePath],
+    # An absolute path to your application root.
+    :app_path => "#{Pod::Config.instance.installation_root}/.."
+  )
+
+  # The Sentomaru iOS SDK, by the CocoaPods twins of its SwiftPM targets (sdk/*.podspec), and the RN native module.
+  pod 'SentomaruCore', :path => sdk
+  pod 'Sentomaru', :path => sdk
+  pod 'SentomaruHybridCore', :path => sdk
+  pod 'SentomaruReactNativeBridge', :path => sdk
+  pod 'SentomaruLab', :path => '.'
+
+  target 'SentomaruRnTests' do
+    inherit! :complete
+    # Pods for testing
+  end
+
+  post_install do |installer|
+    # https://github.com/facebook/react-native/blob/main/packages/react-native/scripts/react_native_pods.rb#L197-L202
+    react_native_post_install(
+      installer,
+      config[:reactNativePath],
+      :mac_catalyst_enabled => false,
+      # :ccache_enabled => true
+    )
+
+    # Xcode 27's clang rejects the `consteval` format strings of the fmt pod React Native 0.76.9 bundles (fmt 11.0.2; base.h defines
+    # FMT_USE_CONSTEVAL unconditionally, so a -D does not help). Building that one pod as C++17 turns consteval off.
+    installer.pods_project.targets.each do |t|
+      next unless t.name == 'fmt'
+      t.build_configurations.each { |c| c.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17' }
+    end
+  end
+end

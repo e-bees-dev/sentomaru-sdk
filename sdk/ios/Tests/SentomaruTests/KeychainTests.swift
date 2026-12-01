@@ -35,6 +35,19 @@ final class KeychainTests: XCTestCase {
     #else
     override func setUpWithError() throws {
         service = "br.com.ebees.sentomaru.test.\(UUID().uuidString)"
+        // An SPM test bundle with no host app has no Keychain entitlement: the data protection Keychain answers
+        // `errSecMissingEntitlement` (-34018) to every call. Skip on exactly that status, nothing else: any other
+        // Keychain failure stays red. Run these tests hosted in an app (D-10a device run) to exercise the Keychain.
+        let probe: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service + ".probe",
+                                    kSecAttrAccount as String: "probe", kSecValueData as String: Data([1]),
+                                    kSecUseDataProtectionKeychain as String: true]
+        let status = SecItemAdd(probe as CFDictionary, nil)
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service + ".probe",
+                       kSecUseDataProtectionKeychain as String: true] as CFDictionary)
+        if status == errSecMissingEntitlement {
+            throw XCTSkip("the data protection Keychain needs a host app with the Keychain entitlement (errSecMissingEntitlement); run hosted in an app")
+        }
+        XCTAssertEqual(status, errSecSuccess, "the Keychain probe must either work or be missing the entitlement")
     }
 
     override func tearDown() {

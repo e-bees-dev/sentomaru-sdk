@@ -29,7 +29,8 @@ test('the build is byte for byte, deterministic, and its SRI is the one document
   const first = run();
   assert.match(first, /SRI documented for this version matches the build\./);
   assert.equal(run(), first);
-  assert.deepEqual(readFileSync(join(root, 'dist', 'sentomaru-web-signer.mjs')), readFileSync(join(root, 'sentomaru-web-signer.mjs')));
+  for (const file of ['sentomaru-web-signer.mjs', 'sentomaru-web-session.mjs'])
+    assert.deepEqual(readFileSync(join(root, 'dist', file)), readFileSync(join(root, file)));
 });
 
 test('every documented version has a well formed sha384 value and the current version is documented', () => {

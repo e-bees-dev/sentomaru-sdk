@@ -101,6 +101,7 @@ private final class FakeServer: @unchecked Sendable {
     private let lock = NSLock()
     let installationId = UUID().uuidString.lowercased()
     var renewalFailure: SentomaruError?
+    var enrollmentFailure: SentomaruError?
     private(set) var enrollBodies: [Data] = []
     private(set) var renewBodies: [Data] = []
     private(set) var lastSession = UUID().uuidString.lowercased()
@@ -111,6 +112,7 @@ private final class FakeServer: @unchecked Sendable {
 
     private func enrollSync(_ signed: SignedMessage) throws -> EnrollmentGrant {
         enrollBodies.append(signed.body)
+        if let enrollmentFailure { throw enrollmentFailure }
         let keyId = signed.header("x-sentomaru-session")! // the challenge id (enrollment is signed with it)
         return try EnrollmentGrant(installationId: installationId, keyId: keyId, sessionId: lastSession,
                                    hardwareStatus: "device_attested", attestationStatus: "verified")
@@ -404,6 +406,40 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         XCTAssertNotNil(headers["signature"])
     }
 
+    // Contract with the Android hybrid-core `bridgeMessage` (e56901c6c): the code, then ` attestation-reason=<token>`, then
+    // ` server-code=<code>` last (parsers anchor it at the end). Additive: the code and the error kind do not change.
+    func testServerRejectedMessageCarriesAttestationReasonBeforeServerCode() async {
+        let reason = SentomaruError.serverRejected(.INVALID, serverCode: "hardware-not-proven", attestationReason: "app_id_mismatch")
+        XCTAssertEqual(SentomaruHybridBridge.bridgeMessage(reason), "ServerRejected:INVALID attestation-reason=app_id_mismatch server-code=hardware-not-proven")
+        XCTAssertEqual(SentomaruHybridBridge.bridgeMessage(.serverRejected(.INVALID, serverCode: "hardware-not-proven")),
+                       "ServerRejected:INVALID server-code=hardware-not-proven")
+        XCTAssertEqual(SentomaruHybridBridge.bridgeMessage(.serverRejected(.INVALID, attestationReason: "app_id_mismatch")),
+                       "ServerRejected:INVALID attestation-reason=app_id_mismatch")
+        // an old server (no tokens) and every other error keep the code alone, as before
+        XCTAssertEqual(SentomaruHybridBridge.bridgeMessage(.serverRejected(.INVALID)), "ServerRejected:INVALID")
+        XCTAssertEqual(SentomaruHybridBridge.bridgeMessage(.hostNotAllowed), "HostNotAllowed")
+        XCTAssertEqual(SentomaruHybridBridge.bridgeMessage(.keyUnavailable), "KeyUnavailable")
+        // the same parsers the Flutter and React Native sides use
+        let message = SentomaruHybridBridge.bridgeMessage(reason)
+        XCTAssertNotNil(message.range(of: #"(?:^|\s)attestation-reason=([a-z][a-z0-9_]{2,63})(?=\s|$)"#, options: .regularExpression))
+        XCTAssertNotNil(message.range(of: #"(?:^|\s)server-code=([a-z][a-z0-9-]{2,63})$"#, options: .regularExpression))
+    }
+
+    func testRefusedEnrollReplyKeepsCodeAndAddsTheTokensToTheMessage() async {
+        server.enrollmentFailure = .serverRejected(.INVALID, serverCode: "hardware-not-proven", attestationReason: "app_id_mismatch")
+        let b = await initialized()
+        let refused = await call(b, "enroll", challenge())
+        XCTAssertEqual(refused.kind, .failure)
+        XCTAssertEqual(refused.code, "ServerRejected:INVALID")
+        XCTAssertEqual(refused.message, "ServerRejected:INVALID attestation-reason=app_id_mismatch server-code=hardware-not-proven")
+
+        _ = await call(b, "reset") // the refused enrollment left a pending record for its challenge
+        server.enrollmentFailure = .serverRejected(.INVALID) // an old server: the message is the code, as before
+        let old = await call(b, "enroll", challenge())
+        XCTAssertEqual(old.code, "ServerRejected:INVALID")
+        XCTAssertEqual(old.message, "ServerRejected:INVALID")
+    }
+
     // Calls run in arrival order, one at a time; a state asked right after an enroll sees it.
     func testCallsRunInArrivalOrder() async throws {
         let b = await initialized()
@@ -563,6 +599,23 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         XCTAssertEqual(reply, .failure("RenewalBackoff", details: "ServerRejected:SUSPENDED"))
         // `sign` still signs with the current grant during the backoff.
         reply = await call(b, "sign", ["method": "GET", "targetUri": "https://api.example.test/x", "operation": "o"])
+        XCTAssertEqual(reply.kind, .success)
+    }
+
+    /// LIFE-02: `renewSession` takes the session the `session-expired` answered; another grant now = `Cancelled`, untouched.
+    func testRenewSessionForAnOlderSessionIsCancelledAndTouchesNothing() async {
+        let b = await initialized()
+        _ = await call(b, "enroll", challenge())
+        let current = await call(b, "sessionId").value as? String
+        var reply = await call(b, "renewSession", ["expectedSessionId": "dddddddd-eeee-4fff-8000-111111111111"])
+        XCTAssertEqual(reply, .failure("Cancelled"))
+        let after = await call(b, "sessionId").value as? String
+        XCTAssertEqual(after, current)
+        reply = await call(b, "renewSession", ["expectedSessionId": 7])
+        XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
+        reply = await call(b, "renewSession", ["expectedSessionId": current as Any])
+        XCTAssertEqual(reply.kind, .success)
+        reply = await call(b, "renewSession") // without it: as before
         XCTAssertEqual(reply.kind, .success)
     }
 

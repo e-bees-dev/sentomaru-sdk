@@ -196,11 +196,18 @@ public final class SentomaruHybridBridge: @unchecked Sendable {
                 return .success(Self.headersReply(signed))
             }
         case "renewSession":
+            // LIFE-02: the session of the request the `session-expired` answered (optional): when the grant is another
+            // one now nothing is marked or renewed and the call answers `Cancelled`.
+            // Present but not a string: refused, as Android does (never silently ignored).
+            let rawExpected = args["expectedSessionId"]
+            if let rawExpected, !(rawExpected is NSNull), !(rawExpected is String) {
+                return send(.failure(SentomaruError.invalidRequest(.PARAMS).code))
+            }
+            let expectedSessionId = rawExpected as? String
             withClient(send) { native in
                 let gate = try await native.client.renewalGate()
                 if let refusal = Self.renewalRefusal(gate) { return refusal }
-                try await native.client.markGrantStale()
-                return .success(try await native.client.renew(send: native.renew).sessionId)
+                return .success(try await native.client.renewAfterExpiry(signedSession: expectedSessionId, send: native.renew).sessionId)
             }
         case "reset":
             run(send) { [weak self] in
@@ -271,8 +278,20 @@ public final class SentomaruHybridBridge: @unchecked Sendable {
     // MARK: - Arguments and replies (pure, tested)
 
     public static func failure(_ error: Error) -> BridgeReply {
-        if let error = error as? SentomaruError { return .failure(error.code) }
+        if let error = error as? SentomaruError { return .failure(error.code, message: bridgeMessage(error)) }
         return .failure(channelError)
+    }
+
+    /// The message of a refusal, same format and order as the Android hybrid-core `bridgeMessage`: the code, then
+    /// ` attestation-reason=<token>` and ` server-code=<code>` for a `ServerRejected` that has them. `server-code=` stays
+    /// last (parsers anchor it at the end); an error without either keeps the code alone as its message, as before.
+    /// Both tokens were already bounded by the transport; nothing else of the server body goes in.
+    static func bridgeMessage(_ error: SentomaruError) -> String {
+        guard case .serverRejected(_, let serverCode, let reason) = error else { return error.code }
+        var parts = [error.code]
+        if let reason { parts.append("attestation-reason=\(reason)") }
+        if let serverCode { parts.append("server-code=\(serverCode)") }
+        return parts.joined(separator: " ")
     }
 
     /// The channel's `initialize` map as an SDK configuration. Nothing defaulted but the 7-day grace period; anything

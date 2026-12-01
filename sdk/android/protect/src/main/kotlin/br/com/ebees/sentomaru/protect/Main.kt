@@ -22,8 +22,14 @@ object Cli {
     // (contracts/devsecops/cli-distribution-v1.md). D-16-lab-gate: SENTOMARU_LAB=1 refused in a registered run, still 0.5.0.
     // D-14e: asset-encryption in Controls.all too, still 0.5.0 (cli-v0.5.0 still to be published).
     // G-10c: 0.6.0, ui-shield in Controls.all (`controls --json` lists six); cli-v0.6.0 was published on 8/11/2026.
-    // 0.6.1 (prepared, not published): the same controls; only the client verifier changed (item 36: it reads the signed runner class).
-    const val BUILD = "0.6.1"
+    // 0.6.1 (published: tag cli-v0.6.1, 8/11/2026): the same controls; only the client verifier changed (item 36: it reads the signed runner class).
+    // 0.6.2 (published 17/11/2026, run 44138346049): the same six controls; changes since cli-v0.6.1: APK input (G-03b3) for runtime-injection and
+    // ui-shield, `sentomaru scope` and `sentomaru policy` subcommands, DEX obfuscation measurement (D-21a3), `policy study` template.
+    // 0.6.3 (prepared, not published): the same six controls; asset-encryption also edits an APK (a real run on an APK was control-failed for it).
+    // 0.6.4 (prepared, not published): seven controls; device-signals left the laboratory (decided on 23/11/2026; `controls --json` lists it).
+    //   Plano 37 (01/12/2026), still 0.6.4: the `declare`, `sbom` and `profile fetch` commands and the GitHub OIDC credential
+    //   (CiCredential); actions/shield needs a published CLI with them (cli-v0.6.4 or later).
+    const val BUILD = "0.6.4"
     /** D-16-lab-gate: the stable `detail` of the `usage` refusal of SENTOMARU_LAB=1 in a registered run (cli-v1.md). */
     const val LAB_GATE_REGISTERED = "lab-gate-registered: SENTOMARU_LAB=1 needs --lab-unregistered"
     // The injected runtime (:protect-runtime). G-03b2 ships the init runtime only; the SDK client joins with G-03c.
@@ -38,6 +44,10 @@ object Cli {
         if (args.firstOrNull() == "verify") return Verify.run(args.drop(1), env, out, err)
         if (args.firstOrNull() == "scope") return ScopeCommand.run(args.drop(1), env, out, err)
         if (args.firstOrNull() == "policy") return Policy.run(args.drop(1), out, err)
+        // Plano 37 (one-step Action): declare the final build, generate the SBOM, fetch the scope's profile.
+        if (args.firstOrNull() == "declare") return Declare.run(args.drop(1), env, out, err)
+        if (args.firstOrNull() == "sbom") return Sbom.run(args.drop(1), out, err)
+        if (args.firstOrNull() == "profile") return ProfileFetch.run(args.drop(1), env, out, err)
         if (args == listOf("--version") || args == listOf("--version", "--json")) {
             out(if ("--json" in args) gson.toJson(cli()) else "sentomaru protect $BUILD (contract v$VERSION, runtime sdk $RUNTIME_SDK)")
             return 0
@@ -50,6 +60,10 @@ object Cli {
         }
         if (args.firstOrNull() == "register") return register(args.drop(1), env, out, err)
         if (args.firstOrNull() == "openbao-certificate") return openBaoCertificate(args.drop(1), env, out, err)
+        if (Help.requested(args)) {
+            out(Help.TEXT)
+            return 0
+        }
         val report = skeleton("--dry-run" in args)
         val warnings = report.getAsJsonArray("warnings")
         fun warn(code: String, detail: String) = warnings.add(gson.toJsonTree(mapOf("code" to code, "detail" to detail)))
@@ -86,15 +100,50 @@ object Cli {
             report.add("profile", gson.toJsonTree(mapOf("id" to profile.id, "sha256" to profile.sha256,
                 "scope" to mapOf("organization" to profile.scope.organization, "app" to profile.scope.app,
                     "environment" to profile.scope.environment))))
-            if (options.input.name.endsWith(".ipa", ignoreCase = true)) {
-                // G-03g1: an IPA is only inspected. Nothing is planned, applied, signed or registered for it yet.
-                if (!options.dryRun) throw ProtectException(ErrorCode.USAGE, "an IPA input supports --dry-run only in this build")
+            if (options.input.name.endsWith(".ipa", ignoreCase = true) || options.input.name.endsWith(".xcarchive", ignoreCase = true)) {
+                // G-03g1: an IPA (or an .xcarchive, F5) is only inspected. Nothing is planned, applied, signed or registered for it yet.
+                if (!options.dryRun) {
+                    // F5 N1 (legal approval of 27/11/2026): the first real cut writes an unsigned .ipa with one Info.plist key.
+                    if (!options.input.name.endsWith(".ipa", ignoreCase = true) || options.input.isDirectory)
+                        throw ProtectException(ErrorCode.USAGE, "an .xcarchive input supports --dry-run only in this build")
+                    if (options.sign != null && options.sign != "none") throw ProtectException(ErrorCode.USAGE, "an IPA supports --sign none only in this build")
+                    if (options.lab) throw ProtectException(ErrorCode.USAGE, "the lab run does not apply to an IPA")
+                    val detectors = IosProtect.resolve(profile.controls)
+                    val facts = IpaReader.read(options.input)
+                    inputFacts = mapOf("inputSha256" to facts.sha256, "inputKind" to facts.kind)
+                    report.add("input", gson.toJsonTree(mapOf("kind" to facts.kind, "sha256" to facts.sha256, "bundleId" to facts.bundleId,
+                        "shortVersion" to facts.shortVersion, "buildVersion" to facts.buildVersion, "executable" to facts.executable,
+                        "hasProvisioningProfile" to facts.hasProvisioningProfile)))
+                    val result = IosProtect.run(options.input, facts, detectors, options.out)
+                    produced = result.file
+                    report.add("output", gson.toJsonTree(mapOf("sha256" to result.sha256, "signed" to false, "signingCertSha256" to null,
+                        "sizeDeltaBytes" to result.sizeDeltaBytes)))
+                    report.add("controls", gson.toJsonTree(listOf(mapOf("id" to IosProtect.CONTROL, "version" to "1", "status" to "applied",
+                        "changes" to result.changes.map { mapOf("id" to it.id, "target" to it.target) }, "notInstrumentable" to emptyList<Any>(),
+                        "evidence" to mapOf("detectors" to result.detectors.joinToString(","), "plistFormat" to result.plistFormat,
+                            "removedCodeSignatureEntries" to result.removedCodeSignature.toString(), "applies" to "sdk-collector")))))
+                    report.add("iosChanges", gson.toJsonTree(mapOf("level" to "N1", "applied" to true, "plistKeys" to listOf(IosProtect.KEY),
+                        "unchanged" to IosPlan.UNCHANGED, "environment" to "hml-only",
+                        "commercialLimit" to IosDryRunReport.COMMERCIAL_LIMIT)))
+                    report.add("signing", gson.toJsonTree(mapOf("mode" to "none", "status" to "skipped")))
+                    warn("output-unsigned", "the .ipa is unsigned (_CodeSignature removed): re-sign it with your own identity and profile before installing")
+                    warn("device-signals-needs-sdk", "the list only takes effect in an app that links the Sentomaru SDK and attaches the collected signals itself; decided for the HML only")
+                    report.add("registration", gson.toJsonTree(mapOf("status" to "not-registered", "buildId" to null)))
+                    warn("ipa-run-not-registered", "an iOS run is not registered on the API in this build")
+                    produced = null
+                    write(reportPath, report)
+                    out(gson.toJson(report))
+                    return 0
+                }
                 val ipa = IpaReader.read(options.input)
-                inputFacts = mapOf("inputSha256" to ipa.sha256, "inputKind" to "ipa")
-                report.add("input", gson.toJsonTree(mapOf("kind" to "ipa", "sha256" to ipa.sha256, "bundleId" to ipa.bundleId,
+                inputFacts = mapOf("inputSha256" to ipa.sha256, "inputKind" to ipa.kind)
+                report.add("input", gson.toJsonTree(mapOf("kind" to ipa.kind, "sha256" to ipa.sha256, "bundleId" to ipa.bundleId,
                     "shortVersion" to ipa.shortVersion, "buildVersion" to ipa.buildVersion, "minimumOsVersion" to ipa.minimumOsVersion,
                     "executable" to ipa.executable, "frameworks" to ipa.frameworks, "sentomaruFramework" to ipa.sentomaruFramework,
-                    "hasProvisioningProfile" to ipa.hasProvisioningProfile)))
+                    "hasProvisioningProfile" to ipa.hasProvisioningProfile, "provisioning" to ipa.provisioning, "ats" to ipa.ats)))
+                report.add("iosPlan", gson.toJsonTree(mapOf("applied" to false, "changes" to IosPlan.plan(ipa, profile.controls.map { it.id }),
+                    "unchanged" to IosPlan.UNCHANGED)))
+                report.add("protectionReport", gson.toJsonTree(IosDryRunReport.block()))
                 warn("ipa-controls-not-evaluated", "no control is evaluated for an IPA in this build; the report only describes the input")
                 if (!ipa.sentomaruFramework) warn("ipa-sdk-framework-absent",
                     "no Sentomaru*.framework in Frameworks/; an SDK compiled into the app (the Flutter plugin) is not detected")
@@ -113,7 +162,7 @@ object Cli {
                 // D-16-lab-gate: the laboratory gate changes what a released control does (the asset-encryption size
                 // limit) and the server cannot tell, so a registered run refuses it before the run is opened.
                 if (env["SENTOMARU_LAB"] == "1") throw ProtectException(ErrorCode.USAGE, LAB_GATE_REGISTERED)
-                registry = registry(env)
+                registry = registry(env, profile.scope)
                 // Arguments first (a missing keystore is `usage`), then the entitlement (open), then the signer.
                 if (options.sign == "keystore" && !File(options.keystore!!).isFile) throw ProtectException(ErrorCode.USAGE, "--keystore is not a file")
                 registry.open(profile.scope, runId, profile, BUILD)
@@ -235,13 +284,15 @@ object Cli {
         }
     }
 
-    /** The API client of a real run: credential from the environment (checked), address `SENTOMARU_API`. */
-    private fun registry(env: Map<String, String>): Registry {
-        val token = env["SENTOMARU_BUILDER_TOKEN"]
-        if (token.isNullOrEmpty()) throw ProtectException(ErrorCode.CREDENTIAL_MISSING, "SENTOMARU_BUILDER_TOKEN")
-        if (token.length > 512 || token.any { it.isISOControl() || it.isWhitespace() })
-            throw ProtectException(ErrorCode.CREDENTIAL_MISSING, "SENTOMARU_BUILDER_TOKEN is not a credential")
-        return (registryFactory ?: { uri, t -> Registry(uri, t) })(Registry.address(env["SENTOMARU_API"]), token)
+    /**
+     * The API client of a real run: address `SENTOMARU_API`, credential from the environment (checked):
+     * `SENTOMARU_BUILDER_TOKEN`, or the GitHub OIDC exchange of [CiCredential] (plano 37) when it is absent.
+     */
+    private fun registry(env: Map<String, String>, scope: Scope): Registry {
+        CiCredential.present(env) // a missing credential is named before the address (the order of the contract)
+        val address = Registry.address(env["SENTOMARU_API"])
+        val token = CiCredential.token(env, address, scope)
+        return (registryFactory ?: { uri, t -> Registry(uri, t) })(address, token)
     }
 
     /**
@@ -280,7 +331,7 @@ object Cli {
                 ?: throw ProtectException(ErrorCode.USAGE, "no single protected artifact next to the report")
             val actual = MessageDigest.getInstance("SHA-256").digest(artifact.readBytes()).joinToString("") { "%02x".format(it) }
             if (actual != outputSha) throw ProtectException(ErrorCode.USAGE, "the artifact differs from the report")
-            val registered = registry(env).close(scope, runId, body)
+            val registered = registry(env, scope).close(scope, runId, body)
             report.remove("closing")
             report.add("registration", gson.toJsonTree(mapOf("status" to "registered", "buildId" to registered.buildId)))
             // Only the registration failures are resolved; any other error of the run stays in the report.
@@ -400,6 +451,7 @@ data class Options(val input: File, val profile: File, val out: File, val dryRun
     companion object {
         private val VALUED = setOf("--input", "--profile", "--out", "--report", "--sign", "--keystore", "--key-alias",
             "--openbao-addr", "--openbao-role", "--openbao-key", "--openbao-transit", "--openbao-cacert", "--openbao-audience")
+        val VALUED_NAMES: Set<String> get() = VALUED
         private val SIGNING = mapOf("keystore" to setOf("--keystore", "--key-alias"),
             "openbao" to setOf("--openbao-addr", "--openbao-role", "--openbao-key", "--openbao-transit"), "none" to emptySet())
         /** Options a mode may take besides its required ones. */

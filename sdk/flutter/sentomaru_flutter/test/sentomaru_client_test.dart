@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sentomaru_flutter/sentomaru_flutter.dart';
 
@@ -138,7 +140,7 @@ class TestFakePlatform implements SentomaruFlutterPlatform {
   Future<String?> sessionId() async => currentSessionId;
 
   @override
-  Future<String> renewSession() async => 'renewed-session';
+  Future<String> renewSession({String? expectedSessionId}) async => 'renewed-session';
 
   AppIntegritySignals? lastAppIntegrity;
   bool? lastStrongBox;
@@ -164,6 +166,27 @@ class TestFakePlatform implements SentomaruFlutterPlatform {
   }
 }
 
+/// LIFE-02: a platform whose enrollment and rotation answers are held until the test lets them go (the answer "arrives late").
+class LateAnswerPlatform extends TestFakePlatform {
+  final enrollAnswer = Completer<void>();
+  final rotateAnswer = Completer<void>();
+
+  @override
+  Future<EnrollmentGrant> enroll(EnrollmentChallenge challenge, {bool strongBox = false, bool requiresHardware = false}) async {
+    final grant = await super.enroll(challenge, strongBox: strongBox, requiresHardware: requiresHardware);
+    await enrollAnswer.future;
+    return grant;
+  }
+
+  @override
+  Future<EnrollmentGrant> rotate(EnrollmentChallenge challenge, {bool strongBox = false, bool requiresHardware = false}) async {
+    currentSessionId = 'sess-123';
+    final grant = await super.rotate(challenge, strongBox: strongBox, requiresHardware: requiresHardware);
+    await rotateAnswer.future;
+    return grant;
+  }
+}
+
 void main() {
   const testConfig = SentomaruConfig(
     organization: 'ebees',
@@ -179,6 +202,44 @@ void main() {
     expiresAt: DateTime.now().add(const Duration(minutes: 5)),
     attestationChallenge: Uint8List(32),
   );
+
+  group('LIFE-02 (fake platform): an answer that arrives after logout', () {
+    for (final kind in ['enroll', 'rotate']) {
+      test('a late $kind answer after reset() is dropped: cancelled, and the state stream never says enrolled after the logout', () async {
+        final platform = LateAnswerPlatform();
+        final client = SentomaruClient(platform: platform);
+        await client.initialize(testConfig);
+        final states = <InstallationState>[];
+        final subscription = client.stateChanges.listen(states.add);
+
+        final pending = kind == 'enroll' ? client.enroll(testChallenge) : client.rotate(testChallenge);
+        final outcome = pending.then<Object?>((grant) => grant, onError: (Object error) => error);
+        await Future<void>.delayed(Duration.zero);
+        await client.reset(); // logout while the request is on the wire
+        (kind == 'enroll' ? platform.enrollAnswer : platform.rotateAnswer).complete(); // the answer arrives late
+
+        final result = await outcome;
+        expect(result, isA<SentomaruException>());
+        expect((result as SentomaruException).code, SentomaruErrorCode.cancelled);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(states.last, InstallationState.notEnrolled, reason: 'the late answer re-announced an enrollment after the logout');
+        expect(states, isNot(contains(InstallationState.enrolled)));
+
+        await subscription.cancel();
+        client.dispose();
+      });
+    }
+
+    test('an answer for the current session still goes through (no logout in between)', () async {
+      final platform = LateAnswerPlatform()..enrollAnswer.complete();
+      final client = SentomaruClient(platform: platform);
+      await client.initialize(testConfig);
+      final grant = await client.enroll(testChallenge);
+      expect(grant.keyId, testChallenge.id);
+      expect(await client.state(), InstallationState.enrolled);
+      client.dispose();
+    });
+  });
 
   group('FLT-1 (fake platform): Futures and reactive streams', () {
     test('D-04b: reenrollmentReason passes through and leaves the state alone', () async {
@@ -430,6 +491,38 @@ void main() {
       expect(SentomaruErrorCode.fromString('ServerRejected:EXPIRED'), SentomaruErrorCode.serverRejected);
       expect(SentomaruErrorCode.fromString('ServerRejected:SUSPENDED'), SentomaruErrorCode.serverRejected);
       expect(SentomaruErrorCode.fromString('InvalidRequest:CONTENT_DIGEST'), SentomaruErrorCode.invalidRequest);
+    });
+
+    test('serverCode (issue #401): the server refusal code rides in the message of a ServerRejected, nothing else changes', () {
+      final withCode = SentomaruException.fromPlatformException(
+          PlatformException(code: 'ServerRejected:INVALID', message: 'ServerRejected:INVALID server-code=hardware-not-proven'));
+      expect(withCode.code, SentomaruErrorCode.serverRejected);
+      expect(withCode.serverCode, 'hardware-not-proven');
+      expect(withCode.details, 'ServerRejected:INVALID'); // unchanged: userMessage and the stable code still read it
+      expect(withCode.userMessage(), isNotNull);
+      final without = SentomaruException.fromPlatformException(
+          PlatformException(code: 'ServerRejected:INVALID', message: 'ServerRejected:INVALID'));
+      expect(without.serverCode, isNull);
+      // Only a bounded kebab-case token at the end of the message of a ServerRejected counts.
+      expect(SentomaruException(SentomaruErrorCode.serverRejected, 'x server-code=Not Kebab').serverCode, isNull);
+      expect(SentomaruException(SentomaruErrorCode.networkUnavailable, 'x server-code=session-binding-limit').serverCode, isNull);
+    });
+
+    test('attestationReason (L18): the 422 hardware-not-proven reason rides before server-code; absent for an older server', () {
+      final withReason = SentomaruException.fromPlatformException(PlatformException(
+          code: 'ServerRejected:INVALID',
+          message: 'ServerRejected:INVALID attestation-reason=app_id_mismatch server-code=hardware-not-proven'));
+      expect(withReason.attestationReason, 'app_id_mismatch');
+      expect(withReason.serverCode, 'hardware-not-proven'); // the end-anchored parser keeps working
+      expect(withReason.details, 'ServerRejected:INVALID');
+      final older = SentomaruException.fromPlatformException(PlatformException(
+          code: 'ServerRejected:INVALID', message: 'ServerRejected:INVALID server-code=hardware-not-proven'));
+      expect(older.attestationReason, isNull);
+      expect(older.serverCode, 'hardware-not-proven');
+      // Only a bounded snake_case token of a ServerRejected counts.
+      expect(SentomaruException(SentomaruErrorCode.serverRejected, 'x attestation-reason=Not Snake').attestationReason, isNull);
+      expect(SentomaruException(SentomaruErrorCode.serverRejected, 'x attestation-reason=kebab-case').attestationReason, isNull);
+      expect(SentomaruException(SentomaruErrorCode.networkUnavailable, 'x attestation-reason=app_id_mismatch').attestationReason, isNull);
     });
   });
 }

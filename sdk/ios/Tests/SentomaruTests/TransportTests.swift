@@ -161,6 +161,82 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(StubProtocol.requests.count, 1, "nothing sent to another host")
     }
 
+    /// Issue Sentomaru#401: the server's own refusal code travels on `.serverRejected`, same shape and purpose as
+    /// Android/hybrid-core's `safeServerCode` — kept only when it is `[a-z][a-z0-9-]{2,63}`, nil for free text, an
+    /// absent body or a status this SDK already gives its own reason for (SUSPENDED still gets one: the matching
+    /// string there, `installation-suspended`, is itself a valid token).
+    func testServerCodeCarriesTheRefusalBodysOwnCodeWhenItIsABoundedToken() async throws {
+        StubProtocol.install { _, _ in .init(status: 409, headers: [:], body: Data("{\"code\":\"enrollment-conflict\"}".utf8)) }
+        let transport = SentomaruTransport(allowedHosts: ["consumer.example"], configuration: StubProtocol.configuration())
+        do {
+            _ = try await transport.enroll(try signedEnrollment())
+            XCTFail("expected serverRejected")
+        } catch let error as SentomaruError {
+            XCTAssertEqual(error.code, "ServerRejected:CONFLICT")
+            XCTAssertEqual(error.serverCode, "enrollment-conflict")
+        }
+
+        StubProtocol.install { _, _ in .init(status: 422, headers: [:], body: Data("{\"code\":\"HARDWARE NOT PROVEN\"}".utf8)) }
+        do {
+            _ = try await transport.enroll(try signedEnrollment())
+            XCTFail("expected serverRejected")
+        } catch let error as SentomaruError {
+            XCTAssertEqual(error.code, "ServerRejected:INVALID")
+            XCTAssertNil(error.serverCode, "not a bounded kebab-case token: free text, uppercase and a space")
+        }
+
+        StubProtocol.install { _, _ in .init(status: 422, headers: [:], body: Data()) }
+        do {
+            _ = try await transport.enroll(try signedEnrollment())
+            XCTFail("expected serverRejected")
+        } catch let error as SentomaruError {
+            XCTAssertNil(error.serverCode, "no body at all")
+        }
+
+        XCTAssertNil(SentomaruError.hostNotAllowed.serverCode, "only .serverRejected ever carries one")
+    }
+
+    /// The 422 `hardware-not-proven` body names why (`attestationReason`, snake_case): it travels on `.serverRejected`
+    /// next to `serverCode`, only as a bounded token; free text, a non-string or an absent member leaves it nil.
+    func testAttestationReasonTravelsOnlyAsABoundedSnakeCaseToken() async throws {
+        func refusal(_ body: String) async throws -> SentomaruError {
+            StubProtocol.install { _, _ in .init(status: 422, headers: [:], body: Data(body.utf8)) }
+            let transport = SentomaruTransport(allowedHosts: ["consumer.example"], configuration: StubProtocol.configuration())
+            do { _ = try await transport.enroll(try signedEnrollment()) } catch let error as SentomaruError { return error }
+            throw XCTSkip("no refusal")
+        }
+        let ok = try await refusal("{\"code\":\"hardware-not-proven\",\"attestationReason\":\"app_id_mismatch\"}")
+        XCTAssertEqual(ok.code, "ServerRejected:INVALID")
+        XCTAssertEqual(ok.serverCode, "hardware-not-proven")
+        XCTAssertEqual(ok.attestationReason, "app_id_mismatch")
+        let r1 = try await refusal("{\"code\":\"hardware-not-proven\"}")
+        XCTAssertNil(r1.attestationReason, "an old server has none")
+        let r2 = try await refusal("{\"attestationReason\":\"App Id Mismatch!\"}")
+        XCTAssertNil(r2.attestationReason, "free text is discarded")
+        let r3 = try await refusal("{\"attestationReason\":\"has-dash\"}")
+        XCTAssertNil(r3.attestationReason, "kebab-case is not this token")
+        let r4 = try await refusal("{\"attestationReason\":42}")
+        XCTAssertNil(r4.attestationReason, "not a string")
+        let r5 = try await refusal("not json")
+        XCTAssertNil(r5.attestationReason)
+        XCTAssertNil(SentomaruError.hostNotAllowed.attestationReason, "only .serverRejected ever carries one")
+        XCTAssertEqual(SentomaruTransport.safeAttestationReason("app_id_mismatch"), "app_id_mismatch")
+        XCTAssertNil(SentomaruTransport.safeAttestationReason("ab"))
+        XCTAssertNil(SentomaruTransport.safeAttestationReason(String(repeating: "a", count: 65)))
+    }
+
+    func testSafeServerCodeAcceptsOnlyTheBoundedKebabCaseToken() {
+        XCTAssertEqual(SentomaruTransport.safeServerCode("hardware-not-proven"), "hardware-not-proven")
+        XCTAssertEqual(SentomaruTransport.safeServerCode("a1"), nil, "below the 3-character floor")
+        XCTAssertEqual(SentomaruTransport.safeServerCode("a12"), "a12", "at the 3-character floor")
+        XCTAssertEqual(SentomaruTransport.safeServerCode(String(repeating: "a", count: 64)), String(repeating: "a", count: 64))
+        XCTAssertNil(SentomaruTransport.safeServerCode(String(repeating: "a", count: 65)), "above the 64-character ceiling")
+        XCTAssertNil(SentomaruTransport.safeServerCode("Hardware-Not-Proven"), "upper case")
+        XCTAssertNil(SentomaruTransport.safeServerCode("1hardware"), "must start with a letter")
+        XCTAssertNil(SentomaruTransport.safeServerCode("hardware not proven"), "a space is not kebab-case")
+        XCTAssertNil(SentomaruTransport.safeServerCode(""))
+    }
+
     /// Review R M2: the stub reports the redirect to the loading system (`wasRedirectedTo`); the delegate refuses it
     /// and no second request leaves, to any host.
     func testRedirectIsNotFollowed() async throws {
@@ -330,6 +406,114 @@ final class URLSessionHelperTests: XCTestCase {
         clock.advance(61) // the grant is 61 s old, far from its renewal margin
         let due = try await client.needsRenewal()
         XCTAssertTrue(due, "stale grant")
+    }
+
+    /// Runs async client work from the URLProtocol thread (the answer "arrives late": the app moved on meanwhile).
+    private static func blocking(_ work: @escaping @Sendable () async throws -> Void) {
+        let done = DispatchSemaphore(value: 0)
+        Task { try? await work(); done.signal() }
+        done.wait()
+    }
+
+    /// LIFE-02: a `session-expired` that answers a request signed before a logout or an account switch renews, marks and
+    /// resends nothing, and the grant of the account now on the device stays as it is.
+    func testLateSessionExpiredAfterLogoutOrAccountSwitchChangesNothing() async throws {
+        for switchAccount in [false, true] {
+            let client = self.client!, server = self.server!, clock = self.clock!
+            StubProtocol.install { request, body in
+                if request.url?.path == "/v1/org-a/app-a/hml/sessions" { return try FakeServer.renewSync(server, request: request, body: body) }
+                Self.blocking {
+                    try await client.reset()
+                    if switchAccount {
+                        let challenge = try server.challenge(now: clock.now)
+                        _ = try await client.enroll(challenge) { try await server.enroll($0) }
+                    }
+                }
+                return .init(status: 403, headers: [:], body: Data("{\"code\":\"session-expired\"}".utf8))
+            }
+            var request = URLRequest(url: URL(string: "https://consumer.example/api")!)
+            request.httpMethod = "POST"
+            let (_, response) = try await helper.data(for: request, operation: "submit")
+            XCTAssertEqual(response.statusCode, 403)
+            XCTAssertEqual(StubProtocol.requests.count, 1, "no renewal, no resend (switch: \(switchAccount))")
+            let due = try await client.needsRenewal()
+            XCTAssertFalse(due, "the current grant was not marked stale")
+            let session = try await client.sessionId()
+            XCTAssertEqual(session != nil, switchAccount)
+            if !switchAccount { // back to an enrolled client for the next round
+                let challenge = try server.challenge(now: clock.now)
+                _ = try await client.enroll(challenge) { try await server.enroll($0) }
+            }
+        }
+    }
+
+    /// LIFE-02 (review): the account switches DURING the renewal chain, after the renewal finished and before the resend is
+    /// signed. The old request must not go out under account B's grant, and B keeps its own grant.
+    func testAccountSwitchRightAfterTheRenewalNeverResendsTheOldRequestUnderTheNewGrant() async throws {
+        final class Armed: @unchecked Sendable {
+            private let lock = NSLock(); private var armed = false; private var done = false
+            func arm() { lock.withLock { armed = true } }
+            func fire() -> Bool { lock.withLock { guard armed, !done else { return false }; done = true; return true } }
+        }
+        let armed = Armed()
+        let client = self.client!, server = self.server!, clock = self.clock!
+        StubProtocol.install { request, body in
+            if request.url?.path == "/v1/org-a/app-a/hml/sessions" {
+                armed.arm()
+                return try FakeServer.renewSync(server, request: request, body: body)
+            }
+            return .init(status: 403, headers: [:], body: Data("{\"code\":\"session-expired\"}".utf8))
+        }
+        let collector = SignalsCollector(environment: .live, now: {
+            if armed.fire() { // the resend is being prepared: the app switches account right now
+                Self.blocking {
+                    try await client.reset()
+                    let challenge = try server.challenge(now: clock.now)
+                    _ = try await client.enroll(challenge) { try await server.enroll($0) }
+                }
+            }
+            return Date()
+        })
+        let helper = SentomaruURLSession(client: client,
+                                         transport: SentomaruTransport(allowedHosts: ["consumer.example"], configuration: StubProtocol.configuration()),
+                                         configuration: StubProtocol.configuration(), signals: collector)
+        var request = URLRequest(url: URL(string: "https://consumer.example/api")!)
+        request.httpMethod = "POST"
+        let before = try await client.sessionId()
+        let (_, response) = try await helper.data(for: request, operation: "submit")
+        XCTAssertEqual(response.statusCode, 403)
+        XCTAssertEqual(StubProtocol.requests.filter { $0.0.url?.path == "/api" }.count, 1, "the old request is not resent")
+        let after = try await client.sessionId()
+        XCTAssertNotNil(after)
+        XCTAssertNotEqual(before, after)
+    }
+
+    func testRenewalAndSigningForAnOlderSessionAreCancelledUnderTheLock() async throws {
+        let old = try await client.sessionId()
+        try await client.reset()
+        let challenge = try server.challenge(now: clock.now)
+        let server = self.server!
+        _ = try await client.enroll(challenge) { try await server.enroll($0) }
+        let now = try await client.sessionId()
+        XCTAssertNotEqual(old, now)
+        do { _ = try await client.renewAfterExpiry(signedSession: old) { _ in XCTFail("nothing may be sent"); throw SentomaruError.cancelled }; XCTFail() }
+        catch { XCTAssertEqual(error as? SentomaruError, .cancelled) }
+        do { _ = try await client.sign(method: "POST", targetURI: "https://consumer.example/api", operation: "submit", body: Data(), expectedSession: old); XCTFail() }
+        catch { XCTAssertEqual(error as? SentomaruError, .cancelled) }
+        let due = try await client.needsRenewal()
+        XCTAssertFalse(due)
+        let still = try await client.sessionId()
+        XCTAssertEqual(still, now)
+    }
+
+    func testMarkGrantStaleForAnOlderSessionWritesNothing() async throws {
+        try await client.markGrantStale(signedSession: "00000000-0000-4000-8000-000000000000")
+        var due = try await client.needsRenewal()
+        XCTAssertFalse(due)
+        let current = try await client.sessionId()
+        try await client.markGrantStale(signedSession: current)
+        due = try await client.needsRenewal()
+        XCTAssertTrue(due)
     }
 
     /// Review R M7: an empty body goes out as no body (GET), signed over the empty body's digest.

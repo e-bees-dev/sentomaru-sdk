@@ -29,6 +29,7 @@ public final class InitProvider extends ContentProvider {
                 return metaData == null ? null : metaData.getString(SentomaruRuntime.ENROLLMENT_URL_KEY);
             }));
             installUiShield(context);
+            readDeviceSignals(context);
         } catch (Throwable ignored) {
             // Not initialized: instrumented code fails closed; the app itself is never affected.
         }
@@ -49,6 +50,20 @@ public final class InitProvider extends ContentProvider {
             if (app instanceof android.app.Application) UiShield.install((android.app.Application) app, policy);
         } catch (Throwable ignored) {
             // no shield: the screens are left as the app made them
+        }
+    }
+
+    /** `device-signals`: only records the list the CLI wrote (nothing is collected here). */
+    @SuppressWarnings("deprecation") // Bundle.get(String): a non-string value answers null in UiShieldPolicy.text, as for ui-shield
+    private static void readDeviceSignals(Context context) {
+        try {
+            ProviderInfo own = context.getPackageManager().getProviderInfo(
+                new ComponentName(context, InitProvider.class), PackageManager.GET_META_DATA);
+            Bundle meta = own == null ? null : own.metaData;
+            if (meta == null) return;
+            SentomaruRuntime.initializeDeviceSignals(UiShieldPolicy.text(meta.get(SentomaruRuntime.DEVICE_SIGNALS_KEY)));
+        } catch (Throwable ignored) {
+            // no list: the SDK reads the manifest itself
         }
     }
 

@@ -1,9 +1,25 @@
 {
   "name": "sentomaru-cordova-example",
-  "version": "0.0.0",
+  "version": "1.0.0-rc.1",
   "private": true,
-  "description": "minimal Cordova app that calls the Sentomaru plugin. Not published; not a product.",
-  "scripts": { "test": "node --test test/" },
-  "cordova": { "platforms": ["android"], "plugins": { "br.com.ebees.sentomaru.cordova": {} } },
-  "engines": { "node": ">=22" }
+  "description": "Laboratorio de eventos do Sentomaru no Cordova (app br.com.ebees.sentomaru.lab). Not published; not a product.",
+  "scripts": {
+    "test": "node --test \"test/*.test.*\""
+  },
+  "cordova": {
+    "platforms": [
+      "android"
+    ],
+    "plugins": {
+      "br.com.ebees.sentomaru.cordova": {},
+      "cordova-plugin-file": {},
+      "cordova-plugin-advanced-http": {},
+      "cordova-plugin-customurlscheme": {
+        "URL_SCHEME": "sentomarulab"
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }

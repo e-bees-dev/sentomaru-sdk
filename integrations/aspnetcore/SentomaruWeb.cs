@@ -13,8 +13,21 @@ public static class SentomaruWebSignals
     public const string ClientHintMismatch = "WEB_CLIENT_HINT_MISMATCH";
     public const string ChallengeResult = "WEB_CHALLENGE_RESULT";
 
+    /// <summary>The backend observed a spike of CSP violation reports (declared by it; client_observed, advisory, observe only).</summary>
+    public const string CspViolationSpike = "WEB_CSP_VIOLATION_SPIKE";
+
+    /// <summary>The backend's script inventory differs from its baseline (declared by it; client_observed, advisory, observe only).</summary>
+    public const string ScriptInventoryDrift = "WEB_SCRIPT_INVENTORY_DRIFT";
+
+    /// <summary>The page collector reported an automation hint (declared by the backend; never "human" when absent; advisory, observe only).</summary>
+    public const string AutomationHint = "WEB_AUTOMATION_HINT";
+
+    /// <summary>The five ids of the observation and of the outcome table (fixed order of the cell states). The three added on 17/11/2026 are policy-channel only: no Fraud weight, no cell in the table.</summary>
     public static IReadOnlyList<string> Closed { get; } =
         [SessionKeyMissing, SessionKeyNewForAccount, CookieReplayNoProof, ClientHintMismatch, ChallengeResult];
+
+    /// <summary>Every id the evaluation route accepts: <see cref="Closed"/> plus the three of the 17/11/2026 data sheet (docs/web/W14_NEW_SIGNALS_DATA_SHEET.md).</summary>
+    public static IReadOnlyList<string> Declarable { get; } = [.. Closed, CspViolationSpike, ScriptInventoryDrift, AutomationHint];
 }
 
 /// <summary>4.16.0: the three states a backend can declare for a web signal. A signal the body does not carry is read as UNKNOWN, never as clean.</summary>
@@ -85,6 +98,27 @@ public sealed record WebEvaluationResponseDto
 
     [JsonPropertyName("observedRules")]
     public IReadOnlyList<string> ObservedRules { get; init; } = [];
+
+    /// <summary>Web enforce (contracts/web/web-evaluation-v2.md, not published): "step_up" on an enforced answer; null otherwise.</summary>
+    [JsonPropertyName("challengeKind")]
+    public string? ChallengeKind { get; init; }
+
+    /// <summary>
+    /// True only for the answer a v2 call can get when the scope enforces: <see cref="Advisory"/> false, <see cref="Mode"/> "enforce", <see cref="Recommendation"/> "challenge" with
+    /// <see cref="ChallengeKind"/> "step_up". It is a recommendation the consumer may act on with a step it already has (never a refusal): act only when the call asked for v2
+    /// and fail open on every other outcome.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsEnforced => !Advisory && Mode == "enforce" && Recommendation == "challenge" && ChallengeKind == "step_up";
+}
+
+/// <summary>
+/// Web enforce (contracts/web/web-evaluation-v2.md, decision of 30/11/2026, not published): the opt-in of one web evaluation call. <see cref="AcceptEnforce"/> sends
+/// <c>Sentomaru-Web-Contract: 2</c>; the answer may then be an enforced challenge (<see cref="WebEvaluationResponseDto.IsEnforced"/>). Without it the call is the v1 one.
+/// </summary>
+public sealed record WebEvaluationOptions
+{
+    public bool AcceptEnforce { get; init; }
 }
 
 /// <summary>4.16.0: builds the request in the form the server accepts, so a consumer cannot send a body the route refuses for format.</summary>
@@ -106,7 +140,7 @@ public static class SentomaruWeb
         foreach (var (id, state) in signals)
         {
             if (list.Count == MaxSignals) return null;
-            if (!SentomaruWebSignals.Closed.Contains(id) || !ValidState(state) || !seen.Add(id)) return null;
+            if (!SentomaruWebSignals.Declarable.Contains(id) || !ValidState(state) || !seen.Add(id)) return null;
             list.Add(new WebSignalDto { SignalId = id, State = state });
         }
         return new WebEvaluationRequestDto { Operation = operation, Signals = list };

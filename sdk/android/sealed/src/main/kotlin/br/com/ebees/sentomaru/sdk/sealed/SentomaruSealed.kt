@@ -1,6 +1,7 @@
 package br.com.ebees.sentomaru.sdk.sealed
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import java.io.ByteArrayOutputStream
@@ -24,8 +25,10 @@ import java.io.InputStream
  * plaintext only after the tag), not a stream. Plaintext is not cached: each call opens the entry again.
  *
  * Builds without the CLI (debug, tests): [configure] with `allowPlainFallback = true` reads the plain file when the
- * package has no `header.bin` (D-14x10). Off by default; turn it on only with `BuildConfig.DEBUG`. With `header.bin`
- * present it has no effect: a sealed package never falls back to plain.
+ * package has no `header.bin` (D-14x10). Off by default. It counts **only in a debuggable build**: in a release
+ * (non-debuggable) build the reader ignores `true` and refuses with `not-sealed` (decision of 30/11/2026, finding F1 of
+ * the proof `rn-selado-adulterado`), so a release that ships with it on cannot be fed a plain file in place of the
+ * sealed one. With `header.bin` present it has no effect: a sealed package never falls back to plain.
  *
  * Readers that bypass this API cannot read a sealed file: `file:///android_asset/` in a WebView, `AAssetManager` in
  * native code, `AssetFileDescriptor`/`MediaPlayer`/`SoundPool`, `Typeface.createFromAsset`.
@@ -60,7 +63,7 @@ object SentomaruSealed {
     @Throws(IOException::class)
     fun bytes(context: Context, path: String): ByteArray {
         checkPath(path)
-        return assets(context).bytes(path, config.allowPlainFallback)
+        return assets(context).bytes(path, fallbackAllowed(config.allowPlainFallback, isDebuggable(context)))
     }
 
     /**
@@ -74,7 +77,12 @@ object SentomaruSealed {
     @Throws(IOException::class)
     fun string(context: Context, key: String): String? {
         val c = config
-        return assets(context).string(key, c.allowPlainFallback, c.plainStringsPath)
+        return assets(context).string(key, fallbackAllowed(c.allowPlainFallback, isDebuggable(context)), c.plainStringsPath)
+    }
+
+    private fun isDebuggable(context: Context): Boolean {
+        val app = context.applicationContext ?: context
+        return app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     }
 
     private fun checkPath(path: String) {
@@ -98,6 +106,9 @@ object SentomaruSealed {
         }
     }
 }
+
+/** The plain fallback is honoured only when the app asks for it **and** the build is debuggable (F1 of the review). */
+internal fun fallbackAllowed(requested: Boolean, debuggable: Boolean): Boolean = requested && debuggable
 
 /**
  * The production wiring of [SentomaruSealed] without the `Context` (I3 of the review: tested on the JVM). [versionCode]

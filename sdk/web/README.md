@@ -12,6 +12,25 @@ const publicKey = await exportPublicKey(keyPair);       // SubjectPublicKeyInfo,
 const headers = await signRequest({ keyPair, keyId, nonce, method: 'POST', url, body });   // Content-Digest, Signature-Input, Signature
 ```
 
+## Session helpers (1.0.0-rc.2, `@ebees/sentomaru-web/session`)
+
+Framework-free helpers for a page that signs some of its own API calls (the Angular + ASP.NET Core consumer guide is part of the integration documentation):
+
+```js
+import { indexedDbKeyStore, loadOrCreateSessionKey, matchSignedRoute, createRequestSigner } from '@ebees/sentomaru-web/session';
+
+const { keyPair, keyId, publicKey } = await loadOrCreateSessionKey({ store: indexedDbKeyStore() }); // one non-extractable pair per browser profile, in IndexedDB
+// after login: send { keyId, publicKey } to YOUR backend, which registers it for the session (Sentomaru web/session-keys)
+const rules = [{ method: 'POST', path: '/api/orders/checkout' }, { method: 'POST', path: /^\/api\/documents\/[^/]+\/sign$/ }];
+if (matchSignedRoute(rules, { method, url })) {                            // same origin only
+  const signer = createRequestSigner({ keyPair, keyId, fetchNonce });      // fetchNonce asks YOUR backend (Sentomaru web/session-nonces)
+  const { headers, send, contentType } = await signer.sign({ method, url, body }); // send `send`: the exact bytes that were signed
+}
+```
+
+`bodyForSigning` refuses `FormData`, `Blob` and `URLSearchParams` (their bytes are only known after the call). A stored value that is not a non-extractable P-256 pair is
+replaced, never used. Clearing site data removes the key.
+
 ## Distribution (decision D-W4, 12/11/2026)
 
 Distributed as an **npm package** with the **SRI documented per version** in [`SRI.json`](SRI.json). The package ships one file, `dist/sentomaru-web-signer.mjs`, which is the
@@ -27,7 +46,9 @@ entry of a released version is never edited; a changed file is a new version. `n
 ## Not done here
 
 Nothing is published: releasing is a manual step the owner authorises. `publishConfig.provenance` asks npm for a provenance statement when that release is made from CI. The
-package has not been used in a real browser; its tests run in Node, whose WebCrypto is the browser's interface.
+unit tests run in Node. The first real-browser run (Playwright Chromium and WebKit, 01/12/2026; Firefox not run) is recorded in
+`docs/sdk/provas/web-navegador-real-2026-12-01.md` and is repeated with `npx playwright test --config verification/web_signer_browser/playwright.config.ts` from the
+repository root; it is not in CI.
 
 ## Message for the end user (0.2.0)
 

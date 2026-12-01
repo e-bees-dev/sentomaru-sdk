@@ -20,7 +20,7 @@ data class CapabilityDefinition(
  * capabilities are set by the API, never by the SDK). `SignalsCatalogContractTest` compares it with the JSON.
  */
 object SignalsCatalog {
-    const val VERSION = "1.15.0"
+    const val VERSION = "1.21.0"
 
     /** Catalog 1.0.0 capabilities, frozen until the J-04 report: `SignalsCollector.defaultDetectors()`. */
     val DEFAULT_CAPABILITY_IDS: List<String> = listOf(
@@ -45,8 +45,20 @@ object SignalsCatalog {
     /** F-07/F-08 (catalog 1.13.0) consultive session context capabilities, opt-in: `SignalsCollector.sessionDetectors(...)`. */
     val SESSION_CAPABILITY_IDS: List<String> = listOf("location_mock", "call_active")
 
+    /** D-19 (catalog 1.16.0) consultive instrumentation capability, opt-in: `SignalsCollector.instrumentationDetectors()`. */
+    val INSTRUMENTATION_CAPABILITY_IDS: List<String> = listOf("native_instrumentation")
+
+    /** Android RASP (catalog 1.19.0) consultive native injection capability, opt-in: `SignalsCollector.injectionDetectors()`. */
+    val INJECTION_CAPABILITY_IDS: List<String> = listOf("native_injection")
+
+    /** Android RASP (catalog 1.20.0) consultive boot-chain capability, opt-in: `SignalsCollector.bootDetectors()`. */
+    val BOOT_CAPABILITY_IDS: List<String> = listOf("boot_integrity")
+
+    /** Android RASP (catalog 1.21.0) consultive virtual-container capability, opt-in: `SignalsCollector.virtualDetectors()`. */
+    val VIRTUAL_CAPABILITY_IDS: List<String> = listOf("app_virtualized")
+
     /**
-     * D-15a: the closed `type` of a `SentomaruSignalEvent` per capability. Only the D-05 and D-12c capabilities emit
+     * D-15a: the closed `type` of a `SentomaruSignalEvent` per capability. Only the D-05, D-12c, D-19, native_injection, boot_integrity and app_virtualized capabilities emit
      * events; the six catalog 1.0.0 ones never do (`installer_source` carries a package name and `app_signing_digest` a
      * digest in their detail, and both are frozen).
      */
@@ -69,6 +81,10 @@ object SignalsCatalog {
         "screen_shared" to "screen_shared",
         "location_mock" to "location_mock",
         "call_active" to "call_active",
+        "native_instrumentation" to "native_instrumentation",
+        "native_injection" to "native_injection",
+        "boot_integrity" to "boot_integrity",
+        "app_virtualized" to "app_virtualized",
     )
 
     /**
@@ -109,6 +125,12 @@ object SignalsCatalog {
         "screen_shared" to setOf("presentation_display", "secondary_display", "screen_recording", "partial", "timeout"),
         "location_mock" to setOf("mock_flagged", "clean", "no_permission", "no_fix", "partial", "timeout"),
         "call_active" to setOf("cellular", "communication", "none", "partial", "timeout"),
+        "native_instrumentation" to setOf(
+            "tracer_attached", "frida_map", "hook_map", "frida_thread", "frida_port", "partial", "timeout",
+        ),
+        "native_injection" to setOf("ld_preload", "foreign_lib", "app_data_lib", "memfd_lib", "partial", "timeout"),
+        "boot_integrity" to setOf("bootloader_unlocked", "boot_state_custom", "selinux_permissive", "partial", "timeout"),
+        "app_virtualized" to setOf("data_dir_foreign", "source_dir_foreign", "uid_mismatch", "partial", "timeout"),
     )
 
     /**
@@ -393,6 +415,50 @@ object SignalsCatalog {
             supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
             budgetMs = 1L,
             limitations = "Declared by the app, not verified by the server. Reads AudioManager.getMode() only: no telephony permission (READ_PHONE_STATE) is requested or needed, and nothing about the call itself is read. result=cellular (DETECTED) = MODE_IN_CALL; result=communication (DETECTED) = MODE_IN_COMMUNICATION, which any VoIP or conferencing app (including the app's own) sets; result=none (NOT_DETECTED) = normal, ringing or call-screening mode at the moment of the read, which says nothing about a call that started or ended a moment before; result=partial (UNKNOWN) = the read failed or returned a mode the SDK does not know. An app that holds MODIFY_AUDIO_SETTINGS can set the mode without a call (false positive), a call placed over an app that never sets the mode is not seen (false negative), and a hook on AudioManager hides or invents it. An ordinary call during use is a false positive by design. No number, contact, duration, direction or app name is read or kept; detail carries the result code only, never a coordinate or a number. The SDK reports UNKNOWN when a known measurement fails, ERROR only for an unexpected exception in the detector, and UNSUPPORTED only where the check does not exist. Server side: the API reads a state outside supportedStates or another major version as UNKNOWN. Opt-in: never in defaultDetectors(), raspDetectors(), appIntegrityDetectors(), deviceThreatDetectors() nor screenDetectors(): SignalsCollector.sessionDetectors(...). budgetMs is provisional (not measured on a device yet). Advisory: no default rule reads it from the SDK directly; the app declares the result to the Fraud API, so weight as evidence only, never as a deny reason on its own.",
+        ),
+        CapabilityDefinition(
+            capabilityId = "native_instrumentation",
+            version = "1.0.0",
+            description = "D-19 (consultive, declared): signs of dynamic instrumentation in the process itself: a tracer attached, a Frida agent or gadget or a hook framework in the loaded images, Frida threads, a Frida port that answers locally or (iOS) DYLD_INSERT_LIBRARIES set; sent as fixed indicator codes, never a path, name, pid or address.",
+            source = "client_observed",
+            supportedPlatforms = listOf("android", "ios"),
+            minSdk = 28,
+            supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
+            budgetMs = 25L,
+            limitations = "Declared by the app, not verified by the server: whoever instruments the process controls what the process reads. An agent, thread or port renamed, a mapping under another name, or a hook on the reading call returns a clean answer. NOT_DETECTED means only that these checks found nothing in this collection, never that the process is not instrumented. Android (Java over /proc, no NDK, budget 25 ms): tracer_attached (TracerPid greater than zero in /proc/self/status), frida_map and hook_map (mapped file names that carry frida-agent, frida-gadget, xposedbridge, liblspd, lsposed, edxposed or libsubstrate), frida_thread (gum-js-loop, pool-frida) and frida_port (a local connection to 27042 is accepted; needs the INTERNET permission the SDK already requires). iOS (public APIs only): tracer_attached (P_TRACED by sysctl), frida_map and hook_map (names of the images dyld loaded in the process), dyld_insert (the DYLD_INSERT_LIBRARIES environment variable is set) and frida_port. Not seen on either: trampolines in memory already mapped, a preload with a neutral name, emulation, or a framework that hides its own file. tracer_attached is also true under a legitimate debugger. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a check did not run (detail partial); NOT_DETECTED only when every check ran. Detail carries the fixed indicator codes and the partial codes only, never a path, thread name, pid, address or image name. The SDK reports UNKNOWN when a known measurement fails, ERROR only for an unexpected exception in the detector, and UNSUPPORTED only where the check does not exist. Server side: the API reads a state outside supportedStates or another major version as UNKNOWN. Opt-in: never in defaultDetectors(), raspDetectors(), appIntegrityDetectors(), deviceThreatDetectors(), screenDetectors() nor sessionDetectors(): SignalsCollector.instrumentationDetectors() (Android) and SignalsCollector.snapshot(instrumentation: true) (iOS). budgetMs is provisional (not measured on a device yet; no false-positive rate and no adversarial row measured). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+        ),
+        CapabilityDefinition(
+            capabilityId = "native_injection",
+            version = "1.0.0",
+            description = "Android RASP (consultive, declared): native code that entered the process from a place an installed app or the system does not put it: LD_PRELOAD set, a library mapped from a shell- or app-writable location, or code mapped from an anonymous memfd or a deleted file; sent as fixed indicator codes, never a path or library name. The Android counterpart of the iOS dyld_injection.",
+            source = "client_observed",
+            supportedPlatforms = listOf("android"),
+            minSdk = 28,
+            supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
+            budgetMs = 10L,
+            limitations = "Declared by the app, not verified by the server and evadable: whoever controls the process controls what /proc/self/maps and the environment show; a library copied into the app's own native library directory, a mapping under a neutral name, or a hook on the read returns a clean answer. NOT_DETECTED means only that these checks found nothing in this collection. Indicators (Java over /proc, no NDK): ld_preload (the LD_PRELOAD variable is set), foreign_lib (a .so mapped from /data/local/tmp, /sdcard, /storage, /mnt or /dev/shm), app_data_lib (a .so mapped from /data/data or /data/user: a dropped library, but also what some SDKs extract there legitimately, so the weakest) and memfd_lib (a mapping from an anonymous memfd other than ART's jit-cache, jit-zygote-cache and doublemapper, or from a deleted .so). native_instrumentation keeps its own Frida and hook-framework indicators; this one does not look at Frida. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a check did not run (detail partial); NOT_DETECTED only when every check ran; a maps read cut at its line cap keeps its hits and leaves the misses partial. Detail carries the fixed indicator codes and the partial codes only, never a path or library name. Opt-in: never in defaultDetectors(), raspDetectors(), appIntegrityDetectors(), deviceThreatDetectors(), screenDetectors(), sessionDetectors() nor instrumentationDetectors(): SignalsCollector.injectionDetectors(). budgetMs is provisional (not measured on a device; no false-positive rate and no adversarial row measured). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+        ),
+        CapabilityDefinition(
+            capabilityId = "boot_integrity",
+            version = "1.0.0",
+            description = "Android RASP (consultive, declared): what the boot chain and the kernel report about the device, read without a hidden API: the kernel command line says the bootloader is unlocked (verified boot state orange, vbmeta device state unlocked or flash locked 0), says verified boot ended in a custom key or a failure (state yellow or red), or the SELinux enforce file says permissive. Complements root_artifacts: a rooted or modified device usually has an unlocked bootloader, and a permissive SELinux is what many root and instrumentation setups need. Sent as a result plus the fixed indicator codes, never a property value, a boot parameter or a serial.",
+            source = "client_observed",
+            supportedPlatforms = listOf("android"),
+            minSdk = 28,
+            supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
+            budgetMs = 5L,
+            limitations = "Declared by the app, not verified by the server and evadable: whoever controls the device controls what /proc/cmdline and the SELinux file show, and a module that hides the unlocked state (as some root managers do) returns a clean answer. NOT_DETECTED means only that these checks found nothing in this collection, never that the device is untouched. Indicators (Java reads, no NDK, no hidden API): bootloader_unlocked (androidboot.verifiedbootstate=orange, androidboot.vbmeta.device_state=unlocked or androidboot.flash.locked=0 in /proc/cmdline), boot_state_custom (verifiedbootstate yellow or red: a locked custom ROM is legitimate, so this is the weakest) and selinux_permissive (/sys/fs/selinux/enforce reads 0). An unlocked bootloader is also what developers and enthusiasts do on purpose: a false positive by design for those users. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a check did not run (detail partial; a device whose command line carries no boot-state token, or a denied read of either file, is UNKNOWN, never clean); NOT_DETECTED only when every check ran. Detail carries the fixed indicator codes and the partial codes only. Opt-in: never in defaultDetectors(), raspDetectors(), appIntegrityDetectors(), deviceThreatDetectors(), screenDetectors(), sessionDetectors(), instrumentationDetectors() nor injectionDetectors(): SignalsCollector.bootDetectors(). budgetMs is provisional (not measured on a device; no false-positive rate measured; whether untrusted_app may read both files was not checked on any device). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+        ),
+        CapabilityDefinition(
+            capabilityId = "app_virtualized",
+            version = "1.0.0",
+            description = "Android RASP (consultive, declared): is the app running inside a virtual container or clone host (the VirtualApp family and parallel-space style apps) instead of as its own installed package. Reads only what the app's own Context reports: the data directory is not the app's own under a normal data root, the code path sits inside a data directory or shared storage, or the package manager has no package with this name or gives it another uid than the running process. Sent as a result plus the fixed indicator codes, never a path, a package name or a uid.",
+            source = "client_observed",
+            supportedPlatforms = listOf("android"),
+            minSdk = 28,
+            supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
+            budgetMs = 3L,
+            limitations = "Declared by the app, not verified by the server and evadable: a container that rewrites what the Context reports (ApplicationInfo, PackageManager) returns a clean answer, and the OEM Dual Apps and work profile run as a separate Android user with a normal data directory and uid, so they are NOT detected (a limit, not a feature). NOT_DETECTED means only that these checks found nothing in this collection. Indicators (Context only, no hidden API, no NDK): data_dir_foreign (applicationInfo.dataDir is not exactly a known data root plus this package), source_dir_foreign (applicationInfo.sourceDir starts under /data/data, /data/user, /data/user_de, /storage, /sdcard or /mnt/sdcard: a container keeps the guest APK there) and uid_mismatch (PackageManager.getPackageUid has no package with this name, or returns a uid different from Process.myUid()). A device with an unusual data root (an OEM path outside the known list) is a false positive on data_dir_foreign. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a check did not run (detail partial); NOT_DETECTED only when every check ran. Detail carries the fixed indicator codes and the partial codes only. Opt-in: never in defaultDetectors(), raspDetectors(), appIntegrityDetectors(), deviceThreatDetectors(), screenDetectors(), sessionDetectors(), instrumentationDetectors(), injectionDetectors() nor bootDetectors(): SignalsCollector.virtualDetectors(). budgetMs is provisional (not measured on a device; no container was run; no false-positive rate measured). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
         ),
     )
 }

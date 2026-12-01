@@ -40,7 +40,8 @@ class SignalEventsTest {
 
     private val eventCapabilities = SignalsCatalog.RASP_CAPABILITY_IDS + SignalsCatalog.APP_INTEGRITY_CAPABILITY_IDS +
         SignalsCatalog.DEVICE_THREAT_CAPABILITY_IDS + SignalsCatalog.SCREEN_CAPABILITY_IDS +
-        SignalsCatalog.SESSION_CAPABILITY_IDS
+        SignalsCatalog.SESSION_CAPABILITY_IDS + SignalsCatalog.INSTRUMENTATION_CAPABILITY_IDS +
+        SignalsCatalog.INJECTION_CAPABILITY_IDS + SignalsCatalog.BOOT_CAPABILITY_IDS + SignalsCatalog.VIRTUAL_CAPABILITY_IDS
 
     @Test
     fun eventsAreEmittedOnTheFirstObservationAndOnEachStateChangeOnly() {
@@ -82,7 +83,7 @@ class SignalEventsTest {
         assertEquals(
             listOf("debugger", "debuggable_build", "developer_options", "root_artifacts", "emulator", "hook_framework_java",
                 "app_signer", "code_integrity", "installer_class", "accessibility_risk", "overlay", "ime_untrusted",
-                "synthetic_input", "known_malware", "screen_capture", "screen_shared", "location_mock", "call_active").sorted(),
+                "synthetic_input", "known_malware", "screen_capture", "screen_shared", "location_mock", "call_active", "native_instrumentation", "native_injection", "boot_integrity", "app_virtualized").sorted(),
             SignalsCatalog.EVENT_TYPES.values.sorted(),
         )
         // Every allowed code is a fixed lowercase identifier (never free text).

@@ -1,0 +1,9 @@
+# H-6 (D-22, lote w74): same fix as sdk/capacitor/.npmignore (see its comment) — an explicit list instead of relying
+# on nested .gitignore files under android/ and app/, which `npm pack` does not reliably read.
+app/
+example/
+node_modules/
+dist/
+android/build/
+android/.gradle/
+ios-bridge/.build/

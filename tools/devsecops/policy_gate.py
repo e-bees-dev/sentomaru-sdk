@@ -60,6 +60,10 @@ PRECEDENCE = ["internal-error", "usage", "exception-format", "profile-missing", 
               "exception-expired"]
 
 
+# The Cloudflare edge in front of *.sentomaru.com.br answers 403 to the default "Python-urllib/x.y" agent (seen 28/11/2026); a named agent passes. No secret in it.
+USER_AGENT = "sentomaru-ops/policy-gate"
+
+
 class GateError(Exception):
     def __init__(self, code, detail=""):
         super().__init__(code)
@@ -165,7 +169,8 @@ def walk_components(components):
 
 PURL = re.compile(r"^pkg:([A-Za-z0-9.+-]+)/(.+?)@([^?#]+)")
 ECOSYSTEMS = {"maven": "Maven", "pub": "Pub", "npm": "npm", "pypi": "PyPI", "nuget": "NuGet", "golang": "Go",
-              "cargo": "crates.io", "gem": "RubyGems", "composer": "Packagist", "hex": "Hex"}
+              "cargo": "crates.io", "gem": "RubyGems", "composer": "Packagist", "hex": "Hex",
+              "swift": "SwiftURL"}      # L16: Swift packages by URL (pkg:swift/github.com/org/name@1.2.3); cocoapods has no OSV ecosystem
 
 
 def normalize_name(ecosystem, name):
@@ -344,7 +349,7 @@ def api_client(base, retries=2, backoff=0.5):
                 time.sleep(backoff * attempt)
             request = urllib.request.Request(base.rstrip("/") + path, method=method,
                                              data=None if body is None else json.dumps(body).encode(),
-                                             headers={"Content-Type": "application/json"})
+                                             headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
             try:
                 with opener.open(request, timeout=20) as response:
                     data = response.read(MAX_INPUT + 1)

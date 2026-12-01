@@ -117,7 +117,7 @@ class UiShieldTest {
         assertTrue(Controls.byId("ui-shield", lab = true) === UiShieldControl)
         for (env in listOf(emptyMap(), mapOf("SENTOMARU_LAB" to "1"))) {
             val ids = JsonParser.parseString(run("controls", "--json", env = env).second).asJsonArray.map { it.asJsonObject.get("id").asString }
-            assertEquals("ui-shield", ids.last())
+            assertEquals(listOf("ui-shield", "device-signals"), ids.takeLast(2))
         }
         val profile = Profile.parse(profile("$runtime, ${shield()}").readBytes())
         assertEquals(listOf("runtime-injection", "ui-shield"), Controls.resolve(profile, ControlContext(LocalDate.of(2026, 11, 4))).map { it.first.id })

@@ -7,6 +7,7 @@
 #import <Capacitor/Capacitor.h>
 
 CAP_PLUGIN(SentomaruCapacitorPlugin, "Sentomaru",
+    CAP_PLUGIN_METHOD(call, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(initialize, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(state, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(reenrollmentReason, CAPPluginReturnPromise);

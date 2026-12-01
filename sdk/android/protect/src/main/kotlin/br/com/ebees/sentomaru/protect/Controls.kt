@@ -66,13 +66,15 @@ object Controls {
      * with the gate); D-16-lab-gate already closed, so a registered run refuses SENTOMARU_LAB=1 (`lab-gate-registered`)
      * and only the dry run and the lab run ever see the gate (the vendor's check cli pipeline docs check, LAB_READ_AFTER_D16).
      * G-10c: `ui-shield` (harden/50) joined it after the device proof (the vendor's run g10c device gate check); it only edits the manifest and does
-     * not read [ControlContext.lab]. It ships with build 0.6.0 (cli-v0.6.0 still to be published).
+     * not read [ControlContext.lab]. It ships with build 0.6.0 (cli-v0.6.0 published on 8/11/2026).
+     * `device-signals` (harden/60) joined it in build 0.6.4 (decided on 23/11/2026, out of the laboratory; the build is prepared
+     * and NOT published). It only edits the manifest and does not read [ControlContext.lab]; it collects nothing (see [DeviceSignalsControl]).
      */
-    val all: List<Control> = listOf(RuntimeInjection, NetworkSigning, BuildObfuscation, AssetEncryption, NetworkPinning, UiShieldControl)
+    val all: List<Control> = listOf(RuntimeInjection, NetworkSigning, BuildObfuscation, AssetEncryption, NetworkPinning, UiShieldControl, DeviceSignalsControl)
 
     /**
      * Controls behind the laboratory gate (`SENTOMARU_LAB=1`, not contractual): known only with the gate on, never
-     * listed by `controls`. Empty since D-14e, and again since G-10c. `network-pinning` was here from D-07b until its release in D-07f,
+     * listed by `controls`. Empty since D-14e, and again since G-10c; `device-signals` (20/11/2026) was here until build 0.6.4 (23/11/2026). `network-pinning` was here from D-07b until its release in D-07f,
      * `asset-encryption` from D-14c until its release in D-14e, and `ui-shield` from G-10a until its release in G-10c (build 0.6.0).
      */
     val laboratory: List<Control> = listOf()

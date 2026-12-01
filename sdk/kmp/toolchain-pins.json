@@ -1,0 +1,22 @@
+{
+  "_comment": "ADR 0005 option 1. SHA-256 of the archives the Kotlin Gradle plugin downloads into ~/.konan for macOS arm64 (the iOS targets build only on macOS). Computed 23/11/2026 by streaming each URL (nothing stored). Changing the Kotlin version of sdk/kmp/build.gradle.kts means new archives and new digests here (tools/devsecops/check_kmp_toolchain.py refuses a mismatch). The compiler bundle is the one Gradle resolves from Maven Central (kotlinNativeBundleConfiguration) and is ALSO verified by sdk/kmp/gradle/verification-metadata.xml; the GitHub Releases tarball has a different digest and is not what the plugin fetches.",
+  "kotlin": "2.2.10",
+  "host": "macos-aarch64",
+  "archives": [
+    {
+      "name": "kotlin-native-prebuilt-2.2.10-macos-aarch64.tar.gz",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-native-prebuilt/2.2.10/kotlin-native-prebuilt-2.2.10-macos-aarch64.tar.gz",
+      "sha256": "6f253c222ea64167de03a3cdd415f517cb3a181666f08c9badc11e92c95381d4"
+    },
+    {
+      "name": "libffi-3.3-1-macos-arm64.tar.gz",
+      "url": "https://download.jetbrains.com/kotlin/native/libffi-3.3-1-macos-arm64.tar.gz",
+      "sha256": "8ca0102ad5b626e8b1699f311ab098354a90154ea3e44951f28ebdd256862ba9"
+    },
+    {
+      "name": "llvm-19-aarch64-macos-essentials-75.tar.gz",
+      "url": "https://download.jetbrains.com/kotlin/native/resources/llvm/19-aarch64-macos/llvm-19-aarch64-macos-essentials-75.tar.gz",
+      "sha256": "ef15d12a8078bc9b72b7d2e953f7e8e956573176ff4e502323b9be42a976633a"
+    }
+  ]
+}

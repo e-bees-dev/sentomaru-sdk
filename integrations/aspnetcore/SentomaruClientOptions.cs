@@ -71,7 +71,7 @@ public sealed class SentomaruClientOptions
     public string? WorkloadToken { get; set; }
 
     /// <summary>
-    /// Strict HTTP timeout for every call but the enrollment (see <see cref="EnrollmentTimeout"/>). Defaults to 2 seconds.
+    /// Strict HTTP timeout for every call but the ones that verify an attestation chain (the enrollment, the reattestation and the enrollment of the transaction key; see <see cref="EnrollmentTimeout"/>). Defaults to 2 seconds.
     /// </summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(2);
 

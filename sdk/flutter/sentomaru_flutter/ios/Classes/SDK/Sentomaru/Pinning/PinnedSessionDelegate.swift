@@ -1,0 +1,1 @@
+../../../../../../../ios/Sources/Sentomaru/Pinning/PinnedSessionDelegate.swift

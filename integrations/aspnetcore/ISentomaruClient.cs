@@ -43,6 +43,22 @@ public interface ISentomaruClient
         Task.FromResult(SentomaruClientResult<SessionRenewalResponseDto>.Failure(501, "not-implemented"));
 
     /// <summary>
+    /// 4.21.0 (D-26): forwards the app's signed <c>offline_permit</c> request (POST offline-permits): 201 a permit. 403 <c>offline-disabled</c> while the
+    /// scope has not turned offline permits on, 409 <c>permit-open</c> while one is open. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<OfflinePermitResponseDto>> IssueOfflinePermitAsync(OfflineChainEnvelopeDto envelope,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<OfflinePermitResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// 4.21.0 (D-26): forwards the app's signed <c>offline_reconcile</c> request (POST offline-permits/reconciliations): 200 the verdict, also when the
+    /// chain is rejected. 404 <c>permit-unknown</c>, 410 <c>permit-expired</c>. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<OfflineReconciliationResponseDto>> ReconcileOfflineAsync(OfflineChainEnvelopeDto envelope,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<OfflineReconciliationResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
     /// 4.9.0 (D-12b): forwards step 1 of the app's signed reattestation (POST reattestations/challenges): the server
     /// answers the single-use challenge for the app's ephemeral key. Default: not supported.
     /// </summary>
@@ -114,6 +130,46 @@ public interface ISentomaruClient
     Task<SentomaruClientResult<WebEvaluationResponseDto>> EvaluateWebAsync(WebEvaluationRequestDto request,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(SentomaruClientResult<WebEvaluationResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// Web enforce (contracts/web/web-evaluation-v2.md, decision of 30/11/2026; not published): the same call with the opt-in of <paramref name="options"/>. With
+    /// <see cref="WebEvaluationOptions.AcceptEnforce"/> the header <c>Sentomaru-Web-Contract: 2</c> is sent and an enforced challenge answer is accepted
+    /// (<see cref="WebEvaluationResponseDto.IsEnforced"/>); the server answers it only when the scope's active web policy is in mode active, an enforced rule matched and the
+    /// server switch is on, and answers the advisory v1 shape otherwise. Act on it only with a step the consumer already has, never refuse the operation, and fail open on
+    /// every other outcome. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebEvaluationResponseDto>> EvaluateWebAsync(WebEvaluationRequestDto request, WebEvaluationOptions options,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebEvaluationResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// 4.25.0 (W-06, contracts/web/web-session-routes-v1.md): <c>POST web/session-keys</c> with the scoped workload credential: registers the PUBLIC key the
+    /// page generated for one session. 201 <c>registered</c>, 200 <c>same</c>; 400 web-key-format, 409 web-session-has-other-key, web-subject-key-limit,
+    /// web-session-scope-limit. Advisory channel; needs a Sentomaru with migration 0137. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebSessionKeyResponseDto>> RegisterWebSessionKeyAsync(WebSessionKeyRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebSessionKeyResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// 4.25.0: <c>DELETE web/session-keys/{sessionRef}</c>: removes the session's key and its pending values (logout, data subject request). True when a key
+    /// was removed; 404 web-session-key-unknown when there was none. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<bool>> DeleteWebSessionKeyAsync(string sessionRef, CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<bool>.Failure(501, "not-implemented"));
+
+    /// <summary>4.25.0: <c>POST web/session-nonces</c>: a single-use nonce (5 min) for the next signature of the session. 404 session-key-unknown. Default: not supported.</summary>
+    Task<SentomaruClientResult<WebSessionNonceResponseDto>> IssueWebSessionNonceAsync(string sessionRef,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebSessionNonceResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// 4.25.0: <c>POST web/session-proofs</c>: Sentomaru checks the signed request the backend forwards (build it with <see cref="SentomaruWebSession.ProofFrom"/>)
+    /// and spends the nonce. The answer is advisory; an answer without <c>advisory: true</c> and a state is 502 invalid-response. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebSessionProofResponseDto>> CheckWebSessionProofAsync(WebSessionProofRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebSessionProofResponseDto>.Failure(501, "not-implemented"));
 
     /// <summary>
     /// 4.13.0 (fase E): <c>POST consumer/heartbeat</c> with the scoped workload credential: what the consumer says it turned on. Informational; the 204 carries

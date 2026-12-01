@@ -14,6 +14,12 @@ enum ServerAnswer {
         guard let body, let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return "" }
         return object["code"] as? String ?? ""
     }
+
+    /// The JSON `attestationReason` member of a refusal (the 422 `hardware-not-proven` body); "" when absent or not a string.
+    static func attestationReason(_ body: Data?) -> String {
+        guard let body, let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return "" }
+        return object["attestationReason"] as? String ?? ""
+    }
 }
 
 /// Sends the signed enrollment and renewal built by the client (the Swift twin of the Flutter plugin's
@@ -27,6 +33,23 @@ public final class SentomaruTransport: Sendable {
     static let sessionUnavailable = "session-unavailable"
     static let installationSuspended = "installation-suspended"
     static let predecessorInvalid = "predecessor-invalid"
+
+    /// Same shape and purpose as the Android/hybrid-core `safeServerCode` (issue Sentomaru#401): the server's own
+    /// refusal code, kept only when it is this bounded kebab-case token; free text (a proxy's page, anything else)
+    /// is discarded.
+    static func safeServerCode(_ raw: String) -> String? {
+        guard raw.count >= 3, raw.count <= 64, let first = raw.first, first.isASCII, first.isLowercase, first.isLetter else { return nil }
+        for c in raw.dropFirst() where !(c == "-" || (c.isASCII && c.isNumber) || (c.isASCII && c.isLowercase && c.isLetter)) { return nil }
+        return raw
+    }
+
+    /// The server's own `attestationReason` of a 422, kept only as a bounded snake_case token (same rule as the
+    /// Android/hybrid-core `safeAttestationReason`): anything else (free text, a proxy page) is discarded.
+    static func safeAttestationReason(_ raw: String) -> String? {
+        guard raw.count >= 3, raw.count <= 64, let first = raw.first, first.isASCII, first.isLowercase, first.isLetter else { return nil }
+        for c in raw.dropFirst() where !(c == "_" || (c.isASCII && c.isNumber) || (c.isASCII && c.isLowercase && c.isLetter)) { return nil }
+        return raw
+    }
 
     let allowedHosts: Set<String>
     let session: URLSession
@@ -110,7 +133,8 @@ public final class SentomaruTransport: Sendable {
         }
         let code = ServerAnswer.code(body)
         if status == 401 && code == predecessorInvalid { throw SentomaruError.reenrollmentRefused }
-        throw SentomaruError.serverRejected(rejection(status: status, serverCode: code))
+        throw SentomaruError.serverRejected(rejection(status: status, serverCode: code), serverCode: safeServerCode(code),
+                                            attestationReason: safeAttestationReason(ServerAnswer.attestationReason(body)))
     }
 
     /// Renewal: 403 `session-unavailable` = `enrollmentRequired` (the grant is dropped), 403 `installation-suspended`
@@ -118,7 +142,7 @@ public final class SentomaruTransport: Sendable {
     public static func mapRenewal(status: Int, body: Data?) throws -> RenewedGrant {
         let code = status == 403 ? ServerAnswer.code(body) : ""
         if code == sessionUnavailable { throw SentomaruError.enrollmentRequired }
-        if code == installationSuspended { throw SentomaruError.serverRejected(.SUSPENDED) }
+        if code == installationSuspended { throw SentomaruError.serverRejected(.SUSPENDED, serverCode: safeServerCode(code)) }
         guard status == 200, let body, let text = String(data: body, encoding: .utf8) else {
             throw SentomaruError.invalidRequest(.PARAMS)
         }
@@ -149,24 +173,32 @@ public final class SentomaruURLSession: Sendable {
     let session: URLSession
     /// D-10e: collects the snapshot signed in `x-sentomaru-signals` when the request has none; nil = no signals.
     let signals: SignalsCollector?
+    /// Geo: the opt-in `x-sentomaru-location` header (unsigned); nil = off, the default.
+    let location: SentomaruLocationSharing?
 
     /// `signals` (D-10e), off by default like the Android OkHttp interceptor (review R M2): pass `SignalsCollector()` to
     /// collect the six catalog 1.0.0 capabilities anew for every signature (a resend after renewal too) and sign them, so
     /// a policy with `sensitiveOperations` sees them instead of `SIGNALS_MISSING`. nil (the default) sends no snapshot
     /// unless the request carries one.
+    ///
+    /// `location` (geo rule), off by default: pass `SentomaruLocationSharing.system()` and the signed requests carry the
+    /// unsigned header `x-sentomaru-location` with the approximate position, only while the app holds the location
+    /// permission. The SDK never asks for it. See the SDK location guide delivered with the integrator documentation.
     public init(client: SentomaruClient, transport: SentomaruTransport? = nil,
-                configuration: URLSessionConfiguration = .default, signals: SignalsCollector? = nil) {
+                configuration: URLSessionConfiguration = .default, signals: SignalsCollector? = nil,
+                location: SentomaruLocationSharing? = nil) {
         self.client = client
         self.transport = transport ?? SentomaruTransport(config: client.config)
         self.session = URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
         self.signals = signals
+        self.location = location
     }
 
     /// A copy of `request` with the Sentomaru headers, signed for `operation`. The caller may set
     /// `x-sentomaru-operation-id` and `x-sentomaru-signals` (signed when present); `content-type`, when set, must be
     /// exactly `application/json` (it is set when absent). Any other `x-sentomaru-*` or signature header is refused.
     /// D-10e: without a caller `x-sentomaru-signals` and with a `signals` collector, its snapshot goes in it, signed (H3).
-    public func signed(_ request: URLRequest, operation: String) async throws -> URLRequest {
+    public func signed(_ request: URLRequest, operation: String, expectedSession: String? = nil) async throws -> URLRequest {
         guard let url = request.url else { throw SentomaruError.invalidRequest(.TARGET_URI) }
         guard request.httpBodyStream == nil else { throw SentomaruError.invalidRequest(.PARAMS) }
         var optional: [String: String] = [:]
@@ -190,9 +222,14 @@ public final class SentomaruURLSession: Sendable {
             optional[Profile.signalsHeader] = try signals.snapshot().headerValue()
         }
         let message = try await client.sign(method: request.httpMethod ?? "GET", targetURI: url.absoluteString,
-                                            operation: operation, body: request.httpBody ?? Data(), optional: optional)
+                                            operation: operation, body: request.httpBody ?? Data(), optional: optional,
+                                            expectedSession: expectedSession)
         var out = request
         for (name, value) in message.headers { out.setValue(value, forHTTPHeaderField: name) }
+        // Geo (opt-in): added after signing, outside Signature-Input; a position read anew for every signature.
+        if let location {
+            out.setValue(location.headerValue(for: operation), forHTTPHeaderField: SentomaruLocationHeader.name)
+        }
         // No body on the wire when the signed body is empty (a GET carries none; the digest is of the empty body).
         out.httpBody = message.body.isEmpty ? nil : message.body
         return out
@@ -203,11 +240,16 @@ public final class SentomaruURLSession: Sendable {
     /// original 403. The grant is marked stale first (as the OkHttp interceptor does), so a renewal that cannot run now
     /// still happens before the next signed request.
     public func data(for request: URLRequest, operation: String) async throws -> (Data, HTTPURLResponse) {
-        var (data, response) = try await send(try await signed(request, operation: operation))
-        if response.statusCode == 403, Self.sessionExpired(response, data), (try? await client.canRenewNow()) == true {
-            try? await client.markGrantStale()
-            if (try? await client.renew(send: transport.renew)) != nil {
-                (data, response) = try await send(try await signed(request, operation: operation))
+        let first = try await signed(request, operation: operation)
+        let signedSession = first.value(forHTTPHeaderField: "x-sentomaru-session")
+        var (data, response) = try await send(first)
+        // LIFE-02: an answer to a request signed with an older grant (a logout or an account switch happened meanwhile)
+        // marks, renews and resends nothing: the refusal goes back to the caller.
+        if response.statusCode == 403, Self.sessionExpired(response, data), (try? await client.sessionId()) == signedSession,
+           (try? await client.canRenewNow()) == true {
+            if let renewed = try? await client.renewAfterExpiry(signedSession: signedSession, send: transport.renew),
+               let again = try? await signed(request, operation: operation, expectedSession: renewed.sessionId) {
+                (data, response) = try await send(again)
             }
         }
         return (data, response)

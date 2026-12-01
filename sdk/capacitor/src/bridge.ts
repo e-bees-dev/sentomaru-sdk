@@ -13,7 +13,19 @@ const toBase64 = (bytes: Uint8Array): string => {
   for (const b of bytes) binary += String.fromCharCode(b);
   return btoa(binary);
 };
-const fromBase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+// Canonical RFC 4648 section 4 only (contract: "a reader refuses any other text as ChannelError"): standard alphabet, padding, no whitespace,
+// no non-zero trailing bits. `atob` alone would accept whitespace, missing padding and non-zero trailing bits.
+const fromBase64 = (text: string): Uint8Array => {
+  if (typeof text !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(text)) {
+    throw new SentomaruError('ChannelError', 'bytes: not canonical Base64');
+  }
+  const pad = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0;
+  if (pad > 0 && (BASE64_ALPHABET.indexOf(text[text.length - pad - 1]) & (pad === 2 ? 0x0f : 0x03)) !== 0) {
+    throw new SentomaruError('ChannelError', 'bytes: non-zero trailing bits in Base64');
+  }
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+};
 
 export function createSentomaru(native: NativeSentomaru) {
   async function call<T>(method: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -46,7 +58,7 @@ export function createSentomaru(native: NativeSentomaru) {
       rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests,
     }),
     sessionId: () => call<string | null>('sessionId'),
-    renewSession: () => call<string>('renewSession'),
+    renewSession: (expectedSessionId?: string) => call<string>('renewSession', { expectedSessionId }),
     reattestationDue: () => call<boolean>('reattestationDue'),
     reattestIfDue: (strongBox?: boolean) => call<ReattestationOutcome>('reattestIfDue', { strongBox }),
     reattest: (strongBox?: boolean) => call<ReattestationOutcome>('reattest', { strongBox }),

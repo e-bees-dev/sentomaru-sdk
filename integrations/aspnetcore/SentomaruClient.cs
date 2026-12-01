@@ -153,6 +153,48 @@ public sealed class SentomaruClient : ISentomaruClient
         }
     }
 
+    public Task<SentomaruClientResult<OfflinePermitResponseDto>> IssueOfflinePermitAsync(OfflineChainEnvelopeDto envelope,
+        CancellationToken cancellationToken = default) =>
+        PostOfflineAsync<OfflinePermitResponseDto>("offline-permits", envelope,
+            v => v.PermitId != Guid.Empty && v.ChainSeed.Length > 0 && v.MaxItems is >= 1 and <= 128 && v.ValidUntil > v.IssuedAt,
+            cancellationToken);
+
+    public Task<SentomaruClientResult<OfflineReconciliationResponseDto>> ReconcileOfflineAsync(OfflineChainEnvelopeDto envelope,
+        CancellationToken cancellationToken = default) =>
+        PostOfflineAsync<OfflineReconciliationResponseDto>("offline-permits/reconciliations", envelope,
+            v => v.ToVerdict() is not null, cancellationToken);
+
+    private async Task<SentomaruClientResult<T>> PostOfflineAsync<T>(string endpoint, OfflineChainEnvelopeDto envelope,
+        Func<T, bool> valid, CancellationToken cancellationToken) where T : class
+    {
+        var path = _options.BuildScopedPath(endpoint);
+        try
+        {
+            using var response = await PostJsonStrictAsync(path, envelope, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                var value = await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken);
+                if (value is null || !valid(value))
+                    return SentomaruClientResult<T>.Failure(502, "invalid-response",
+                        message: "Upstream offline response missing or invalid required contract fields");
+                return SentomaruClientResult<T>.Success(value, (int)response.StatusCode);
+            }
+
+            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<T>.Failure((int)response.StatusCode, code, reason);
+        }
+        catch (Exception ex) when (IsTransientException(ex))
+        {
+            _logger.LogWarning(ex, "Transient error calling Sentomaru offline endpoint {Path}", path);
+            return SentomaruClientResult<T>.Failure(503, "store-unavailable", message: ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected error calling Sentomaru offline endpoint {Path}", path);
+            return SentomaruClientResult<T>.Failure(500, "internal-error", message: ex.Message);
+        }
+    }
+
     public Task<SentomaruClientResult<ReattestationChallengeResponseDto>> IssueReattestationChallengeAsync(
         ReattestationEnvelopeDto envelope, CancellationToken cancellationToken = default) =>
         PostReattestationAsync<ReattestationChallengeResponseDto>("reattestations/challenges", envelope,
@@ -169,7 +211,10 @@ public sealed class SentomaruClient : ISentomaruClient
         var path = _options.BuildScopedPath(endpoint);
         try
         {
-            using var response = await PostJsonStrictAsync(path, envelope, cancellationToken);
+            // The reattestation itself verifies the attestation chain, like the enrollment: it has the enrollment's deadline. The challenge
+            // is a plain issue and keeps Timeout.
+            using var response = await PostJsonStrictAsync(path, envelope, cancellationToken,
+                endpoint == "reattestations" ? _options.EnrollmentDeadline : null);
             if (response.IsSuccessStatusCode)
             {
                 var value = await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken);
@@ -234,7 +279,9 @@ public sealed class SentomaruClient : ISentomaruClient
         var path = _options.BuildScopedPath(endpoint);
         try
         {
-            using var response = await PostJsonStrictAsync(path, envelope, cancellationToken);
+            // The enrollment of the transaction key verifies the attestation chain: the enrollment's deadline; the other routes keep Timeout.
+            using var response = await PostJsonStrictAsync(path, envelope, cancellationToken,
+                endpoint == "transaction-keys" ? _options.EnrollmentDeadline : null);
             if (response.IsSuccessStatusCode) return await success(response);
             var (code, reason) = await ParseErrorAsync(response, cancellationToken);
             return SentomaruClientResult<T>.Failure((int)response.StatusCode, code, reason) with { RetryAfterSeconds = RetryAfter(response) };
@@ -293,19 +340,31 @@ public sealed class SentomaruClient : ISentomaruClient
         }
     }
 
-    public async Task<SentomaruClientResult<WebEvaluationResponseDto>> EvaluateWebAsync(WebEvaluationRequestDto request,
+    public Task<SentomaruClientResult<WebEvaluationResponseDto>> EvaluateWebAsync(WebEvaluationRequestDto request,
+        CancellationToken cancellationToken = default) => EvaluateWebCoreAsync(request, acceptEnforce: false, cancellationToken);
+
+    public Task<SentomaruClientResult<WebEvaluationResponseDto>> EvaluateWebAsync(WebEvaluationRequestDto request, WebEvaluationOptions options,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return EvaluateWebCoreAsync(request, options.AcceptEnforce, cancellationToken);
+    }
+
+    private async Task<SentomaruClientResult<WebEvaluationResponseDto>> EvaluateWebCoreAsync(WebEvaluationRequestDto request, bool acceptEnforce,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         var path = _options.BuildScopedPath("web/evaluations");
         try
         {
-            using var response = await PostJsonStrictAsync(path, request, cancellationToken);
+            using var response = await PostJsonStrictAsync(path, request, cancellationToken, header: acceptEnforce ? ("Sentomaru-Web-Contract", "2") : null);
             if (response.IsSuccessStatusCode)
             {
                 var value = await response.Content.ReadFromJsonAsync<WebEvaluationResponseDto>(JsonOptions, cancellationToken);
-                // The route is always advisory and shadow: an answer that says otherwise is not this contract and is never handed on.
-                return value is null || !value.Advisory || value.Mode != "shadow" || string.IsNullOrEmpty(value.Recommendation)
+                // The advisory shape (v1) is always valid. The enforced shape (v2) only to a call that asked for it, and only exactly a step-up challenge: any other
+                // answer that is not advisory shadow is not this contract and is never handed on.
+                var advisory = value is { Advisory: true, Mode: "shadow" } && !string.IsNullOrEmpty(value.Recommendation);
+                return value is null || !(advisory || (acceptEnforce && value.IsEnforced))
                     ? SentomaruClientResult<WebEvaluationResponseDto>.Failure(502, "invalid-response",
                         message: "Upstream web evaluation missing required contract fields")
                     : SentomaruClientResult<WebEvaluationResponseDto>.Success(value, (int)response.StatusCode);
@@ -323,6 +382,84 @@ public sealed class SentomaruClient : ISentomaruClient
         {
             _logger.LogError(ex, "Unexpected error calling Sentomaru web evaluation {Path}", path);
             return SentomaruClientResult<WebEvaluationResponseDto>.Failure(500, "internal-error", message: ex.Message);
+        }
+    }
+
+    public Task<SentomaruClientResult<WebSessionKeyResponseDto>> RegisterWebSessionKeyAsync(WebSessionKeyRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return PostWebSessionAsync<WebSessionKeyRequestDto, WebSessionKeyResponseDto>("web/session-keys", request,
+            value => value.Outcome is "registered" or "same", cancellationToken);
+    }
+
+    public Task<SentomaruClientResult<WebSessionNonceResponseDto>> IssueWebSessionNonceAsync(string sessionRef,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(sessionRef);
+        return PostWebSessionAsync<object, WebSessionNonceResponseDto>("web/session-nonces", new { sessionRef },
+            value => !string.IsNullOrEmpty(value.Nonce) && value.ExpiresInSeconds > 0, cancellationToken);
+    }
+
+    public Task<SentomaruClientResult<WebSessionProofResponseDto>> CheckWebSessionProofAsync(WebSessionProofRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return PostWebSessionAsync<WebSessionProofRequestDto, WebSessionProofResponseDto>("web/session-proofs", request,
+            value => value.Advisory && value.State is "no-key-registered" or "no-proof-presented" or "verified" or "refused", cancellationToken);
+    }
+
+    public async Task<SentomaruClientResult<bool>> DeleteWebSessionKeyAsync(string sessionRef, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(sessionRef);
+        var path = _options.BuildScopedPath("web/session-keys/" + Uri.EscapeDataString(sessionRef));
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Delete, path, null, _options.Timeout, cancellationToken);
+            if (response.IsSuccessStatusCode) return SentomaruClientResult<bool>.Success(true, (int)response.StatusCode);
+            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, reason);
+        }
+        catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Sentomaru unavailable deleting a web session key at {Path}", path);
+            return SentomaruClientResult<bool>.Failure(503, "store-unavailable", message: ex.Message);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Unexpected error deleting a web session key at {Path}", path);
+            return SentomaruClientResult<bool>.Failure(500, "internal-error", message: ex.Message);
+        }
+    }
+
+    // 4.25.0: the three W-06 routes share one shape: strict JSON body, an answer checked against the contract, failures as the other web calls report them.
+    private async Task<SentomaruClientResult<TResponse>> PostWebSessionAsync<TRequest, TResponse>(string route, TRequest body, Func<TResponse, bool> valid,
+        CancellationToken cancellationToken) where TResponse : class
+    {
+        var path = _options.BuildScopedPath(route);
+        try
+        {
+            using var response = await PostJsonStrictAsync(path, body, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                var value = await response.Content.ReadFromJsonAsync<TResponse>(JsonOptions, cancellationToken);
+                return value is null || !valid(value)
+                    ? SentomaruClientResult<TResponse>.Failure(502, "invalid-response", message: $"Upstream {route} missing required contract fields")
+                    : SentomaruClientResult<TResponse>.Success(value, (int)response.StatusCode);
+            }
+
+            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<TResponse>.Failure((int)response.StatusCode, code, reason);
+        }
+        catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Sentomaru unavailable during {Route} at {Path}", route, path);
+            return SentomaruClientResult<TResponse>.Failure(503, "store-unavailable", message: ex.Message);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Unexpected error calling Sentomaru {Route} at {Path}", route, path);
+            return SentomaruClientResult<TResponse>.Failure(500, "internal-error", message: ex.Message);
         }
     }
 
@@ -547,21 +684,23 @@ public sealed class SentomaruClient : ISentomaruClient
         string path,
         T value,
         CancellationToken cancellationToken,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        (string Name, string Value)? header = null)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions);
         var content = new ByteArrayContent(bytes);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        return await SendAsync(HttpMethod.Post, path, content, timeout ?? _options.Timeout, cancellationToken);
+        return await SendAsync(HttpMethod.Post, path, content, timeout ?? _options.Timeout, cancellationToken, header);
     }
 
     // 4.8.0: HttpClient.Timeout is the longest deadline plus 1 s (ClientTimeout); each call cancels at its own first. The response is
     // buffered (ResponseContentRead) inside the deadline. A deadline that fires is a TimeoutException (transient), as
     // the HttpClient's own timeout was; the caller's cancellation still propagates as cancellation.
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, HttpContent? content, TimeSpan timeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, (string Name, string Value)? header = null)
     {
         using var request = new HttpRequestMessage(method, path) { Content = content };
+        if (header is { } extra) request.Headers.TryAddWithoutValidation(extra.Name, extra.Value);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (SentomaruClientOptions.Bounded(timeout)) deadline.CancelAfter(timeout);
         try

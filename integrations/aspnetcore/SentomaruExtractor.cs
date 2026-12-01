@@ -34,7 +34,8 @@ public static class SentomaruExtractor
         "signature-input",
         "x-sentomaru-signals",
         "x-sentomaru-operation-id", // 3.1.0 (J-01f): signed business operation id, the same on every retry
-        "x-sentomaru-tx-signature" // 4.11.0 (D-25): transaction signature (presence of a person at signing time)
+        "x-sentomaru-tx-signature", // 4.11.0 (D-25): transaction signature (presence of a person at signing time)
+        "x-sentomaru-location" // 4.22.0 (geo): the coordinate the app declares; read by the server only for conditions.geo, never stored
     };
 
     /// <summary>

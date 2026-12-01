@@ -1,0 +1,13 @@
+{
+  "name": "Sentomaru.Unity.Tests.Editor",
+  "rootNamespace": "Sentomaru.Unity.Tests",
+  "references": ["Sentomaru.Hybrid", "Sentomaru.Unity", "Sentomaru.Unity.Editor", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"],
+  "versionDefines": []
+}

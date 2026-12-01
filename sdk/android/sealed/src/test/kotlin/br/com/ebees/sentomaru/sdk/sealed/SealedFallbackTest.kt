@@ -101,4 +101,22 @@ class SealedFallbackTest {
         assertEquals("format-unsupported",
             code { assets.string("saudacao", allowPlainFallback = true, plainStringsPath = f["path"] as String) })
     }
+
+    // F1 of the review (decision of 30/11/2026): the fallback counts only in a debuggable build.
+    @Test
+    fun `the fallback is honoured only when requested and the build is debuggable`() {
+        assertEquals(true, fallbackAllowed(requested = true, debuggable = true))
+        assertEquals(false, fallbackAllowed(requested = true, debuggable = false))
+        assertEquals(false, fallbackAllowed(requested = false, debuggable = true))
+        assertEquals(false, fallbackAllowed(requested = false, debuggable = false))
+    }
+
+    @Test
+    fun `a release build asking for the fallback refuses a plain file as not-sealed`() {
+        val release = fallbackAllowed(requested = true, debuggable = false)
+        assertEquals("not-sealed", code { unsealed().bytes(rules, release) })
+        assertEquals("not-sealed", code { unsealed().string("saudacao", release, strings) })
+        val debug = fallbackAllowed(requested = true, debuggable = true)
+        assertArrayEquals(File(sampleAssets, "d14b/regras.json").readBytes(), unsealed().bytes(rules, debug))
+    }
 }

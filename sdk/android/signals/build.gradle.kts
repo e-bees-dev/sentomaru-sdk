@@ -35,6 +35,9 @@ android {
             test.inputs.file(bridge)
             test.systemProperty("sentomaru.hybridBridgeVectors", bridge.absolutePath)
             // D-12c: the code_integrity hash is checked against the shared D-12a vectors.
+            val behavior = rootProject.file("../../contracts/sdk/behavior-aggregate-vectors-v1.json")
+            test.inputs.file(behavior)
+            test.systemProperty("sentomaru.behaviorVectors", behavior.absolutePath)
             val vectors = rootProject.file("../../contracts/shield/code-digests-v1-vectors.json")
             test.inputs.file(vectors)
             test.systemProperty("sentomaru.codeDigestVectors", vectors.absolutePath)

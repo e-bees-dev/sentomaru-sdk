@@ -1,0 +1,50 @@
+// Copied verbatim into the generated app project by plugin.xml's `<framework ... type="gradleReference">` and applied from its
+// root build.gradle: a flat Cordova app has no Gradle module to inherit these from (unlike Capacitor/RN's own module-level
+// inclusion), so the plugin.xml source-file copy needs the same dependencies the standalone module declares
+// (android/build.gradle.kts) repeated here. sentomaruSdkVersion MUST match that file's; test/plugin-xml.test.js checks it.
+//
+// The local Maven repository of the SDK. `cordova plugin add <folder>` COPIES the plugin into the app, so this file cannot know where
+// the Sentomaru checkout is: there is no default. The app build names the repository with SENTOMARU_SDK_REPO (or
+// -Psentomaru.sdkRepo, the same names the Capacitor, React Native and Flutter modules accept), and an absent or empty repository
+// stops the build here, naming the fix, instead of the later "Could not find br.com.ebees.sentomaru:core" (K2).
+def sentomaruSdkVersion = "1.0.0-rc.1"
+def sentomaruSdkRepo = {
+    def override = rootProject.findProperty("sentomaru.sdkRepo") ?: System.getenv("SENTOMARU_SDK_REPO")
+    def fix = "Build it first: cd <Sentomaru>/sdk/android && ./gradlew publishAllPublicationsToLocalRepoRepository, then run the build with " +
+        "SENTOMARU_SDK_REPO=<Sentomaru>/sdk/android/build/repo (absolute path; or -Psentomaru.sdkRepo)."
+    if (!override) {
+        throw new GradleException("Sentomaru SDK ${sentomaruSdkVersion}: the repository is not set. " + fix)
+    }
+    def dir = new File(override as String)
+    def marker = new File(dir, "br/com/ebees/sentomaru/sdk/${sentomaruSdkVersion}/sdk-${sentomaruSdkVersion}.aar")
+    if (!marker.isFile()) {
+        throw new GradleException("Sentomaru SDK ${sentomaruSdkVersion} not found in ${dir.canonicalPath}. " + fix)
+    }
+    dir.canonicalPath
+}.call()
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = uri(sentomaruSdkRepo) } }
+        filter { includeGroup("br.com.ebees.sentomaru") }
+    }
+}
+
+dependencies {
+    implementation "br.com.ebees.sentomaru:sdk:${sentomaruSdkVersion}"
+    implementation "br.com.ebees.sentomaru:signals:${sentomaruSdkVersion}"
+    implementation "br.com.ebees.sentomaru:core:${sentomaruSdkVersion}"
+    implementation "br.com.ebees.sentomaru:sealed:${sentomaruSdkVersion}"
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+}
+
+// R8 (a release build with minifyEnabled): Cordova creates plugin classes by NAME from config.xml (Class.forName), and this plugin's
+// sources are compiled into the app, not into an AAR, so no consumer rule travels with them: without a keep rule R8 removes
+// SentomaruPlugin as unused ("ClassNotFoundException" at the first call). The fragment writes the rule and hands it to every build type;
+// it only matters when the app turns minify on.
+def sentomaruProguard = new File(project.buildDir, "sentomaru-cordova-proguard.pro")
+sentomaruProguard.parentFile.mkdirs()
+// Cordova's own engine classes are created by name too (CordovaWebViewImpl -> SystemWebViewEngine), and CordovaLib ships no consumer rule:
+// without the first line a minified Cordova app dies at start-up with "Failed to create webview" (NoSuchMethodException on the engine).
+sentomaruProguard.text = "-keep class org.apache.cordova.** { *; }\n-keep class * extends org.apache.cordova.CordovaPlugin { <init>(); }\n"
+android.buildTypes.all { proguardFile sentomaruProguard }

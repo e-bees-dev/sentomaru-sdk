@@ -4,6 +4,8 @@ import com.android.apksig.ApkSigner
 import com.android.apksig.KeyConfig
 import com.google.gson.JsonObject
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.io.FilterOutputStream
 import java.io.OutputStream
 import java.nio.file.Files
@@ -26,6 +28,7 @@ class ApkEdit internal constructor(internal val zip: ZipFile, val entries: List<
     internal var manifestChanged = false
         private set
     internal val additions = mutableListOf<Pair<String, Pair<String, ByteArray>>>()
+    internal val removed = LinkedHashSet<String>()
     internal val evidence = LinkedHashMap<String, Map<String, String>>()
 
     internal val manifest: Axml
@@ -35,9 +38,21 @@ class ApkEdit internal constructor(internal val zip: ZipFile, val entries: List<
     internal fun manifestEdited() { manifestChanged = true }
 
     internal fun add(after: String, name: String, bytes: ByteArray) {
-        if (after !in names || name in names || additions.any { it.second.first == name })
+        if (after !in names || (name in names && name !in removed) || additions.any { it.second.first == name })
             throw ProtectException(ErrorCode.INTERNAL, "apk addition $name")
         additions += after to (name to bytes)
+    }
+
+    /**
+     * Marks the existing source entry [name] not to be copied (asset-encryption removes the originals it sealed). An
+     * absent, directory, already removed entry or the manifest is a defect of the control (`internal-error`). An addition
+     * anchored on a removed entry is still written at its place.
+     */
+    internal fun remove(name: String) {
+        val entry = entries.firstOrNull { it.name == name }
+        if (entry == null || entry.isDirectory || name in removed || name == ApkInjector.MANIFEST)
+            throw ProtectException(ErrorCode.INTERNAL, "apk removal $name")
+        removed += name
     }
 }
 
@@ -49,16 +64,19 @@ class ApkEdit internal constructor(internal val zip: ZipFile, val entries: List<
  * `zipalign` (4 bytes for stored entries, 16 KiB for stored `.so`) so a stored `resources.arsc` and native libraries still
  * load, and it is signed by the caller's `finish` (apksig v2/v3). It is validated by reading the result again (the
  * manifest facts and a complete zip) before it is moved into `<out>`; on any failure nothing is left there.
- * No other control (`asset-encryption`, `network-pinning`) edits an APK in this build: they answer `control-failed`.
+ * `asset-encryption` seals the marked `assets/` files of the APK (no `assets.pb`, no `base/` prefix). `network-pinning` does not
+ * edit an APK in this build (it needs the resource table of the APK, `resources.arsc`): it answers `control-failed`.
  */
 object ApkInjector {
     internal const val MANIFEST = "AndroidManifest.xml"
     private const val FIXED_TIME = 315_619_200_000L
+    private const val DOS_UPPER_BOUND = 4_354_819_199_000L // 2107-12-31T23:59:59Z, the last DOS second
     private val DEX = Regex("""classes(\d*)\.dex""")
     private val V1_SIGNATURE = Regex("""META-INF/([^/]+\.(SF|RSA|DSA|EC)|MANIFEST\.MF)""", RegexOption.IGNORE_CASE)
     private const val ALIGN_STORED = 4
     private const val ALIGN_NATIVE = 16384
     private const val PADDING_ID = 0xD935
+    private const val PADDING_MIN = 6
 
     /** Test seam: called after each entry is written (a failure here must leave nothing in `<out>`). */
     internal var afterEntry: (String) -> Unit = {}
@@ -78,6 +96,7 @@ object ApkInjector {
             }
             validate(temp, steps)
             finish(temp)
+            checkAlignment(temp, "apk alignment after signing")
             val sha = sha256(temp)
             val size = temp.length()
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
@@ -105,8 +124,13 @@ object ApkInjector {
                 ZipOutputStream(counting).use { out ->
                     for (entry in entries) {
                         if (entry.isDirectory || V1_SIGNATURE.matches(entry.name)) continue
+                        if (entry.name in edit.removed) {
+                            for ((after, added) in edit.additions) if (after == entry.name)
+                                put(out, counting, ZipEntry(added.first).apply { time = FIXED_TIME }, added.second.inputStream())
+                            continue
+                        }
                         if (entry.name == MANIFEST && manifest != null) {
-                            put(out, counting, ZipEntry(MANIFEST).apply { time = entry.time }, manifest.inputStream())
+                            put(out, counting, ZipEntry(MANIFEST).apply { time = dosTime(entry.time) }, manifest.inputStream())
                         } else {
                             budget -= maxOf(entry.size, 0L)
                             if (budget < 0) throw ProtectException(ErrorCode.INPUT_TOO_LARGE, "entries above 2 GiB inflated")
@@ -122,9 +146,16 @@ object ApkInjector {
         }
     }
 
+    /**
+     * The entry time inside the DOS range (1980-01-01 to 2107-12-31). A time outside it makes `ZipOutputStream` add an
+     * extended-timestamp extra (0x5455) to the local header, which moves the data after the padding was computed and
+     * breaks the alignment; [FIXED_TIME] (1980-01-01) is used instead.
+     */
+    private fun dosTime(time: Long): Long = if (time < FIXED_TIME || time > DOS_UPPER_BOUND) FIXED_TIME else time
+
     /** A copy of the source entry's header: a stored one keeps its size and CRC (checked by ZipOutputStream on close). */
     private fun source(entry: ZipEntry): ZipEntry = ZipEntry(entry.name).apply {
-        time = entry.time
+        time = dosTime(entry.time)
         if (entry.method == ZipEntry.STORED) {
             method = ZipEntry.STORED
             size = entry.size
@@ -139,10 +170,12 @@ object ApkInjector {
             val alignment = if (entry.name.endsWith(".so")) ALIGN_NATIVE else ALIGN_STORED
             val dataStart = counting.count + 30 + entry.name.toByteArray(Charsets.UTF_8).size
             var padding = ((alignment - dataStart % alignment) % alignment).toInt()
-            if (padding in 1..3) padding += alignment // an extra field is at least 4 bytes
+            // The extra is a header (4 bytes) and the alignment value (2 bytes), like zipalign writes it: at least 6 bytes.
+            while (padding in 1 until PADDING_MIN) padding += alignment
             if (padding > 0) entry.extra = ByteArray(padding).also {
                 it[0] = (PADDING_ID and 0xff).toByte(); it[1] = (PADDING_ID shr 8).toByte()
                 it[2] = ((padding - 4) and 0xff).toByte(); it[3] = ((padding - 4) shr 8).toByte()
+                it[4] = (alignment and 0xff).toByte(); it[5] = (alignment shr 8).toByte()
             }
         }
         out.putNextEntry(entry)
@@ -160,8 +193,10 @@ object ApkInjector {
 
     /**
      * The result read again: a complete zip, the manifest facts of what the steps changed, contiguous DEX, and every
-     * stored entry at its alignment. There is no APK validator in this CLI like bundletool for a bundle: this is the
-     * same reader the input went through plus the checks that the rewrite itself could break.
+     * stored entry at its alignment ([checkAlignment], read from the central directory). There is no APK validator in
+     * this CLI like bundletool for a bundle: this is the same reader the input went through plus the checks that the
+     * rewrite itself could break. The alignment is checked again after the caller's `finish` (signing), which can lay
+     * the entries out again.
      */
     private fun validate(file: File, steps: List<Pair<Control, JsonObject>>) {
         try {
@@ -169,13 +204,50 @@ object ApkInjector {
                 val dex = zip.entries().toList().mapNotNull { e -> DEX.matchEntire(e.name)?.groupValues?.get(1)?.let { if (it.isEmpty()) 1 else it.toInt() } }.sorted()
                 if (dex != (1..dex.size).toList()) throw ProtectException(ErrorCode.CONTROL_FAILED, "non-contiguous DEX in the output")
                 val facts = ArtifactReader.binaryManifest(ArtifactReader.entry(zip, MANIFEST))
+                if (steps.any { it.first.id == AssetEncryption.id } && zip.getEntry(AssetEncryption.HEADER) == null)
+                    throw ProtectException(ErrorCode.CONTROL_FAILED, "asset-encryption: the sealed header is not in the output")
                 if (steps.any { it.first.id == RuntimeInjection.id } && !facts.declaresSentomaruProvider)
                     throw ProtectException(ErrorCode.CONTROL_FAILED, "runtime-injection: the provider is not in the output manifest")
             }
+            checkAlignment(file)
         } catch (e: ProtectException) {
             throw ProtectException(ErrorCode.CONTROL_FAILED, "${steps.joinToString("+") { it.first.id }}: apk validation (${e.detail})")
         } catch (e: Exception) {
             throw ProtectException(ErrorCode.CONTROL_FAILED, "${steps.joinToString("+") { it.first.id }}: apk validation (${e.javaClass.simpleName})")
+        }
+    }
+
+    /**
+     * Every stored entry's data starts at a multiple of 4 bytes, and of 16 KiB for a `.so`: the offsets are read from the
+     * central directory and the local headers, not from what the writer computed. Fails with `control-failed`.
+     */
+    internal fun checkAlignment(file: File, what: String = "apk validation") {
+        try {
+            val bytes = file.readBytes()
+            val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            var eocd = bytes.size - 22
+            while (eocd >= 0 && b.getInt(eocd) != 0x06054b50) eocd--
+            if (eocd < 0) throw ProtectException(ErrorCode.CONTROL_FAILED, "$what: no end of central directory")
+            var at = b.getInt(eocd + 16)
+            repeat(b.getShort(eocd + 10).toInt() and 0xffff) {
+                if (b.getInt(at) != 0x02014b50) throw ProtectException(ErrorCode.CONTROL_FAILED, "$what: bad central directory")
+                val method = b.getShort(at + 10).toInt()
+                val nameLength = b.getShort(at + 28).toInt() and 0xffff
+                val extraLength = b.getShort(at + 30).toInt() and 0xffff
+                val commentLength = b.getShort(at + 32).toInt() and 0xffff
+                val local = b.getInt(at + 42)
+                val name = String(bytes, at + 46, nameLength, Charsets.UTF_8)
+                if (method == 0) {
+                    val data = local.toLong() + 30 + (b.getShort(local + 26).toInt() and 0xffff) + (b.getShort(local + 28).toInt() and 0xffff)
+                    val alignment = if (name.endsWith(".so")) ALIGN_NATIVE else ALIGN_STORED
+                    if (data % alignment != 0L) throw ProtectException(ErrorCode.CONTROL_FAILED, "$what: stored entry $name is not aligned to $alignment bytes")
+                }
+                at += 46 + nameLength + extraLength + commentLength
+            }
+        } catch (e: ProtectException) {
+            throw e
+        } catch (e: Exception) {
+            throw ProtectException(ErrorCode.CONTROL_FAILED, "$what: alignment unreadable (${e.javaClass.simpleName})")
         }
     }
 
@@ -262,6 +334,21 @@ object ApkInjector {
         return changes
     }
 
+    /** `device-signals`' step: one meta-data in the init provider. */
+    internal fun deviceSignals(edit: ApkEdit, detectors: List<String>): List<Change> {
+        val doc = edit.manifest
+        val ns = androidNs(doc)
+        val spans = doc.spans()
+        val providerSpan = spans.firstOrNull { (e, s) -> s.depth == 2 && doc.string(e.name) == "provider" && nameOf(doc, e, ns) == RuntimeInjection.PROVIDER }
+            ?.second ?: throw ProtectException(ErrorCode.INTERNAL, "device-signals: the init provider is not in the manifest")
+        if (spans.any { (e, s) -> s.depth == 3 && s.start > providerSpan.start && s.end < providerSpan.end &&
+                doc.string(e.name) == "meta-data" && nameOf(doc, e, ns) == DeviceSignalsControl.KEY })
+            throw ProtectException(ErrorCode.APP_INCOMPATIBLE, "the app already declares the device-signals configuration")
+        doc.insertBefore(providerSpan.end, metaData(doc, ns, DeviceSignalsControl.KEY, detectors.joinToString(",")))
+        edit.manifestEdited()
+        return listOf(Change("manifest.meta-data.added", "device-signals"))
+    }
+
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
@@ -296,7 +383,9 @@ object ApkSignerKeystore {
         try {
             val config = ApkSigner.SignerConfig.Builder("sentomaru", KeyConfig.Jca(entry.privateKey), chain).build()
             ApkSigner.Builder(listOf(config)).setInputApk(file).setOutputApk(signed).setMinSdkVersion(minSdk)
-                .setV1SigningEnabled(false).setV2SigningEnabled(true).setV3SigningEnabled(true).build().sign()
+                .setV1SigningEnabled(false).setV2SigningEnabled(true).setV3SigningEnabled(true)
+                // The injector already aligned the stored entries (4 bytes, 16 KiB for .so); apksig must not re-lay them out.
+                .setAlignmentPreserved(true).build().sign()
             Files.move(signed.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } catch (e: ProtectException) {
             throw e

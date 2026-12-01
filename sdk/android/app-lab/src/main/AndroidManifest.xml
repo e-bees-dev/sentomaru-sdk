@@ -2,6 +2,8 @@
 <!-- Lab-only: one empty activity (foreground host for the F-07 proof). Hosts instrumented tests for :signer and the F-07 proof (location permission is declared here only; the SDK never requests it). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Lab-only: native_instrumentation frida_port opens a local TCP socket; without INTERNET the connect is refused and the check is partial. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
         android:label="Sentomaru Lab">

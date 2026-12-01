@@ -1,0 +1,9 @@
+# H-6 (D-22, lote w74): `npm pack` here does not reliably read the nested .gitignore files under android/ and
+# example/ (confirmed: a dry run packed example/node_modules and example/dist into the tarball, 1982 files/17 MB).
+# An .npmignore replaces that inference with an explicit list; it is read instead of .gitignore, not in addition.
+example/
+node_modules/
+dist/
+android/build/
+android/.gradle/
+ios-bridge/.build/

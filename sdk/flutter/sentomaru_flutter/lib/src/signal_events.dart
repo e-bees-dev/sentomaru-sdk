@@ -4,7 +4,7 @@ import 'models.dart';
 
 /// D-15c: the family of a [SentomaruSignalEvent].
 enum SentomaruSignalEventKind {
-  /// A signal the app itself collected (D-15a, Android only).
+  /// A signal the app itself collected (D-15a on Android; on iOS the three baseline ids of [SentomaruSignalEventsCatalog.iosEventTypes]).
   signal('signal'),
 
   /// A closed code a consumer answered to a SIGNED request (D-15b).
@@ -103,8 +103,8 @@ class SentomaruSignalEvent {
       case 'signal':
         final id = raw['capabilityId'];
         if (id is! String) return null;
-        final type = SentomaruSignalEventsCatalog.eventTypes[id];
-        final allowed = SentomaruSignalEventsCatalog.eventReasonCodes[id];
+        final type = SentomaruSignalEventsCatalog.eventTypes[id] ?? SentomaruSignalEventsCatalog.iosEventTypes[id];
+        final allowed = SentomaruSignalEventsCatalog.eventReasonCodes[id] ?? SentomaruSignalEventsCatalog.iosEventReasonCodes[id];
         if (type == null || allowed == null || raw['type'] != type) return null;
         final version = raw['capabilityVersion'];
         final catalogVersion = raw['catalogVersion'];
@@ -178,6 +178,10 @@ abstract final class SentomaruSignalEventsCatalog {
     'screen_shared': 'screen_shared',
     'location_mock': 'location_mock',
     'call_active': 'call_active',
+    'native_instrumentation': 'native_instrumentation',
+    'native_injection': 'native_injection',
+    'boot_integrity': 'boot_integrity',
+    'app_virtualized': 'app_virtualized',
   };
 
   static const eventReasonCodes = <String, Set<String>>{
@@ -208,6 +212,25 @@ abstract final class SentomaruSignalEventsCatalog {
     'screen_shared': {'presentation_display', 'secondary_display', 'screen_recording', 'partial', 'timeout'},
     'location_mock': {'mock_flagged', 'clean', 'no_permission', 'no_fix', 'partial', 'timeout'},
     'call_active': {'cellular', 'communication', 'none', 'partial', 'timeout'},
+    'native_instrumentation': {
+      'tracer_attached', 'frida_map', 'hook_map', 'frida_thread', 'frida_port', 'partial', 'timeout',
+    },
+    'native_injection': {'ld_preload', 'foreign_lib', 'app_data_lib', 'memfd_lib', 'partial', 'timeout'},
+    'boot_integrity': {'bootloader_unlocked', 'boot_state_custom', 'selinux_permissive', 'partial', 'timeout'},
+    'app_virtualized': {'data_dir_foreign', 'source_dir_foreign', 'uid_mismatch', 'partial', 'timeout'},
+  };
+
+  /// iOS (Swift `SentomaruSignalEvents`): the three baseline ids the plugin bridge collects.
+  static const iosEventTypes = <String, String>{
+    'root_indicated': 'root_indicated',
+    'debug_attached': 'debug_attached',
+    'emulator_detected': 'emulator_detected',
+  };
+
+  static const iosEventReasonCodes = <String, Set<String>>{
+    'root_indicated': {'jb_path', 'sandbox_write', 'hooking_library', 'partial'},
+    'debug_attached': {'debugger_connected', 'partial'},
+    'emulator_detected': {'partial'},
   };
 }
 

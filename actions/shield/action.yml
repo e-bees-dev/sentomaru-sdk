@@ -1,0 +1,518 @@
+# Sentomaru Shield in ONE step (plano 37, docs/plano-final/37-devsecops-simplificar-onboarding-ci.md; guide in
+# docs/devsecops/ACAO_UNICA.md). Three inputs (scope, app-file, signing) and no Sentomaru secret in the client's CI:
+#
+#   permissions: { contents: read, id-token: write, attestations: write }
+#   - uses: e-bees-dev/sentomaru-shield@<sha>   # v1
+#     with: { scope: org/app/env, app-file: build/app/outputs/flutter-apk/app-release.apk, signing: private }
+#
+# What it does, in order: (1) the tools and the CLI of release cli-v<cli-version> of release-repository, verified by
+# their GitHub artifact attestation (gh attestation verify: the distribution repository, its release workflow, its main
+# branch, a GitHub-hosted runner), or by the release-key SHA-256 pin when `release-key-sha256` is given (Q4 fallback);
+# (2) the protect profile: a file of the repository, or the scope's profile by id from the server; (3) the CycloneDX
+# SBOM (`sentomaru sbom`: Gradle + pub); (4) the policy gate (profile, SBOM, OSV); (5) `sentomaru protect --dry-run`,
+# with no credential and no key; (6) the signing key, when there is one, written once to the runner temp directory;
+# (7) `sentomaru protect`, a real registered run that signs in the same job; (8) the key wiped (`if: always()`);
+# (9) `sentomaru declare` of the final artifact (POST /shield/builds + /shield/sboms), except in `private`;
+# (10) `actions/attest` of the artifact with the SBOM. Your build, the dry run, the protect and the signature are one
+# job (plano 37 etapa 5, atrito A11): the key never travels between jobs.
+#
+# Credential: the CLI exchanges the job's GitHub OIDC token (audience `sentomaru`) for a short shield-builder credential
+# of the scope (POST /v1/auth/ci/token, provisional contract); SENTOMARU_BUILDER_TOKEN in the step env still wins, for
+# CIs without OIDC. Signing modes: `private` (default) returns the protected artifact UNSIGNED: sign it with your own
+# step and register the final digest with `e-bees-dev/sentomaru-shield/declare` (this repository: actions/shield/declare);
+# `keystore` re-signs inside the job (key-alias input; the keystore as SENTOMARU_KEYSTORE_B64 in the step env, or a
+# file in the keystore input; passwords SENTOMARU_KEYSTORE_PASSWORD and SENTOMARU_KEY_PASSWORD in the step env) and
+# declares; `play` protects an AAB and declares it with the Play App Signing certificate (play-cert-sha256): Google
+# signs what installs, and the AAB is signed here with your UPLOAD key only when you give one (same inputs as keystore),
+# otherwise it is returned unsigned for your own upload signing step. `transit` signs an AAB in the same run with a
+# NON-EXPORTABLE RSA key of YOUR OpenBao Transit (`sentomaru protect --sign openbao`): the job's GitHub OIDC token logs in
+# to your OpenBao role (audience openbao-audience, default the address), every RSA operation is a Transit sign call, and
+# no key file exists in the job; the openbao-* inputs carry no secret (address, role, mount/key, the PUBLIC certificate of
+# the key). AAB only (an APK is refused); the runner must reach your OpenBao over HTTPS. No key is ever echoed.
+#
+# This file is copied byte for byte to the public distribution repository (distribution/sentomaru-shield/action.yml); the
+# copy has a `.sentomaru-dist` marker and downloads the tools from its release instead of reading ../../tools.
+name: Sentomaru Shield
+description: Protect, register and attest an Android build with Sentomaru in one step (GitHub OIDC, no stored secret).
+branding:
+  icon: shield
+  color: blue
+inputs:
+  scope:
+    description: The Sentomaru scope, org/app/env (for example ebees/ecommerce/hml)
+    required: true
+  app-file:
+    description: The built APK or AAB to protect
+    required: true
+  signing:
+    description: 'private (default: returned unsigned, you sign and run the declare action) | keystore (re-signed here) | play (AAB for Play App Signing) | transit (AAB signed by your OpenBao Transit key)'
+    required: false
+    default: private
+  profile:
+    description: >-
+      The protect profile: a path to a protect-profile v1 file of the repository, or an id of the scope's profile on the
+      server (default "default"; fetched with the CI credential).
+    required: false
+    default: default
+  shield-profile:
+    description: Id of the Shield profile the build is declared against (default the protect profile id)
+    required: false
+    default: ""
+  api:
+    description: Sentomaru API base URL
+    required: false
+    default: https://api.sentomaru.com.br
+  project:
+    description: Project directory for the SBOM (pubspec.yaml makes it a Flutter project; otherwise Android Gradle)
+    required: false
+    default: .
+  sbom:
+    description: An SBOM (CycloneDX JSON) the build already produced; empty generates one with `sentomaru sbom`
+    required: false
+    default: ""
+  build-version:
+    description: Declared build version (default the versionCode of the artifact)
+    required: false
+    default: ""
+  keystore:
+    description: >-
+      signing: keystore (or play with an upload key). Path of a keystore file (PKCS12/JKS) an earlier step prepared.
+      Prefer SENTOMARU_KEYSTORE_B64 in the step env: the Action writes it once to the runner temp directory and wipes it
+      at the end of its run; a file given here is yours to delete.
+    required: false
+    default: ""
+  key-alias:
+    description: 'signing: keystore (or play with an upload key). Key alias'
+    required: false
+    default: ""
+  play-cert-sha256:
+    description: 'signing: play only. SHA-256 of the Play App Signing certificate (Play Console, App integrity)'
+    required: false
+    default: ""
+  openbao-addr:
+    description: 'signing: transit only. https URL of YOUR OpenBao (no path)'
+    required: false
+    default: ""
+  openbao-role:
+    description: 'signing: transit only. The JWT role of your OpenBao that trusts this job''s GitHub OIDC token'
+    required: false
+    default: ""
+  openbao-transit:
+    description: 'signing: transit only. <mount>/<key> of the non-exportable RSA Transit key'
+    required: false
+    default: ""
+  openbao-cert:
+    description: 'signing: transit only. Path of the PUBLIC certificate (PEM) of the Transit key, kept in the repository (sentomaru protect openbao-certificate makes it)'
+    required: false
+    default: ""
+  openbao-cacert:
+    description: 'signing: transit only. Optional CA bundle (PEM) of your OpenBao TLS; empty uses the system roots'
+    required: false
+    default: ""
+  openbao-audience:
+    description: 'signing: transit only. Optional audience of the OIDC token for OpenBao; empty uses the OpenBao address'
+    required: false
+    default: ""
+  min-severity:
+    description: Policy gate threshold (low | medium | high | critical)
+    required: false
+    default: high
+  attest:
+    description: '"true" (default) emits a GitHub artifact attestation with the SBOM (needs attestations: write)'
+    required: false
+    default: "true"
+  cli-version:
+    description: The CLI release to use (cli-v<version> of release-repository); the default is the one this Action release was tested with
+    required: false
+    default: 0.6.4
+  release-repository:
+    description: Public distribution repository of the CLI and the tools (attestation identity)
+    required: false
+    default: e-bees-dev/sentomaru-shield
+  release-key-sha256:
+    description: >-
+      Fallback (Q4): verify the CLI by the release-key SHA-256 pin (cosign) instead of the attestation. Empty (default)
+      uses the GitHub attestation.
+    required: false
+    default: ""
+  out:
+    description: Working directory for the outputs and reports
+    required: false
+    default: build/sentomaru
+outputs:
+  protected-file:
+    description: The protected artifact (unsigned in private mode, and in play mode without an upload key)
+    value: ${{ steps.protect.outputs.file }}
+  build-id:
+    description: Id of the build record in the Shield registry (empty in private mode until the declare action runs)
+    value: ${{ steps.declare.outputs.build-id }}
+  profile-digest:
+    description: SHA-256 of the protect profile applied (the server's profile, or the repository file)
+    value: ${{ steps.profile.outputs.sha256 }}
+  sbom-file:
+    description: The SBOM declared (CycloneDX JSON)
+    value: ${{ steps.sbom.outputs.file }}
+runs:
+  using: composite
+  steps:
+    - name: Inputs
+      id: inputs
+      shell: bash
+      env:
+        SCOPE: ${{ inputs.scope }}
+        APP: ${{ inputs.app-file }}
+        SIGNING: ${{ inputs.signing }}
+        KEYSTORE: ${{ inputs.keystore }}
+        KEY_ALIAS: ${{ inputs.key-alias }}
+        PLAY: ${{ inputs.play-cert-sha256 }}
+        OUT: ${{ inputs.out }}
+        CLI_VERSION: ${{ inputs.cli-version }}
+        BAO_ADDR_IN: ${{ inputs.openbao-addr }}
+        BAO_ROLE_IN: ${{ inputs.openbao-role }}
+        BAO_TRANSIT_IN: ${{ inputs.openbao-transit }}
+        BAO_CERT_IN: ${{ inputs.openbao-cert }}
+        BAO_CACERT_IN: ${{ inputs.openbao-cacert }}
+      run: |
+        set -euo pipefail
+        [[ "$SCOPE" =~ ^[a-z0-9_-]{2,32}/[a-z0-9_-]{2,32}/[a-z0-9_-]{2,32}$ ]] || { echo "::error::scope must be org/app/env"; exit 2; }
+        [[ -f "$APP" ]] || { echo "::error::app-file not found: $APP"; exit 2; }
+        [[ "$CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::cli-version must be x.y.z"; exit 2; }
+        # The signing key, if any: SENTOMARU_KEYSTORE_B64 (step env, written once by the "Signing key" step) or the
+        # keystore input (a file). Only presence is tested here; the value is never printed.
+        key=""
+        [[ -n "${SENTOMARU_KEYSTORE_B64:-}" ]] && key=env
+        if [[ -n "$KEYSTORE" ]]; then
+          [[ -z "$key" ]] || { echo "::error::give the keystore once: SENTOMARU_KEYSTORE_B64 or the keystore input, not both"; exit 2; }
+          key=file
+        fi
+        case "$SIGNING" in
+          private) key="" ;;
+          keystore)
+            [[ -n "$key" && -n "$KEY_ALIAS" ]] || { echo "::error::signing: keystore needs key-alias and the keystore (SENTOMARU_KEYSTORE_B64 in the step env, or the keystore input)"; exit 2; } ;;
+          play)
+            [[ "$APP" == *.aab ]] || { echo "::error::signing: play needs an AAB"; exit 2; }
+            [[ "$(printf '%s' "$PLAY" | tr -d ':' | tr 'A-F' 'a-f')" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::signing: play needs play-cert-sha256"; exit 2; }
+            if [[ -n "$key" || -n "$KEY_ALIAS" ]]; then
+              [[ -n "$key" && -n "$KEY_ALIAS" ]] || { echo "::error::signing: play with an upload key needs key-alias and the keystore"; exit 2; }
+            fi ;;
+          transit)
+            # The key stays in your OpenBao: no keystore may come with it, and only an AAB is signed this way.
+            [[ -z "$key" && -z "$KEY_ALIAS" ]] || { echo "::error::signing: transit takes no keystore and no key-alias"; exit 2; }
+            [[ "$APP" == *.aab ]] || { echo "::error::signing: transit signs an AAB only (an APK needs keystore or private)"; exit 2; }
+            [[ "$BAO_ADDR_IN" =~ ^https://[^/?#@[:space:]]+/?$ ]] || { echo "::error::signing: transit needs openbao-addr (https, no path)"; exit 2; }
+            [[ -n "$BAO_ROLE_IN" ]] || { echo "::error::signing: transit needs openbao-role"; exit 2; }
+            [[ "$BAO_TRANSIT_IN" =~ ^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*$ ]] || { echo "::error::signing: transit needs openbao-transit as <mount>/<key>"; exit 2; }
+            [[ -f "$BAO_CERT_IN" ]] || { echo "::error::signing: transit needs openbao-cert (the public certificate file of the key)"; exit 2; }
+            [[ -z "$BAO_CACERT_IN" || -f "$BAO_CACERT_IN" ]] || { echo "::error::openbao-cacert not found: $BAO_CACERT_IN"; exit 2; }
+            [[ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -n "${SENTOMARU_OPENBAO_JWT:-}" ]] \
+              || { echo "::error::signing: transit logs in to OpenBao with the job's OIDC token: add 'permissions: id-token: write'"; exit 2; } ;;
+          *) echo "::error::signing must be private, keystore, play or transit"; exit 2 ;;
+        esac
+        if [[ -n "$key" ]]; then
+          [[ "$key" != file || -f "$KEYSTORE" ]] || { echo "::error::keystore not found: $KEYSTORE"; exit 2; }
+          [[ -n "${SENTOMARU_KEYSTORE_PASSWORD:-}" ]] || { echo "::error::the keystore needs SENTOMARU_KEYSTORE_PASSWORD in the step env"; exit 2; }
+        fi
+        if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" && -z "${SENTOMARU_BUILDER_TOKEN:-}" ]]; then
+          echo "::error::no CI credential: add 'permissions: id-token: write' to the job (GitHub OIDC), or SENTOMARU_BUILDER_TOKEN to the step env"
+          exit 2
+        fi
+        mkdir -p "$OUT"
+        { echo "out=$(cd "$OUT" && pwd)"; echo "key-source=$key"; } >> "$GITHUB_OUTPUT"
+
+    - name: Tools (this repository, or the attested release bundle)
+      id: tools
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ inputs.release-repository }}
+        CLI_VERSION: ${{ inputs.cli-version }}
+      run: |
+        set -euo pipefail
+        if [[ ! -f "$GITHUB_ACTION_PATH/.sentomaru-dist" && -f "$GITHUB_ACTION_PATH/../../tools/devsecops/policy_gate.py" ]]; then
+          # Monorepo or sentomaru-sdk checkout: the tools beside the Action, pinned by the same commit SHA.
+          echo "root=$(cd "$GITHUB_ACTION_PATH/../.." && pwd)" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        # Distribution repository: the tools bundle of the same release, trusted only after its attestation.
+        work="$RUNNER_TEMP/sentomaru-tools-$GITHUB_RUN_ID-$RANDOM"
+        mkdir -p "$work/dl" "$work/root"
+        bundle="sentomaru-shield-tools-$CLI_VERSION.tar.gz"
+        gh release download "cli-v$CLI_VERSION" --repo "$REPO" --pattern "$bundle" --dir "$work/dl"
+        gh attestation verify "$work/dl/$bundle" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" \
+          --source-ref refs/heads/main --deny-self-hosted-runners > /dev/null \
+          || { echo "::error::tools bundle not attested by $REPO"; exit 1; }
+        tar -xzf "$work/dl/$bundle" -C "$work/root" --no-same-owner --no-same-permissions
+        [[ -f "$work/root/tools/devsecops/policy_gate.py" ]] || { echo "::error::tools bundle malformed"; exit 1; }
+        echo "root=$work/root" >> "$GITHUB_OUTPUT"
+
+    - name: CLI (attestation, or the release-key pin)
+      id: cli
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ROOT: ${{ steps.tools.outputs.root }}
+        REPO: ${{ inputs.release-repository }}
+        CLI_VERSION: ${{ inputs.cli-version }}
+        KEY_SHA256: ${{ inputs.release-key-sha256 }}
+      run: |
+        set -euo pipefail
+        dist="$RUNNER_TEMP/sentomaru-dist-$GITHUB_RUN_ID-$RANDOM"
+        dest="$RUNNER_TEMP/sentomaru-cli-$GITHUB_RUN_ID-$RANDOM"
+        errors="$RUNNER_TEMP/sentomaru-cli-$GITHUB_RUN_ID-$RANDOM.err"
+        mkdir -p "$dist"
+        if [[ -z "$KEY_SHA256" ]]; then
+          gh release download "cli-v$CLI_VERSION" --repo "$REPO" --pattern "sentomaru-protect-$CLI_VERSION.zip" --dir "$dist"
+          if ! launcher=$(python3 "$ROOT/tools/devsecops/unpack_attested_cli.py" --zip "$dist/sentomaru-protect-$CLI_VERSION.zip" \
+            --version "$CLI_VERSION" --repository "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" --dest "$dest" 2> "$errors"); then
+            echo "::error::cli-distribution-not-verified:$(tail -n 1 "$errors" | tr -cd 'a-z0-9:-')"; exit 1
+          fi
+        else
+          # Fallback: the four signed files and the public key, judged by verify_cli.py (pinned cosign and key).
+          gh release download "cli-v$CLI_VERSION" --repo "$REPO" --dir "$dist" --pattern "sentomaru-protect-$CLI_VERSION.zip" \
+            --pattern SHA256SUMS --pattern statement.json --pattern signature.sigstore.json --pattern 'shield-cli-release-*.pub'
+          key=$(ls "$dist"/shield-cli-release-*.pub | head -1)
+          cosign="$RUNNER_TEMP/sentomaru-cosign-$RANDOM/cosign"
+          mkdir -p "$(dirname "$cosign")"
+          curl -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-amd64 -o "$cosign"
+          chmod +x "$cosign"
+          if ! launcher=$(python3 "$ROOT/tools/devsecops/verify_cli.py" --dist "$dist" --version "$CLI_VERSION" --key "$key" \
+            --key-sha256 "$KEY_SHA256" --cosign "$cosign" \
+            --cosign-sha256 4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71 --dest "$dest" 2> "$errors"); then
+            echo "::error::cli-distribution-not-verified:$(tail -n 1 "$errors" | tr -cd 'a-z0-9:-')"; exit 1
+          fi
+        fi
+        echo "launcher=$launcher" >> "$GITHUB_OUTPUT"
+        # The declare action of the same job reuses this verified CLI instead of downloading it again.
+        echo "SENTOMARU_SHIELD_CLI=$launcher" >> "$GITHUB_ENV"
+
+    - name: Protect profile
+      id: profile
+      shell: bash
+      env:
+        LAUNCHER: ${{ steps.cli.outputs.launcher }}
+        PROFILE: ${{ inputs.profile }}
+        SCOPE: ${{ inputs.scope }}
+        SHIELD_PROFILE: ${{ inputs.shield-profile }}
+        OUT: ${{ steps.inputs.outputs.out }}
+        SENTOMARU_API: ${{ inputs.api }}
+      run: |
+        set -euo pipefail
+        if [[ -f "$PROFILE" ]]; then
+          file="$PROFILE"
+        else
+          file="$OUT/protect-profile.json"
+          rm -f "$file"
+          "$LAUNCHER" profile fetch --scope "$SCOPE" --id "$PROFILE" --out "$file" > /dev/null
+        fi
+        sha=$(sha256sum "$file" | cut -d' ' -f1)
+        id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["profileId"])' "$file")
+        { echo "file=$file"; echo "sha256=$sha"; echo "shield-id=${SHIELD_PROFILE:-$id}"; } >> "$GITHUB_OUTPUT"
+
+    - name: Dry run (no credential, no key)
+      id: dry-run
+      shell: bash
+      env:
+        LAUNCHER: ${{ steps.cli.outputs.launcher }}
+        APP: ${{ inputs.app-file }}
+        PROFILE: ${{ steps.profile.outputs.file }}
+        OUT: ${{ steps.inputs.outputs.out }}
+      run: |
+        set -euo pipefail
+        # The plan of every control on this artifact, before a run is opened on the API and before the key exists on
+        # disk. It replaces the dry-run job of the old two-job pipelines (atrito A11).
+        rm -rf "$OUT/dry-run" && mkdir -p "$OUT/dry-run"
+        "$LAUNCHER" protect --dry-run --input "$APP" --profile "$PROFILE" --sign none --out "$OUT/dry-run" > /dev/null
+
+    - name: SBOM
+      id: sbom
+      shell: bash
+      env:
+        LAUNCHER: ${{ steps.cli.outputs.launcher }}
+        GIVEN: ${{ inputs.sbom }}
+        PROJECT: ${{ inputs.project }}
+        OUT: ${{ steps.inputs.outputs.out }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$GIVEN" ]]; then
+          [[ -f "$GIVEN" ]] || { echo "::error::sbom not found: $GIVEN"; exit 2; }
+          echo "file=$GIVEN" >> "$GITHUB_OUTPUT"
+        else
+          "$LAUNCHER" sbom --project "$PROJECT" --out "$OUT/sbom.cdx.json"
+          echo "file=$OUT/sbom.cdx.json" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Policy gate (profile, SBOM, OSV)
+      shell: bash
+      env:
+        ROOT: ${{ steps.tools.outputs.root }}
+        PROFILE: ${{ steps.profile.outputs.file }}
+        PROFILE_SHA256: ${{ steps.profile.outputs.sha256 }}
+        SBOM: ${{ steps.sbom.outputs.file }}
+        MIN: ${{ inputs.min-severity }}
+        OUT: ${{ steps.inputs.outputs.out }}
+      run: |
+        set -euo pipefail
+        venv="$RUNNER_TEMP/sentomaru-policy-gate-$GITHUB_RUN_ID-$RANDOM"
+        python3 -m venv "$venv"
+        "$venv/bin/python" -m pip install -q --disable-pip-version-check --require-hashes \
+          -r "$ROOT/tools/devsecops/policy-gate.requirements.lock"
+        code=0
+        "$venv/bin/python" "$ROOT/tools/devsecops/policy_gate.py" --profile "$PROFILE" --profile-sha256 "$PROFILE_SHA256" \
+          --sbom "$SBOM" --out "$OUT/policy" --min-severity "$MIN" --osv-api || code=$?
+        if [[ "$code" != 0 ]]; then
+          decided=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("code") or "")' "$OUT/policy/policy-report.json" 2>/dev/null | tr -cd 'a-z-' || true)
+          echo "::error::policy-gate:${decided}"; exit "$code"
+        fi
+
+    - name: Signing key (written once, for this run only)
+      id: key
+      if: steps.inputs.outputs.key-source == 'env'
+      shell: bash
+      run: |
+        set -euo pipefail
+        umask 077
+        dir=$(mktemp -d "$RUNNER_TEMP/sentomaru-key-XXXXXXXX")
+        # The directory goes out first, so the cleanup step finds it even if the decode fails.
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+        if ! printf '%s' "$SENTOMARU_KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$dir/signing.keystore" 2> /dev/null \
+          || [[ ! -s "$dir/signing.keystore" ]]; then
+          echo "::error::SENTOMARU_KEYSTORE_B64 is not a base64 keystore"; exit 2
+        fi
+        echo "file=$dir/signing.keystore" >> "$GITHUB_OUTPUT"
+
+    - name: sentomaru protect
+      id: protect
+      shell: bash
+      env:
+        LAUNCHER: ${{ steps.cli.outputs.launcher }}
+        APP: ${{ inputs.app-file }}
+        PROFILE: ${{ steps.profile.outputs.file }}
+        SIGNING: ${{ inputs.signing }}
+        KEY_SOURCE: ${{ steps.inputs.outputs.key-source }}
+        KEYSTORE: ${{ steps.key.outputs.file || inputs.keystore }}
+        KEY_ALIAS: ${{ inputs.key-alias }}
+        BAO_ADDR_IN: ${{ inputs.openbao-addr }}
+        BAO_ROLE_IN: ${{ inputs.openbao-role }}
+        BAO_TRANSIT_IN: ${{ inputs.openbao-transit }}
+        BAO_CERT_IN: ${{ inputs.openbao-cert }}
+        BAO_CACERT_IN: ${{ inputs.openbao-cacert }}
+        BAO_AUDIENCE_IN: ${{ inputs.openbao-audience }}
+        OUT: ${{ steps.inputs.outputs.out }}
+        SENTOMARU_API: ${{ inputs.api }}
+      run: |
+        set -euo pipefail
+        rm -rf "$OUT/protect" && mkdir -p "$OUT/protect"
+        args=(protect --input "$APP" --profile "$PROFILE" --out "$OUT/protect")
+        # keystore, or play with an upload key: signed here, in the same run that protects. transit: signed by the
+        # client's OpenBao Transit key in the same run (no key file). Otherwise unsigned.
+        if [[ "$SIGNING" == transit ]]; then
+          args+=(--sign openbao --openbao-addr "$BAO_ADDR_IN" --openbao-role "$BAO_ROLE_IN" --openbao-transit "$BAO_TRANSIT_IN" --openbao-key "$BAO_CERT_IN")
+          [[ -n "$BAO_CACERT_IN" ]] && args+=(--openbao-cacert "$BAO_CACERT_IN")
+          [[ -n "$BAO_AUDIENCE_IN" ]] && args+=(--openbao-audience "$BAO_AUDIENCE_IN")
+        elif [[ -n "$KEY_SOURCE" ]]; then args+=(--sign keystore --keystore "$KEYSTORE" --key-alias "$KEY_ALIAS"); else args+=(--sign none); fi
+        "$LAUNCHER" "${args[@]}" > /dev/null
+        file=$(find "$OUT/protect" -maxdepth 1 -type f \( -name '*.protected.apk' -o -name '*.protected.aab' \) | head -1)
+        [[ -n "$file" ]] || { echo "::error::sentomaru protect produced no artifact"; exit 1; }
+        echo "file=$file" >> "$GITHUB_OUTPUT"
+        python3 -c 'import json,sys
+        r = json.load(open(sys.argv[1])); reg = r.get("registration") or {}; o = r.get("output") or {}
+        print("sentomaru protect: run", r.get("runId"), "registration", reg.get("status"), "output", o.get("sha256"), "signed", o.get("signed"))' "$OUT/protect/report.json"
+
+    - name: Signing key cleanup
+      if: always() && steps.key.outputs.dir != ''
+      shell: bash
+      env:
+        DIR: ${{ steps.key.outputs.dir }}
+      run: |
+        set -uo pipefail
+        # Runs whatever happened before (failure or cancellation): overwrite, then remove. Only a directory this Action
+        # created under the runner temp directory is touched.
+        case "$DIR" in "$RUNNER_TEMP"/sentomaru-key-*) ;; *) echo "::error::unexpected signing key directory"; exit 1 ;; esac
+        for f in "$DIR"/* "$DIR"/.[!.]*; do
+          [[ -f "$f" ]] || continue
+          if command -v shred > /dev/null 2>&1; then
+            shred -f -z -u -n 3 "$f"
+          else
+            dd if=/dev/zero of="$f" bs=1 count="$(wc -c < "$f" | tr -d ' ')" conv=notrunc 2> /dev/null
+            rm -f "$f"
+          fi
+        done
+        rm -rf "$DIR"
+        [[ ! -e "$DIR" ]] || { echo "::error::signing key directory not removed"; exit 1; }
+
+    - name: Declare the build and send the SBOM
+      id: declare
+      if: inputs.signing != 'private'
+      shell: bash
+      env:
+        LAUNCHER: ${{ steps.cli.outputs.launcher }}
+        SCOPE: ${{ inputs.scope }}
+        FILE: ${{ steps.protect.outputs.file }}
+        SBOM: ${{ steps.sbom.outputs.file }}
+        SHIELD_PROFILE: ${{ steps.profile.outputs.shield-id }}
+        BUILD_VERSION: ${{ inputs.build-version }}
+        SIGNING: ${{ inputs.signing }}
+        PLAY: ${{ inputs.play-cert-sha256 }}
+        OUT: ${{ steps.inputs.outputs.out }}
+        SENTOMARU_API: ${{ inputs.api }}
+      run: |
+        set -euo pipefail
+        args=(declare --scope "$SCOPE" --artifact "$FILE" --sbom "$SBOM" --profile-id "$SHIELD_PROFILE"
+          --protect-report "$OUT/protect/report.json" --out "$OUT/declared.json")
+        [[ -n "$BUILD_VERSION" ]] && args+=(--build-version "$BUILD_VERSION")
+        [[ "$SIGNING" == play ]] && args+=(--play-signing-cert-sha256 "$PLAY")
+        "$LAUNCHER" "${args[@]}" > /dev/null
+        echo "build-id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("buildId") or "")' "$OUT/declared.json")" >> "$GITHUB_OUTPUT"
+
+    - name: Hand-off to the declare action (same job)
+      shell: bash
+      env:
+        SCOPE: ${{ inputs.scope }}
+        SBOM: ${{ steps.sbom.outputs.file }}
+        SHIELD_PROFILE: ${{ steps.profile.outputs.shield-id }}
+        OUT: ${{ steps.inputs.outputs.out }}
+        API: ${{ inputs.api }}
+      run: |
+        {
+          echo "SENTOMARU_SHIELD_SCOPE=$SCOPE"
+          echo "SENTOMARU_SHIELD_SBOM=$SBOM"
+          echo "SENTOMARU_SHIELD_PROFILE=$SHIELD_PROFILE"
+          echo "SENTOMARU_SHIELD_REPORT=$OUT/protect/report.json"
+          echo "SENTOMARU_SHIELD_API=$API"
+        } >> "$GITHUB_ENV"
+
+    - name: Attest the artifact with the SBOM
+      if: inputs.attest == 'true'
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-path: ${{ steps.protect.outputs.file }}
+        sbom-path: ${{ steps.sbom.outputs.file }}
+
+    - name: Summary
+      if: always()
+      shell: bash
+      env:
+        SCOPE: ${{ inputs.scope }}
+        SIGNING: ${{ inputs.signing }}
+        FILE: ${{ steps.protect.outputs.file }}
+        BUILD_ID: ${{ steps.declare.outputs.build-id }}
+        PROFILE_SHA256: ${{ steps.profile.outputs.sha256 }}
+        KEY_SOURCE: ${{ steps.inputs.outputs.key-source }}
+      run: |
+        {
+          echo "### Sentomaru Shield ($SCOPE)"
+          echo
+          echo "- Artefato protegido: \`$(basename "${FILE:-}")\` (${SIGNING})"
+          echo "- Perfil aplicado: \`${PROFILE_SHA256:-}\`"
+          if [[ "$SIGNING" == private ]]; then
+            echo "- Falta: assinar e rodar \`e-bees-dev/sentomaru-shield/declare\` com o arquivo assinado"
+          else
+            echo "- Build declarado no Shield: \`${BUILD_ID:-}\`"
+          fi
+          if [[ "$SIGNING" == transit ]]; then
+            echo "- Assinado pela chave Transit do seu OpenBao (a chave não saiu do cofre)"
+          fi
+          if [[ "$SIGNING" == play && -z "$KEY_SOURCE" ]]; then
+            echo "- Falta: assinar o AAB com a sua chave de upload antes de enviar à Play (a Play assina o que instala)"
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"

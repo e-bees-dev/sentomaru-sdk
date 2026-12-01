@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- D-22 H-1 (MAUI native layer, spec 2026-11-17-sentomaru-d22-maui-camada-nativa.md, section 2.1): the Android
+       adapter over Sentomaru.Hybrid's INativeSentomaru, plain net10.0 so it builds on any runner. The real
+       net10.0-android multi-target (a binding library over the hybrid-core AAR) is a separate, not-yet-built layer
+       behind the android workload; it stays out of Integrity.sln until a runner with that workload exists (spec
+       section 5's open decision on how MSBuild gets the AAR). -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Sentomaru.Hybrid.Maui</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sentomaru.Hybrid/Sentomaru.Hybrid.csproj" />
+  </ItemGroup>
+</Project>

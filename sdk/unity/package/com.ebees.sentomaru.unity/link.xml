@@ -1,0 +1,6 @@
+<linker>
+  <!-- Managed stripping (IL2CPP, High): the facade is reached by reflection-free C# but the adapter is reached by name from native
+       and the JNI call resolves "call" by text; keep both assemblies whole. -->
+  <assembly fullname="Sentomaru.Hybrid" preserve="all" />
+  <assembly fullname="Sentomaru.Unity" preserve="all" />
+</linker>

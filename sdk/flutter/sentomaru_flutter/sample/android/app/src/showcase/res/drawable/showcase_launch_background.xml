@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Showcase launch window: the opening gradient's first colour, so the system splash flows into the Flutter opening. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/showcase_navy" />
+</layer-list>

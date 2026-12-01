@@ -8,7 +8,23 @@ contract's stable code.
 - `body` (sign) and the result of `sealedLoad` cross the bridge as Base64; the facade converts, you pass `Uint8Array`.
 - Tests: `npm test` (Node 22+, parity with the contract, fake native). Types: `npm run typecheck` (needs `typescript`).
 - `example/App.tsx` is a sketch. It was not built or run.
-- Not published to a public registry. iOS is not covered by this package.
+- Not published to a public registry. The iOS native module lives in `ios-bridge/` and is built into the lab app `app/ios`; no device proof yet (see `docs/sdk/provas/react-native-ios-build-2026-11-29.md`).
+
+## Installing from a `file:` path or a symlink (Metro)
+
+A `file:` dependency, or any symlink that points outside the app's Metro root, needs `watchFolders` with the plugin's real
+path in `metro.config.js`. Without it Metro drops the import **silently**: the bundle builds, the module is not in it, and
+the app crashes at first use with `Requiring unknown module "undefined"` (release and debug alike; R8 is not involved).
+
+```js
+const path = require('path');
+const sdk = require('fs').realpathSync(path.join(__dirname, 'node_modules/@ebees/sentomaru-react-native'));
+const config = { watchFolders: [sdk], resolver: { nodeModulesPaths: [path.join(__dirname, 'node_modules')] } };
+module.exports = mergeConfig(getDefaultConfig(__dirname), config);
+```
+
+Check: the release bundle must contain `Sentomaru native module is not linked` (a string from `src/index.ts`). Seen in a
+lab app on React Native 0.76.9 / Metro 0.81.5; with a registry install (no symlink) the problem does not arise.
 
 ## Garantia de inscrição portátil: `EnrollmentAssurance` (D-W-port)
 
@@ -55,6 +71,12 @@ de thread real), o hook de migração, o guarda de reinstalação (e que ele nã
 instalação Android nova, achado nesta própria bateria de testes). `tsc --noEmit` limpo. **Não provado:** aparelho
 real, ponte nativa real (Android ou iOS), servidor real, `react-native-keychain`/`AsyncStorage` de verdade.
 
+
+## Signals header: `signalsHeader`
+
+Not a bridge method (the facade stays one method per contract method): a helper over `collectSignalsSnapshot`, like `SignalsHeaderAsync` in the .NET facade. `signalsHeader(sdk, { rasp, expectedSignerDigests })` collects a snapshot and returns the value of `x-sentomaru-signals` in the wire format the server validates (fixed member order, sorted detail keys, printable ASCII, UTC instants, `state` in capitals; over 4096 characters is an error, never cut). `expectedSignerDigests` is the app's expected signing digest(s), passed through unchanged. Pass the value in `optional` of `sign` (`mergeSignalsOptional`) and send it on the request unchanged.
+
+**Sensitive operations and `expectedSignerDigests`.** When the operation is listed in the scope policy's `sensitiveOperations` and the policy cites a client signal that the snapshot does not carry, the server adds the built-in rule `builtin_sensitive_signals` (challenge, priority 0, reason `SIGNALS_MISSING`) and the adapter answers `401 challenge-required` with no `challengeKind`. The three app-integrity signals (`app_signer_mismatch`, `installer_class`, `code_integrity`) enter the snapshot only when the app asks for them, and `app_signer_mismatch` is `NOT_DETECTED` on a healthy app only with the `expectedSignerDigests` list (lowercase hex SHA-256 of the certificate that signs the app; more than one during a rotation). So if the scope policy cites `app_signer_mismatch` (the lab policy's `rule_deny_app_mismatch` does), an app that does not ask for that signal gets `401 challenge-required` on every sensitive operation, even on a healthy device with a valid signature. Operations outside `sensitiveOperations` are not affected; if the policy does not cite these signals the list is optional. Ask the scope owner which signals the policy cites before going to production. Measured on 28/11/2026 on an Android test device: without the list, the lab's two sensitive operations returned `401 challenge-required`; with it, 200.
 
 ## Message for the end user
 

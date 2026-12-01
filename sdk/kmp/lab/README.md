@@ -1,0 +1,24 @@
+# Laboratório de eventos do KMP (L1 + L2)
+
+App de teste único (`br.com.ebees.sentomaru.lab`) sobre o módulo KMP, com o roteiro de `docs/sdk/lab-eventos-especificacao-2026-11-18.md` (desenho em `docs/sdk/kmp-desenho.md` §14). **Só HML**; `prod` é recusado antes de o SDK ser criado. Não é produto.
+
+Uma implementação para as duas plataformas: a tela, o splash, o log, a recusa de `prod`, o filtro de valores secretos e todos os botões ficam em `shared/src/commonMain`. Só o HTTP do lab (`HttpURLConnection` no Android, `NSURLSession` no iOS: zero dependência nova, sem Ktor) e a linha de log são `expect`/`actual`.
+
+1. **Configurar:** copie `lab-config.example.json` para `lab-config.json` com os valores do HML (Android: `poc-eval/lab-android/hml`, backend `.../android`; iOS: `poc-eval/lab-ios/hml`, `.../ios`). O arquivo é ignorado pelo Git. Opcional: `expectedSignerDigest` (SHA-256, 64 hex, do certificado que assina o APK e que o escopo aceita); sem ele as operações normais com sinais (E04/E06/E07 e "Snapshot com RASP") vão sem `expectedSignerDigests` e, com a política do lab ativa, podem dar `challenge-required`. Android: `androidApp/src/main/assets/lab-config.json` antes de compilar, ou `adb push` para `getExternalFilesDir`. iOS: recurso `lab-config.json` do bundle.
+2. **Compilar** (macOS, Xcode; pré-requisito: o SDK nativo e o módulo KMP no Maven local, `sdk/kmp/README.md`):
+
+```bash
+export ANDROID_HOME=$HOME/Library/Android/sdk
+sdk/android/gradlew -p sdk/kmp/lab :shared:testAndroidHostTest :androidApp:assembleDebug
+sdk/android/gradlew -p sdk/kmp/lab :shared:iosSimulatorArm64Test :shared:linkDebugFrameworkIosSimulatorArm64
+```
+
+3. **Botões** (3 grupos + roteiros): inicializar, estado, enroll, rotacionar, renovar, reatestação devida, resetar, fumaça D22; coletar sinais, snapshot com RASP, snapshot com assinatura trocada; POST assinado, corpo adulterado, repetição, rajada de 20, outro host; "Executar roteiro completo" e "Executar os eventos das políticas" (E01 a E15). Log: tag `SentomaruLab`, uma linha por botão, só nomes e resultados.
+
+## O que está provado e o que não está
+
+Provado sem aparelho (15 testes de `commonTest`, rodados no host Android e no simulador iOS): mapeamento botão→chamada com um `SentomaruClient` falso, recusa de `prod` e de configuração de exemplo antes do SDK, desafio como objeto de quatro campos (JSON do servidor → `EnrollmentChallenge`), instante ISO-8601, log sem UUID, `Bearer` nem sequência longa de base64/hex, `toString` sem valores, fumaça D22 e ordem de E01 a E15. O APK de debug compila e o `LabApp.framework` para simulador e aparelho linka; o host Swift compila para o simulador sem assinar.
+
+**Prova em aparelho (29/11/2026):** Android e iOS (iPhone 13) em aparelho físico, HML `lab-android`, ver `docs/sdk/provas/kmp-android-aparelho-2026-11-29.md`. **iOS em aparelho:** `iosApp/build-device-app.sh` monta o `.app` por `swiftc` (sem projeto Xcode) e `iosApp/sign-install-kmp-lab.sh` assina com um perfil existente do App ID do lab; `-labauto`/`-labpolicy` rodam sem toque. **Não provado:** no Android, o que o `kmp-android-aparelho-2026-11-29.md` lista como não provado. Antes da prova de 29/11 valia: nada rodou em aparelho nem no HML (Keystore, Keychain, App Attest, Play Integrity, servidor); a fumaça D22 do KMP só vale para `a9-d22-hibridos.sh avaliar` depois de uma execução em aparelho; **E15 e "Reatestação devida?" saem `Unimplemented`** (a reatestação é só Android, K8, fora da API comum, e o lab ainda não a liga); "motivo de re-inscrição" também é `Unimplemented`; o splash usa o texto da marca, **não** o logo PNG (falta o recurso e a dependência de recursos do Compose); o app iOS é um pacote Swift sem `.xcodeproj` (um app real adiciona estes fontes e o `LabApp.framework`); o comportamento de `sign` para host fora da lista (`HostNotAllowed`) só foi simulado com um duplo, o código real do SDK nativo é o que o log registrar.
+
+**Reatestação no Android (L21b, 29/11/2026).** Com `reattestChallengeUrl` e `reattestSubmitUrl` no `lab-config.json` (as duas juntas, https, host dentro de `allowedHost`; `reattestMinIntervalSeconds` é opcional), o lab Android cria o cliente com as rotas (`AndroidReattestationConfig`) e liga "Reatestação devida?" e o E15 (`reattestIfDue`), que imprimem só estado e código do servidor (`Completed hardwareStatus=… attestationStatus=…`, `NotNow …`, `Refused … HTTP …`). Sem as rotas, o botão e o E15 dizem `N/A`; no iOS continuam `Unimplemented` (não existe reatestação lá). O Enroll e a Rotação passam a imprimir os valores de `hardwareStatus` e `attestationStatus` (palavras curtas do servidor; qualquer outra coisa vira `?`). Testado no host Android (29 testes) e no simulador iOS (26), sem aparelho e sem HML: a rodada em aparelho está em `docs/sdk/provas/kmp-android-reatestacao-aparelho-2026-11-30.md`.

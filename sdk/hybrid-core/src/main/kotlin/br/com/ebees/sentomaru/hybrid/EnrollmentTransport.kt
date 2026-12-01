@@ -50,8 +50,19 @@ class EnrollmentTransport(
         return RenewedGrant.parse(body)
     }
 
+    /**
+     * The server's `attestationReason` (underscored token, only with 422 hardware-not-proven) of the LAST [send], else null. Additive:
+     * the typed error is unchanged; the bridge appends it to the error message so a lab can print why the hardware was not proven.
+     * Never free text: a value that is not a bounded token is dropped.
+     */
+    @Volatile
+    var lastAttestationReason: String? = null
+        private set
+
     fun send(signed: SignedMessage): EnrollmentGrant {
+        lastAttestationReason = null
         val (code, body) = post(signed)
+        if (code !in 200..299) lastAttestationReason = safeAttestationReason(body)
         return mapResponse(code, body)
     }
 
@@ -136,8 +147,19 @@ class EnrollmentTransport(
             }
             val serverCode = serverCodeOf(body)
             if (code == 401 && serverCode == PREDECESSOR_INVALID) throw SentomaruException(EnrollmentError.ReenrollmentRefused())
-            reject(rejectionFor(code, serverCode))
+            reject(rejectionFor(code, serverCode), safeServerCode(serverCode))
         }
+
+        private val SERVER_CODE = Regex("[a-z][a-z0-9-]{2,63}")
+        private val ATTESTATION_REASON = Regex("[a-z][a-z0-9_]{2,63}")
+
+        /** The `attestationReason` member of a refusal when it is a bounded snake_case token (the server's own reasons), else null. */
+        fun safeAttestationReason(body: String?): String? = body?.let {
+            try { JSONObject(it).optString("attestationReason", "") } catch (_: JSONException) { "" }
+        }?.takeIf { ATTESTATION_REASON.matches(it) }
+
+        /** The server's refusal code when it is a bounded kebab-case token (Sentomaru's own codes), else null: free text is never kept. */
+        fun safeServerCode(serverCode: String): String? = serverCode.takeIf { SERVER_CODE.matches(it) }
 
         /** The JSON `code` member of a refusal; "" when the body is absent, oversized or not a JSON object. */
         private fun serverCodeOf(body: String?): String = body?.let {
@@ -157,7 +179,7 @@ class EnrollmentTransport(
             else -> EnrollmentError.Rejection.INVALID // 3xx (redirect refused) and every other 4xx
         }
 
-        private fun reject(reason: EnrollmentError.Rejection): Nothing =
-            throw SentomaruException(EnrollmentError.ServerRejected(reason))
+        private fun reject(reason: EnrollmentError.Rejection, serverCode: String? = null): Nothing =
+            throw SentomaruException(EnrollmentError.ServerRejected(reason, serverCode))
     }
 }

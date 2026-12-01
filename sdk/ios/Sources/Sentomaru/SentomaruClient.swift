@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The installation lifecycle on iOS, the Swift twin of the Android `SentomaruClient`: enroll (Secure Enclave request
@@ -32,6 +33,8 @@ public final class SentomaruClient: @unchecked Sendable {
     let appAttest: AppAttestService
     let now: @Sendable () -> Date
     let offline: OfflineSealer
+    /// Where the "this record was written by this install" marker lives (see `verifyInstallLocked`); nil = no check.
+    let installMarker: UserDefaults?
 
     private let gate = AsyncSerial()
     // Mutable state below is only touched inside `gate.run`.
@@ -40,10 +43,13 @@ public final class SentomaruClient: @unchecked Sendable {
     private var renewalFailureCode: String?
     private var currentRenewalBackoff: TimeInterval = SentomaruClient.renewalBackoff
     private var suspendedFailures = 0
+    private var installVerified = false
 
     public init(config: SentomaruConfig, keys: InstallationKeys, store: InstallationStore, appAttest: AppAttestService,
                 now: @escaping @Sendable () -> Date = { Date() },
-                offlineStore: OfflineStateStore = KeychainOfflineStateStore(), offlineClocks: OfflineClocks = .live) {
+                offlineStore: OfflineStateStore = KeychainOfflineStateStore(), offlineClocks: OfflineClocks = .live,
+                installMarker: UserDefaults? = nil) {
+        self.installMarker = installMarker
         self.offline = OfflineSealer(keys: keys, store: offlineStore, clocks: offlineClocks)
         self.config = config
         self.keys = keys
@@ -71,7 +77,7 @@ public final class SentomaruClient: @unchecked Sendable {
                 return previous
             }
             let client = SentomaruClient(config: config, keys: SecureEnclaveKeys(), store: KeychainInstallationStore(config: config),
-                                         appAttest: DeviceCheckAppAttestService())
+                                         appAttest: DeviceCheckAppAttestService(), installMarker: .standard)
             registry[config.identity] = client
             return client
         }
@@ -79,7 +85,71 @@ public final class SentomaruClient: @unchecked Sendable {
 
     // MARK: - State
 
-    public func state() async throws -> InstallationState { try await gate.run { try stateLocked() } }
+    public func state() async throws -> InstallationState {
+        try await gate.run {
+            try await verifyInstallLocked()
+            return try stateLocked()
+        }
+    }
+
+    // MARK: - Reinstall fail-safe
+
+    private var installMarkerKey: String { "sentomaru_installation_present.\(config.identity)" }
+
+    /// A reinstall wipes the app's `UserDefaults` but not the Keychain: the installation record (and the Secure Enclave
+    /// key blob it names) survive, the state reads `.enrolled`, and then the first renewal or signature fails with
+    /// `KeyUnavailable` / `403 session-expired`, because App Attest and the Secure Enclave no longer vouch for the old
+    /// identity. Seen on an iPhone 13 on 28/11/2026 (the Capacitor lab).
+    ///
+    /// With `installMarker` set (the `live` client does), a marker in `UserDefaults` says "this install wrote the record":
+    /// it is set after a successful enrollment and removed by `reset()`. When a record exists and the marker does not,
+    /// the record is from before a reinstall (or from an SDK that did not write the marker yet), so it is probed once
+    /// without any network: one App Attest assertion with the stored key id and one Secure Enclave signature. If both
+    /// work the marker is set and nothing changes (an app updated from an older SDK keeps its enrollment); if either
+    /// says the key is gone or unusable (`keyInvalidated`, `keyUnavailable`) the stale record and the keys it owns are
+    /// deleted and the state is `.notEnrolled`, so the app enrolls again. A probe that cannot decide (cancelled, storage
+    /// unavailable, offline) changes nothing and is tried again on the next call. A record with no grant (an enrollment
+    /// that never finished) has nothing to probe and is dropped the same way. Runs inside the gate, at most once per client.
+    private func verifyInstallLocked() async throws {
+        guard let defaults = installMarker, !installVerified else { return }
+        if defaults.bool(forKey: installMarkerKey) { installVerified = true; return }
+        guard let current = try record() else { return } // nothing stored: `enroll` sets the marker
+        var stale = current.grant == nil
+        if !stale {
+            do {
+                try await probeIdentity(current)
+            } catch let error as SentomaruError {
+                switch error {
+                case .keyInvalidated, .keyUnavailable: stale = true
+                default: return // cannot tell now: leave the record alone and ask again later
+                }
+            } catch {
+                return
+            }
+        }
+        if stale {
+            lifecycleGeneration += 1
+            clearRenewalBackoff()
+            try keyCall { try keys.deleteOwned(prefix: "sentomaru.v1.\(config.identity).") }
+            try storeWrite(nil)
+        } else {
+            defaults.set(true, forKey: installMarkerKey)
+        }
+        installVerified = true
+    }
+
+    /// One local App Attest assertion and one Secure Enclave signature over fixed probe bytes; sends nothing.
+    private func probeIdentity(_ current: InstallationRecord) async throws {
+        let probe = Data("sentomaru-install-probe".utf8)
+        if let appAttestKeyId = current.appAttestKeyId {
+            do {
+                _ = try await appAttest.generateAssertion(appAttestKeyId, clientDataHash: Data(SHA256.hash(data: probe)))
+            } catch { throw Self.attestError(error) }
+        }
+        _ = try keyCall { try keys.sign(current.alias, probe) }
+    }
+
+    private func markInstalled() { installMarker?.set(true, forKey: installMarkerKey); installVerified = installMarker != nil }
 
     public func retiredKeys() async throws -> [RetiredKey] { try await gate.run { try record()?.retiredKeys ?? [] } }
 
@@ -143,6 +213,7 @@ public final class SentomaruClient: @unchecked Sendable {
 
     private func enrollLocked(_ challenge: EnrollmentChallenge, send: EnrollmentSend) async throws -> EnrollmentGrant {
         try checkCancelled()
+        try await verifyInstallLocked()
         let generation = lifecycleGeneration
         var pending = try record()
         if try stateLocked() == .keyInvalidated { throw SentomaruError.keyInvalidated }
@@ -189,6 +260,7 @@ public final class SentomaruClient: @unchecked Sendable {
         let issued = grant.issued(at: now()) // J-04r: the renewal schedule starts at receipt
         current.grant = issued
         try storeWrite(current)
+        markInstalled()
         return issued
     }
 
@@ -203,6 +275,7 @@ public final class SentomaruClient: @unchecked Sendable {
 
     private func rotateLocked(_ challenge: EnrollmentChallenge, send: EnrollmentSend) async throws -> EnrollmentGrant {
         try checkCancelled()
+        try await verifyInstallLocked()
         let generation = lifecycleGeneration
         try requireEnrolled()
         let current = try record()!
@@ -249,7 +322,7 @@ public final class SentomaruClient: @unchecked Sendable {
                                      send: EnrollmentSend) async throws -> EnrollmentGrant? {
         do {
             return try await sendRotation(current, pending, generation: generation, send: send)
-        } catch SentomaruError.serverRejected(let reason) where Self.neverAccepted.contains(reason) {
+        } catch SentomaruError.serverRejected(let reason, _, _) where Self.neverAccepted.contains(reason) {
             return nil
         } catch SentomaruError.reenrollmentRefused {
             try? keys.delete(pending.alias)
@@ -301,17 +374,23 @@ public final class SentomaruClient: @unchecked Sendable {
     /// Signs final frozen bytes with the active key. The host must be an allowlisted `https` host and the scope and
     /// session headers must be the client's; checked before the private key is used.
     public func signRequest(_ frozen: FrozenRequest) async throws -> SignedMessage {
-        try await gate.run { try signRequestLocked(frozen) }
+        try await gate.run {
+            try await verifyInstallLocked()
+            return try signRequestLocked(frozen)
+        }
     }
 
     /// Freezes and signs `body` for `operation` with the current grant. `optional` carries only the signed optional
     /// headers (`x-sentomaru-signals`, `x-sentomaru-operation-id`); anything else is `InvalidRequest:HEADER_NAME`.
     public func sign(method: String, targetURI: String, operation: String, body: Data,
-                     optional: [String: String] = [:]) async throws -> SignedMessage {
+                     optional: [String: String] = [:], expectedSession: String? = nil) async throws -> SignedMessage {
         try await gate.run {
             guard Set(Profile.optionalHeaders).isSuperset(of: optional.keys) else { throw SentomaruError.invalidRequest(.HEADER_NAME) }
+            try await verifyInstallLocked()
             try requireEnrolled()
             let session = try record()!.grant!.sessionId
+            // LIFE-02: a resend after a renewal signs only under the grant that renewal produced.
+            if let expectedSession, session != expectedSession { throw SentomaruError.cancelled }
             let headers = config.headers(session: session, operation: operation).merging(optional) { first, _ in first }
             return try signRequestLocked(try FrozenRequest(method: method, targetURI: targetURI, headers: headers, body: body))
         }
@@ -369,7 +448,7 @@ public final class SentomaruClient: @unchecked Sendable {
     private func renewalFailed(_ at: Date, _ error: SentomaruError?) {
         renewalFailedAt = at
         renewalFailureCode = error?.code
-        if case .serverRejected(.SUSPENDED)? = error {
+        if case .serverRejected(.SUSPENDED, _, _)? = error {
             currentRenewalBackoff = Self.suspendedRenewalBackoffSteps[min(suspendedFailures, Self.suspendedRenewalBackoffSteps.count - 1)]
             suspendedFailures += 1
         } else {
@@ -390,12 +469,26 @@ public final class SentomaruClient: @unchecked Sendable {
         try await gate.run { try needsRenewalLocked() ? try await renewLocked(send: send) : nil }
     }
 
-    /// The server said `session-expired`: the next `needsRenewal` answers true.
-    public func markGrantStale() async throws {
+    /// The server said `session-expired`: the next `needsRenewal` answers true. `signedSession` is the session of the
+    /// request the answer belongs to: when the grant is another one now (logout, account switch) nothing is written.
+    public func markGrantStale(signedSession: String? = nil) async throws {
+        try await gate.run { try markGrantStaleLocked(signedSession: signedSession) }
+    }
+
+    private func markGrantStaleLocked(signedSession: String?) throws {
+        guard var current = try record(), let grant = current.grant else { return }
+        if let signedSession, grant.sessionId != signedSession { return }
+        current.grant = grant.stale()
+        try storeWrite(current)
+    }
+
+    /// The server said `session-expired` about a request signed with `signedSession`: marks the grant stale and
+    /// renews it in one step under the client's serialization. When the grant is another one now (logout, account
+    /// switch) nothing is written and nothing is sent: `cancelled`. LIFE-02.
+    public func renewAfterExpiry(signedSession: String?, send: RenewalSend) async throws -> EnrollmentGrant {
         try await gate.run {
-            guard var current = try record(), let grant = current.grant else { return }
-            current.grant = grant.stale()
-            try storeWrite(current)
+            try markGrantStaleLocked(signedSession: signedSession)
+            return try await renewLocked(send: send, expectedSession: signedSession)
         }
     }
 
@@ -407,16 +500,20 @@ public final class SentomaruClient: @unchecked Sendable {
     /// Failure keeps the current grant and starts the backoff. `enrollmentRequired` from `send` (403
     /// `session-unavailable`, which is also every assertion refusal) and an App Attest key that is no longer valid
     /// drop the grant: `state()` is `enrollmentRequired` and the app calls `reset()` + `enroll()`.
-    public func renew(send: RenewalSend) async throws -> EnrollmentGrant {
-        try await gate.run { try await renewLocked(send: send) }
+    public func renew(send: RenewalSend, expectedSession: String? = nil) async throws -> EnrollmentGrant {
+        try await gate.run { try await renewLocked(send: send, expectedSession: expectedSession) }
     }
 
-    private func renewLocked(send: RenewalSend) async throws -> EnrollmentGrant {
+    private func renewLocked(send: RenewalSend, expectedSession: String? = nil) async throws -> EnrollmentGrant {
         try checkCancelled()
         guard let url = config.renewalUrl else { throw SentomaruError.invalidRequest(.PARAMS) }
+        try await verifyInstallLocked()
         try requireEnrolled()
         let current = try record()!
         let grant = current.grant!
+        // LIFE-02: renewing was decided on an answer about `expectedSession`; with the grant read here, under the
+        // client's serialization, it must still be that one.
+        if let expectedSession, grant.sessionId != expectedSession { throw SentomaruError.cancelled }
         let generation = lifecycleGeneration
         guard let appAttestKeyId = current.appAttestKeyId else { throw SentomaruError.keyInvalidated }
         let spki = try current.publicKey ?? keyCall { try keys.publicKey(current.alias) }
@@ -495,6 +592,8 @@ public final class SentomaruClient: @unchecked Sendable {
             clearRenewalBackoff()
             try keyCall { try keys.deleteOwned(prefix: "sentomaru.v1.\(config.identity).") }
             try storeWrite(nil)
+            installMarker?.removeObject(forKey: installMarkerKey)
+            installVerified = false
         }
     }
 

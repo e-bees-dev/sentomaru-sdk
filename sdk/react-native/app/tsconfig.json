@@ -17,6 +17,8 @@
   },
   "include": [
     "App.tsx",
+    "lab/*.ts",
+    "lab/*.tsx",
     "index.js",
     "../src/*.ts"
   ]

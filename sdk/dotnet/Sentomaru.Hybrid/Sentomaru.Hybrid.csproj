@@ -1,8 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- D-22c (MAUI/Unity): the platform-neutral C# facade over contracts/sdk/hybrid-bridge-v1.json. No MAUI, Unity or Android
-       reference here: the platform adapter (binding / JNI) implements INativeSentomaru and is a separate, untested-here layer. -->
+       reference here: the platform adapter (binding / JNI) implements INativeSentomaru and is a separate, untested-here layer.
+       D-22d U0: also netstandard2.1 + LangVersion 9, the ceiling of Unity 2022.3 LTS (the design of the Unity SDK):
+       the compiler itself then refuses what Unity cannot build. The sources are also copied verbatim into the Unity package
+       (sdk/unity/tools/package_unity.py), so no implicit/global usings and no file-scoped namespaces here. -->
   <PropertyGroup>
+    <TargetFramework></TargetFramework> <!-- clears the single net10.0 of Directory.Build.props -->
+    <TargetFrameworks>net10.0;netstandard2.1</TargetFrameworks>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <RootNamespace>Sentomaru.Hybrid</RootNamespace>
   </PropertyGroup>
+  <!-- MalwareList reads its JSON with System.Text.Json, which netstandard2.1 does not ship (Unity cannot take the NuGet
+       package); it is a signals helper the Unity package does not use yet. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <Compile Remove="MalwareList.cs" />
+  </ItemGroup>
 </Project>

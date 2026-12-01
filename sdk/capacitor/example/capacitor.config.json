@@ -1,5 +1,5 @@
 {
-  "appId": "br.com.ebees.sentomaru.example",
-  "appName": "SentomaruCapacitorExample",
+  "appId": "br.com.ebees.sentomaru.lab",
+  "appName": "Sentomaru Lab",
   "webDir": "dist"
 }

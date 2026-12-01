@@ -1,0 +1,14 @@
+{
+  "organization": "org.example",
+  "app": "lab.example",
+  "environment": "hml",
+  "enrollmentUrl": "https://api.hml.example/v1/org.example/lab.example/hml/installations",
+  "allowedHost": "api.hml.example",
+  "challengeUrl": "https://api.hml.example/integrity/challenges",
+  "labBase": "https://api.hml.example/lab",
+  "demoUser": "lab",
+  "operation": "lab_basica",
+  "signedUrl": "https://api.hml.example/lab/basica",
+  "expectedSignerDigest": "",
+  "autorun": ""
+}

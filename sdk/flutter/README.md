@@ -35,11 +35,13 @@ Desde 0.12.0 `collectSignalsSnapshot({rasp})` devolve o snapshot pronto para o c
 
 Desde 0.13.0 `collectSignalsSnapshot(appIntegrity: AppIntegritySignals(expectedSignerDigests: [...]))` acrescenta por opção os três sinais de integridade do app (`app_signer_mismatch`, `installer_class`, `code_integrity`; iOS: `UNSUPPORTED`) e `SentomaruConfig(reattestation: ...)` liga `reattestIfDue()` (reatestação sob desafio, numa thread de trabalho nativa; iOS: `ReattestationUnsupported`). Sem os parâmetros novos nada muda.
 
+**Operações sensíveis e `expectedSignerDigests`.** Se a operação consta em `sensitiveOperations` da política do escopo e a política cita um sinal do cliente que o snapshot não traz, o servidor soma a regra embutida `builtin_sensitive_signals` (challenge, prioridade 0, razão `SIGNALS_MISSING`) e o adaptador responde `401 challenge-required`, sem `challengeKind`. Os três sinais de integridade do app (`app_signer_mismatch`, `installer_class`, `code_integrity`) só entram no snapshot quando o app os pede, e o `app_signer_mismatch` só sai `NOT_DETECTED` num app saudável com a lista `expectedSignerDigests` (SHA-256 em hexadecimal do certificado que assina o app; mais de um quando há rotação). Portanto, se a política do escopo cita `app_signer_mismatch` (a regra `rule_deny_app_mismatch` da política do lab cita), um app que não pede esse sinal recebe `401 challenge-required` em toda operação sensível, mesmo num aparelho saudável e com assinatura válida. Operações fora de `sensitiveOperations` não são afetadas; se a política não cita esses sinais, a lista é opcional. Pergunte ao dono do escopo quais sinais a política cita antes de ir para produção. Medido em 28/11/2026 num aparelho Android de teste: sem a lista, as duas operações sensíveis do lab deram `401 challenge-required`; com ela, 200.
+
 Desde 0.14.0 `SentomaruClient.signalEvents` entrega por opção eventos informativos: `signal` (só Android, das coletas de `collectSignalsSnapshot` feitas enquanto o app escuta; iOS: nenhum, `signalEventsSupported` falso) e `server_response` (o código fechado de uma resposta 401/403 a uma requisição que o interceptor Dio assinou). Não são veredito; `collectSignals()` não mudou.
 
 ## Build do plugin (SDK a partir do código, sem binários versionados)
 
-O plugin consome `br.com.ebees.sentomaru:{core,signals,sdk,sealed,signer}:0.2.0-rc.6` de um repositório Maven local gerado do código-fonte; não há AAR/JAR no git (the vendor's check no binaries check reprova). Antes de compilar um app hospedeiro (ExampleApp ou `sample/`):
+O plugin consome `br.com.ebees.sentomaru:{core,signals,sdk,sealed,signer}:1.0.0-rc.1` de um repositório Maven local gerado do código-fonte; não há AAR/JAR no git (the vendor's check no binaries check reprova). Antes de compilar um app hospedeiro (ExampleApp ou `sample/`):
 
 ```bash
 cd sdk/android && ./gradlew publishAllPublicationsToLocalRepoRepository   # -> sdk/android/build/repo
@@ -65,5 +67,7 @@ adb install -r ../build/app/outputs/apk/androidTest/debug/app-debug-androidTest.
 adb shell am instrument -w -r br.com.ebees.sentomaru.sentomaru_flutter_sample.test/androidx.test.runner.AndroidJUnitRunner
 adb uninstall br.com.ebees.sentomaru.sentomaru_flutter_sample.test; adb uninstall br.com.ebees.sentomaru.sentomaru_flutter_sample
 ```
+
+Prova da reatestação contra um laboratório local (item 35, passo 2; opt-in, fora do CI): `python3 verification/run_item35_flutter_device.py --device --report <arquivo>`. Constrói o sample **em debug** com `-Psentomaru.labTls=<dir>` (um `network_security_config` que confia num certificado autoassinado de laboratório para `127.0.0.1`, gerado pelo runner e apagado ao fim), roda `integration_test/reattest_lab_test.dart` (401 `reattest` → `reattest()` → 200) e confere o servidor no banco. Um build release recusa a propriedade e não contém a config nem o certificado.
 
 Não cobre: WorkManager real, hot restart real do engine nem ausência real de Activity (a instrumentação abre a Activity).

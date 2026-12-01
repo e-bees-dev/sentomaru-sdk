@@ -1,0 +1,1 @@
+`sentomaru-unity.aar` and the AARs/JARs it depends on are build outputs (`sdk/unity/android`, `collectUnityLibs`); `package_unity.py --android-libs <dir>` copies them here. Binaries are not versioned in the repository.

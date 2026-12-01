@@ -51,7 +51,7 @@ portas (`InstallationKeys`, `InstallationStore`, `AppAttestService` e o relógio
 |---|---|
 | `state()`, `sessionId()`, `retiredKeys()` | `notEnrolled`, `enrolled`, `enrollmentRequired`, `keyInvalidated`; sessão atual; chaves aposentadas na carência |
 | `enroll(challenge, send:)` | Gera a chave no Secure Enclave, atesta com App Attest e envia o corpo v1.7 (`attestationFormat: "apple-app-attest"`) |
-| `rotate(challenge, send:)` | Chave nova com prova da anterior, mesma instalação; reenvio idempotente do mesmo corpo |
+| `rotate(challenge, send:)` | Chave nova com prova da anterior; o servidor cria uma instalação NOVA (id e chave novos) e marca a anterior como substituída (`superseded_at`), sem revogá-la (observado no iPhone 13, L18); reenvio idempotente do mesmo corpo |
 | `sign(method:targetURI:operation:body:optional:)`, `signRequest(_:)` | Mensagem assinada (`sig1`, `ecdsa-p256-sha256`, assinatura P1363 de 64 bytes) |
 | `needsRenewal()`, `canRenewNow()`, `renewalBackingOff()`, `lastRenewalFailure()`, `renewalGate()` | Mesmas regras da J-04r: margem `min(120 s, vida/5)`, espera de 60 s, degraus 5/15/60 s em `SUSPENDED` |
 | `renew(send:)`, `renewIfDue(send:)`, `markGrantStale()` | Renovação assinada com asserção App Attest no corpo (abaixo) |
@@ -172,6 +172,8 @@ aparelho limpo (prova num iPhone: inscrição 201, renovação 200, `criar_deman
 `challenge-required`). O `SignalsCollector` coleta as seis capacidades do catálogo 1.0.0, as que a
 política padrão lê, com os mesmos ids, versões, ordem e formato JSON do SDK Android:
 
+No iOS não existe `expectedSignerDigests`: os sinais de integridade do app são do Android (`app_signing_digest` sai `UNSUPPORTED`). A regra é a mesma do Android: se a operação consta em `sensitiveOperations` e a política cita um sinal do cliente que o snapshot não traz, o servidor soma `builtin_sensitive_signals` (`SIGNALS_MISSING`) e o adaptador responde `401 challenge-required`, sem `challengeKind`. Antes de listar uma operação como sensível para um app iOS, confira com o dono do escopo se a política cita só sinais que o coletor iOS envia.
+
 | Capacidade | iOS | Estados |
 |---|---|---|
 | `debug_attached` | `P_TRACED` do processo (`sysctl` `KERN_PROC_PID`); detalhe `debugger_connected` | `DETECTED`, `NOT_DETECTED`; `ERROR` se o `sysctl` falhar |
@@ -232,6 +234,44 @@ não dar `SIGNALS_MISSING` (teste do servidor, sobre o snapshot de referência
 com um ambiente falso de aparelho limpo e hora fixa, não um snapshot de iPhone real. O teste do servidor usa o
 `ApiJson.Options` da API, mas não passa pelo endpoint nem pela verificação da assinatura (`SignalsSigned` fixo).
 
+## Coordenada para a regra geográfica (opt-in)
+
+Desligada por padrão. `SentomaruURLSession(client:, location: .system())` faz as operações assinadas levarem o cabeçalho `x-sentomaru-location` (`{"latitude":-23.55,"longitude":-46.63,"accuracyMeters":25}`, até 128 bytes) com a **última posição conhecida** (`CLLocationManager.location`), só enquanto o app já tem a autorização (conferida a cada chamada). O SDK **nunca pede** a permissão nem acrescenta `NSLocationWhenInUseUsageDescription`: o app decide e explica ao usuário. O cabeçalho **não entra no `Signature-Input`** e a localização simulada não é detectada pelo servidor. O backend do integrador também deve mandar `clientCountry`. Sem prova em aparelho. Documentação completa, aviso de privacidade modelo e limites: o guia de localização do SDK (entregue com a documentação do integrador).
+
+## Cadência de toque para o Fraud (opt-in, desligado, F-04e)
+
+`SentomaruBehaviorMonitor` calcula, no aparelho, agregados de cadência e força dos toques **das telas que o app marca** (login, pagamento) e os
+entrega ao app (`snapshot()` e `toJson()`); o SDK não envia nada. Desligado por padrão: sem `SentomaruBehaviorMonitor.shared.enable()` nada é
+guardado. O app chama `onTouchesBegan(_:)` do `touchesBegan` (ou `sendEvent`) da tela marcada e o backend do integrador põe o JSON em
+`behaviorSignals` da avaliação do Fraud. Guarda só o intervalo e a força de cada toque, em memória, no máximo 64, numa janela de 5 min; menos
+de 10 intervalos devolve `nil`. Sem coordenada, texto, id nem hora absoluta. Se o aparelho não informa força (a maioria dos iPhones), o campo
+`touchPressureVariance` sai do JSON em vez de ir como zero. É dado comportamental: trate-o como dado pessoal no aviso de privacidade do app;
+é evidência consultiva (modo observe), nunca motivo único de negação, e fraca contra automação com jitter e contra tecnologia assistiva.
+Não coleta entrada injetada nem automação de acessibilidade. Sem prova em aparelho.
+
+## Primeiro app: do pacote à inscrição (e onde o Simulator para)
+
+Medido em 30/11/2026 com um app novo (`docs/sdk/provas/esforco-integracao-ios-nativo-2026-11-30.md`).
+
+1. **Pacote.** No Xcode, "Add Package Dependencies" > "Add Local" apontando para `sdk/ios`, produto `Sentomaru` (o
+   `SentomaruCore` vem junto e é reexportado). Mínimo iOS 15.
+2. **Todas as chamadas do cliente são `async throws`**: `try await client.state()`, `sessionId()`, `enroll`, `sign`.
+3. **O desafio do backend não é o `EnrollmentChallenge` pronto.** O backend devolve `challengeId`, `challenge`,
+   `attestationChallenge` (base64 padrão) e `expiresAt` (ISO 8601 com fração e fuso, como `2026-11-30T04:02:04.481049+00:00`).
+   Monte o objeto com `try EnrollmentChallenge(id: challengeId, token: challenge, attestationChallenge: Data(base64Encoded:
+   attestationChallenge)!, expiresAt: data)`. O inicializador recusa `token` que não seja 32 bytes em base64 e
+   `attestationChallenge` que não tenha 32 bytes (`InvalidRequest:PARAMS`). A chamada do desafio ao backend usa um
+   `URLSession` comum, não o transporte do SDK.
+4. **Chaves e Keychain.** Um app montado pelo Xcode (assinado "para rodar localmente") abre o Keychain no Simulator. Um
+   `.app` montado com `swiftc` e sem assinatura não: `StorageUnavailable` antes de qualquer outra checagem.
+5. **O Simulator para em `enroll`**, por desenho: `SentomaruError.unsupported(.APP_ATTEST)` (`DCAppAttestService` não
+   funciona no Simulator), e nada é enviado. O app já pediu o desafio ao backend (que o emitiu), mas o backend nunca
+   recebe a inscrição. A chave do Secure Enclave nem chega a ser criada. Não há modo de desenvolvimento sem hardware. A
+   primeira inscrição aceita exige um iPhone com App Attest, o App ID do app no escopo (`apple_app_id`,
+   `TEAMID.bundleid`) e `apple_attest_environment`.
+6. **HTTPS.** O transporte só fala `https` com certificado confiável. Para um backend de laboratório com certificado
+   autoassinado, `xcrun simctl keychain <aparelho> add-root-cert <cert.pem>` instala a raiz no Simulator.
+
 ## Limites
 
 Corpo até 65 536 bytes; vida da assinatura até 60 s; só `https` em host de `allowedHosts`; sem seguir redirect;
@@ -239,6 +279,23 @@ Corpo até 65 536 bytes; vida da assinatura até 60 s; só `https` em host de `a
 O transporte lê a resposta até 16 KiB e corta a leitura no byte seguinte; espera 15 s por requisição e 30 s no total.
 Um `403 session-expired` marca o grant como vencido antes de renovar.
 Não espelhados do Android: reinscrição depois de atualizar o app, reatestação e Play Integrity.
+
+## Pinning da chave do servidor (C-03, `Pinning/`)
+
+A CLI `protect` só edita um AAB (Android); não há equivalente de build-time no iOS. Mesma seção `network-pinning`
+do perfil que a CLI valida, mesmo formato de pino (`sha256/<base64 do SPKI>`):
+
+```swift
+let pins = try SentomaruPins.fromProfileSection(profile["controls"]["network-pinning"])
+let session = URLSession(configuration: .default, delegate: PinnedSessionDelegate(pins: pins), delegateQueue: nil)
+```
+
+Instale num `URLSession` próprio do app (nunca o do `SentomaruTransport`). Verificação no próprio desafio de
+confiança do TLS, antes de qualquer byte do pedido; só a folha é conferida; pino vencido volta à confiança do
+sistema. Evento local informativo por `pins.onEvent` (síncrono, chamado no fio do desafio) ou `pins.recentEvents()`.
+Não recusa `http://` cru para um host fixado (`URLSessionDelegate` não tem gancho que dispare para uma conexão sem
+TLS; a conferência do SPKI em si ainda pega um proxy que termina o TLS com certificado próprio). Sem prova em aparelho real
+nem contra handshake de rede: testes contra uma PKI `openssl` descartável e um `SecTrust` construído a partir dela.
 
 ## Testes
 

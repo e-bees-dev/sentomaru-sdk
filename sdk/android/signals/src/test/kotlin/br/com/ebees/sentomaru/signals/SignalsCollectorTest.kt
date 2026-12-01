@@ -94,7 +94,16 @@ class SignalsCollectorTest {
         // F-07/F-08: the session set is opt-in too and completes the catalog.
         val session = SignalsCollector.sessionDetectors(clock, fakeEnv).map { it.capabilityId }
         assertEquals(SignalsCatalog.SESSION_CAPABILITY_IDS, session)
-        assertEquals(SignalsCatalog.CAPABILITIES.map { it.capabilityId }, production + rasp + appIntegrity + deviceThreat + screen + session)
+        // D-19: the instrumentation set is opt-in too and completes the catalog.
+        val instrumentation = SignalsCollector.instrumentationDetectors(clock).map { it.capabilityId }
+        assertEquals(SignalsCatalog.INSTRUMENTATION_CAPABILITY_IDS, instrumentation)
+        val injection = SignalsCollector.injectionDetectors(clock).map { it.capabilityId }
+        assertEquals(SignalsCatalog.INJECTION_CAPABILITY_IDS, injection)
+        val boot = SignalsCollector.bootDetectors(clock).map { it.capabilityId }
+        assertEquals(SignalsCatalog.BOOT_CAPABILITY_IDS, boot)
+        val virtual = SignalsCollector.virtualDetectors(clock).map { it.capabilityId }
+        assertEquals(SignalsCatalog.VIRTUAL_CAPABILITY_IDS, virtual)
+        assertEquals(SignalsCatalog.CAPABILITIES.map { it.capabilityId }, production + rasp + appIntegrity + deviceThreat + screen + session + instrumentation + injection + boot + virtual)
         assertTrue(rasp.none { it in production })
         for (stub in listOf("mock_location_detected", "accessibility_bot_detected", "virtual_sandbox_detected")) {
             assertFalse("$stub is not measured and must not be reported", stub in production)

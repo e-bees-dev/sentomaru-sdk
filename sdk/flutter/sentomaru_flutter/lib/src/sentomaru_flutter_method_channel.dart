@@ -13,21 +13,24 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform {
   @visibleForTesting
   final methodChannel = const MethodChannel('sentomaru_flutter');
 
-  /// D-15c: the native signal events (Android `SignalEventsBridge`).
+  /// D-15c: the native signal events (Android `SignalEventsBridge`, iOS `SignalEventsHub`).
   @visibleForTesting
   final eventChannel = const EventChannel('sentomaru_flutter/signal_events');
 
   static bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  /// D-15c: Android only; iOS has no D-05/D-12c detector (D-10e collects only the six), so never a `signal` event there.
-  @override
-  bool get signalEventsSupported => _android;
+  static bool get _ios => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
-  /// D-15c. Android: the EventChannel (the native side keeps the events only while subscribed). Elsewhere: empty,
+  /// D-15c: Android (the D-05/D-12c detectors) and iOS (only `root_indicated`, `debug_attached` and `emulator_detected`:
+  /// iOS has no D-05/D-12c detector, D-10e collects the six baseline ids). Elsewhere never a `signal` event.
+  @override
+  bool get signalEventsSupported => _android || _ios;
+
+  /// D-15c. Android and iOS: the EventChannel (the native side keeps the events only while subscribed). Elsewhere: empty,
   /// without touching the channel. An error of the channel ends nothing: it is dropped (events are informative).
   @override
   Stream<Object?> signalEvents() {
-    if (!_android) return const Stream.empty();
+    if (!_android && !_ios) return const Stream.empty();
     return _nativeEvents ??= eventChannel.receiveBroadcastStream().handleError((Object _) {});
   }
 
@@ -217,8 +220,8 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform {
   }
 
   @override
-  Future<String> renewSession() async {
-    final session = await _invoke<String>('renewSession');
+  Future<String> renewSession({String? expectedSessionId}) async {
+    final session = await _invoke<String>('renewSession', expectedSessionId == null ? null : {'expectedSessionId': expectedSessionId});
     if (session == null) {
       throw SentomaruException(SentomaruErrorCode.channelError, 'Null response from native renewSession');
     }

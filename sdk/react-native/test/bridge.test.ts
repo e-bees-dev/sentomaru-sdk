@@ -81,3 +81,10 @@ test('the facade adds no default: an omitted option goes as undefined', async ()
   assert.equal(calls[0]!.args.strongBox, undefined);
   assert.equal(calls[0]!.args.requiresHardware, undefined);
 });
+
+// LIFE-02: the session of the `session-expired` answer reaches the native side, so it can refuse a late answer.
+test('renewSession passes the signed session to the native entry', async () => {
+  const { calls, sdk } = fake('sess-2');
+  assert.equal(await sdk.renewSession('sess-1'), 'sess-2');
+  assert.deepEqual(calls.at(-1), { method: 'renewSession', args: { expectedSessionId: 'sess-1' } });
+});

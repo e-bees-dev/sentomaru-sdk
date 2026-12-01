@@ -14,7 +14,7 @@
     {"name": "collectSignals", "args": [], "reply": "list"},
     {"name": "collectSignalsSnapshot", "args": ["rasp", "expectedSignerDigests"], "reply": "map"},
     {"name": "sessionId", "args": [], "reply": "string?"},
-    {"name": "renewSession", "args": [], "reply": "string"},
+    {"name": "renewSession", "args": ["expectedSessionId"], "reply": "string"},
     {"name": "reattestationDue", "args": [], "reply": "bool"},
     {"name": "reattestIfDue", "args": ["strongBox"], "reply": "map"},
     {"name": "reattest", "args": ["strongBox"], "reply": "map"},

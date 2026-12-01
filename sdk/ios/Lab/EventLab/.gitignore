@@ -1,0 +1,4 @@
+# Configuração local do laboratório (organização, hosts de HML): nunca entra no repositório.
+lab-config.json
+out/
+.build/

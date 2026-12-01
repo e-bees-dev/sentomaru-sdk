@@ -4,6 +4,7 @@ import br.com.ebees.sentomaru.sdk.sealed.SealedReader
 import br.com.ebees.sentomaru.sdk.sealed.SealedSource
 import br.com.ebees.sentomaru.sdk.sealed.SentomaruSealedException
 import com.android.apksig.ApkSigner
+import com.android.apksig.ApkVerifier
 import com.android.apksig.KeyConfig
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -361,6 +362,15 @@ class AssetEncryptionTest {
      * plans it exactly as with the gate (a file within 1 MiB), reads the section and compares its version; `controls`
      * lists it with or without the gate. (From D-14c to D-14e it answered control-not-available without the gate.)
      */
+    /** F1 (decision of 30/11/2026): a release input gets the plain-fallback warning; a debuggable one does not. */
+    @Test fun aReleaseInputIsWarnedThatThePlainFallbackIsIgnored() {
+        assertEquals("asset-encryption-plain-fallback", AssetEncryption.PLAIN_FALLBACK)
+        assertNull(AssetEncryption.plainFallbackWarning(debuggable = true))
+        val text = AssetEncryption.plainFallbackWarning(debuggable = false)
+        assertNotNull(text)
+        assertTrue(text!!.contains("allowPlainFallback = true") && text.contains("not-sealed"))
+    }
+
     @Test fun withOrWithoutTheLaboratoryGateTheControlIsAvailable() {
         val s = section(listOf("assets/regras/tabela.json"))
         val gated = work.resolve("gate-lab")
@@ -732,8 +742,26 @@ class AssetEncryptionTest {
             refused(5, "app-incompatible", AssetEncryption.READER_MISSING, run("--input",
                 apk("sealed-apk-no-reader", canaryAssets(1), readers = emptyList()).path, "--profile", profile(canarySection).path,
                 "--out", work.resolve("apk-real-incompatible").path, "--sign", "none", env = api))
-            refused(6, "control-failed", null, run("--input", apk.path, "--profile", profile(canarySection).path, "--out",
-                work.resolve("apk-real").path, "--sign", "none", env = api))
+            // G-03b3 extension: asset-encryption edits an APK now. Entries sit at the archive root, nothing is left in plain,
+            // and the SDK reader (same bytes as in the AAB) opens the result; the unmarked file stays as it was.
+            val apkReal = work.resolve("apk-real")
+            val (apkCode, _, apkErr) = run("--input", apk.path, "--profile", profile("$runtime,$canarySection").path, "--out",
+                apkReal.path, "--sign", "keystore", "--keystore", keystore.path, "--key-alias", "fixture",
+                env = api + mapOf("SENTOMARU_KEYSTORE_PASSWORD" to STORE_PASS))
+            assertEquals(apkErr, 0, apkCode)
+            val sealedApk = apkReal.resolve("sealed-apk.protected.apk")
+            assertTrue(ApkVerifier.Builder(sealedApk).build().verify().isVerified)
+            val apkAfter = entries(sealedApk).toMap()
+            assertEquals(canaries.getValue("string"), reader(apkAfter, "", FIXTURE, 42).string("saudacao"))
+            for (p in canaryPaths) assertNull(p, apkAfter[p])
+            assertArrayEquals("visible on purpose".toByteArray(), apkAfter["assets/livre/nao-selado.txt"])
+            assertTrue(apkAfter.containsKey(AssetEncryption.HEADER))
+            assertEquals(listOf("runtime-injection", "asset-encryption"), report(apkReal).getAsJsonArray("controls").map { it.asJsonObject.get("id").asString })
+            assertEquals("applied", control(apkReal).get("status").asString)
+            assertTrue(apkAfter.containsKey("classes2.dex"))
+            // The profile's marked files are in no entry in plain: not raw, not inflated.
+            val plainNeedles = mapOf("json" to canaries.getValue("json").toByteArray(), "string" to canaries.getValue("string").toByteArray())
+            assertEquals(emptyList<String>(), hits(sealedApk.readBytes(), plainNeedles, "apk"))
             val apkDry = work.resolve("apk-dry")
             assertEquals(0, dry(apk, apkDry, canarySection).first)
             assertEquals("sealed.header.added:${AssetEncryption.HEADER}", changes(control(apkDry)).first())

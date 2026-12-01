@@ -36,6 +36,15 @@ class AndroidNativeInstrumentationSource(
     private val procRoot: File = File("/proc/self"),
     private val maxLines: Int = MAX_LINES,
     private val maxTasks: Int = MAX_TASKS,
+    /** The port check. Injectable so a test of the proc readers does not depend on the loopback of the machine that runs it. */
+    private val portProbe: () -> Boolean = ::connectToFridaPort,
+    /**
+     * Reuse one read of `maps` between this detector and `native_injection` when both run in the same collection (see [SharedMapsRead]).
+     * Off by default so a test that rewrites a fake `maps` never sees a cached copy; the detectors' own default source turns it on.
+     */
+    private val shareMaps: Boolean = false,
+    /** Clock of the shared read's window. Injectable so a test does not depend on how fast the machine that runs it is. */
+    private val mapsClock: () -> Long = System::nanoTime,
 ) : NativeInstrumentationSource {
     /** A read cut at the cap did not see the whole file: it fails (partial -> UNKNOWN), it never counts as complete. */
     private fun lines(name: String, keepPrefix: Boolean = false): List<String> = File(procRoot, name).bufferedReader().useLines { seq ->
@@ -49,7 +58,8 @@ class AndroidNativeInstrumentationSource(
     }
 
     override fun statusLines(): List<String> = lines("status")
-    override fun mapsLines(): List<String> = lines("maps", keepPrefix = true)
+    override fun mapsLines(): List<String> =
+        if (shareMaps) SharedMapsRead.read(mapsClock) { lines("maps", keepPrefix = true) } else lines("maps", keepPrefix = true)
 
     override fun threadNames(): List<String> {
         val tasks = File(procRoot, "task").listFiles() ?: throw IOException("no task list")
@@ -57,22 +67,56 @@ class AndroidNativeInstrumentationSource(
         return tasks.mapNotNull { runCatching { File(it, "comm").readText().trim() }.getOrNull() }
     }
 
-    override fun fridaPortOpen(): Boolean = try {
-        Socket().use { it.connect(InetSocketAddress("127.0.0.1", NativeInstrumentationDetector.FRIDA_PORT), CONNECT_TIMEOUT_MS); true }
-    } catch (_: ConnectException) {
-        false // refused: nothing listens, a complete answer
-    }
+    override fun fridaPortOpen(): Boolean = portProbe()
 
     private companion object {
         const val MAX_LINES = 20_000
         const val MAX_TASKS = 1_024
-        const val CONNECT_TIMEOUT_MS = 15
     }
+}
+
+private const val CONNECT_TIMEOUT_MS = 15
+
+/** One real connection to 127.0.0.1:[NativeInstrumentationDetector.FRIDA_PORT]. Refused = false (a complete answer); any other failure propagates (UNKNOWN). */
+private fun connectToFridaPort(): Boolean = try {
+    Socket().use { it.connect(InetSocketAddress("127.0.0.1", NativeInstrumentationDetector.FRIDA_PORT), CONNECT_TIMEOUT_MS); true }
+} catch (_: ConnectException) {
+    false // refused: nothing listens, a complete answer
+}
+
+/**
+ * One read of `/proc/self/maps` for the two detectors that need it, `native_instrumentation` and `native_injection`, which run back to
+ * back in one collection. Measured on a device (27/11/2026) each of them cost far more than its budget and the file is read twice;
+ * the kernel builds `maps` line by line, so a second read is not free. The copy lives [TTL_NANOS] only: a later collection always reads
+ * again, so a library mapped after the first read is seen by the next collection, not hidden by this one. A [PartialRead] (the cap was
+ * hit) is shared too, with the same prefix; any other failure is not kept and the next caller reads again.
+ */
+internal object SharedMapsRead {
+    const val TTL_NANOS = 50_000_000L
+    private var at = 0L
+    private var kept: Any? = null // List<String> or PartialRead
+
+    @Synchronized
+    fun read(now: () -> Long = System::nanoTime, load: () -> List<String>): List<String> {
+        val t = now()
+        val k = kept
+        if (k != null && t - at in 0..TTL_NANOS) return unwrap(k)
+        val fresh: Any = try { load() } catch (p: PartialRead) { p }
+        kept = fresh
+        at = now()
+        return unwrap(fresh)
+    }
+
+    @Synchronized
+    fun forget() { kept = null }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun unwrap(k: Any): List<String> = if (k is PartialRead) throw k else k as List<String>
 }
 
 class NativeInstrumentationDetector(
     private val clock: Clock = Clock.systemUTC(),
-    private val source: NativeInstrumentationSource = AndroidNativeInstrumentationSource(),
+    private val source: NativeInstrumentationSource = AndroidNativeInstrumentationSource(shareMaps = true),
 ) : SignalDetector {
     override val capabilityId = "native_instrumentation"
     override val version = "1.0.0"
@@ -89,6 +133,68 @@ class NativeInstrumentationDetector(
         val HOOK_MAP_MARKERS = listOf("xposedbridge", "liblspd", "lsposed", "edxposed", "libsubstrate")
         /** Frida's JS runtime and pool threads. glib's `gmain` and `gdbus` are not here: legitimate libraries use them. */
         val FRIDA_THREADS = setOf("gum-js-loop", "pool-frida")
+
+        /**
+         * Whether any line of [lines] carries a Frida marker and whether any carries a hook-framework marker, from one pass. The answer is
+         * the one of `lines.any { it.lowercase().contains(marker) }` for each list. That old code lower-cased every line (a new string per
+         * line, ~21 us a line on the A05m, ~50 ms for the 2 396 lines of its `maps`); this one lower-cases each distinct path once and
+         * leaves the rest of the line alone, because the rest cannot hold a marker:
+         *  - a marker has no whitespace, so it lies inside one whitespace-delimited token, never across two; and
+         *  - the first five fields of a `maps` line (address, permissions, offset, device, inode) are made of [PREFIX_SAFE] characters only,
+         *    and every marker has a character outside that set, so no marker fits in them.
+         * A line whose prefix has any other character (a non-`maps` line, a stray byte) takes the old whole-line path, so the answer is
+         * the same on every input, not only on real ones. No cache between calls: the set of paths lives for one call.
+         */
+        internal fun mapMarkers(lines: List<String>): Pair<Boolean, Boolean> {
+            var frida = false
+            var hook = false
+            val checked = HashSet<String>()
+            fun test(text: String) {
+                val l = text.lowercase()
+                if (!frida && FRIDA_MAP_MARKERS.any { l.contains(it) }) frida = true
+                if (!hook && HOOK_MAP_MARKERS.any { l.contains(it) }) hook = true
+            }
+            for (line in lines) {
+                val start = if (PREFIX_FAST) pathStart(line) else NOT_MAPS
+                when {
+                    start == NOT_MAPS -> test(line)
+                    start < 0 -> Unit // five fields at most and nothing else: no path, and the prefix cannot hold a marker
+                    else -> { val path = line.substring(start); if (checked.add(path)) test(path) }
+                }
+                if (frida && hook) break
+            }
+            return frida to hook
+        }
+
+        /** Characters of the first five `maps` fields (hex, `-`, `:`, `rwxsp`, digits) and the blanks between them. No marker can be made of them. */
+        private const val PREFIX_SAFE = "0123456789abcdefABCDEF-:rwxspRWXSP \t"
+        /** [PREFIX_SAFE] as a table by character code: one array read per character instead of a `String.indexOf` call (measured 27/11: that call was most of the scan). */
+        private val SAFE_TABLE = BooleanArray(128).also { t -> for (c in PREFIX_SAFE) t[c.code] = true }
+        private const val NOT_MAPS = Int.MIN_VALUE
+
+        /** True while every marker is non-empty and has a character outside [PREFIX_SAFE]; if a marker is ever added that does not, the old path is used. */
+        private val PREFIX_FAST = (FRIDA_MAP_MARKERS + HOOK_MAP_MARKERS).all { m -> m.isNotEmpty() && m.any { PREFIX_SAFE.indexOf(it) < 0 } }
+
+        /**
+         * Index where the sixth field (the path) starts, -1 when the line has no sixth field and its prefix is all [PREFIX_SAFE], or
+         * [NOT_MAPS] when a character of the first five fields is not safe (the line is not tested as a `maps` line).
+         */
+        private fun pathStart(line: String): Int {
+            var i = 0
+            val n = line.length
+            repeat(5) {
+                while (i < n && (line[i] == ' ' || line[i] == '\t')) i++
+                val fieldStart = i
+                while (i < n && line[i] != ' ' && line[i] != '\t') {
+                    val code = line[i].code
+                    if (code >= 128 || !SAFE_TABLE[code]) return NOT_MAPS
+                    i++
+                }
+                if (i == fieldStart) return -1 // ran out of line before this field: fewer than five fields, nothing past the prefix
+            }
+            while (i < n && (line[i] == ' ' || line[i] == '\t')) i++
+            return if (i >= n) -1 else i
+        }
     }
 
     override fun detect(context: Context): SignalObservation =
@@ -101,7 +207,6 @@ class NativeInstrumentationDetector(
                     pid > 0 -> e.found("tracer_attached")
                 }
             }
-            fun hits(lines: List<String>, markers: List<String>) = lines.any { line -> val l = line.lowercase(); markers.any { l.contains(it) } }
             // One read feeds both map checks. A read cut at its cap (PartialRead) keeps its prefix: a hit there stands, a miss is partial.
             val read: Any? = try {
                 source.mapsLines()
@@ -113,12 +218,14 @@ class NativeInstrumentationDetector(
                 e.notRun("frida_map", x); e.notRun("hook_map", x); null
             }
             if (read is PartialRead) {
-                e.cut("frida_map", hits(read.lines, FRIDA_MAP_MARKERS))
-                e.cut("hook_map", hits(read.lines, HOOK_MAP_MARKERS))
+                val (frida, hook) = mapMarkers(read.lines)
+                e.cut("frida_map", frida)
+                e.cut("hook_map", hook)
             } else if (read is List<*>) {
                 @Suppress("UNCHECKED_CAST") val maps = read as List<String>
-                if (hits(maps, FRIDA_MAP_MARKERS)) e.found("frida_map")
-                if (hits(maps, HOOK_MAP_MARKERS)) e.found("hook_map")
+                val (frida, hook) = mapMarkers(maps)
+                if (frida) e.found("frida_map")
+                if (hook) e.found("hook_map")
             }
             val threads = e.probe("frida_thread") { source.threadNames() }
             if (threads != null && threads.any { it in FRIDA_THREADS }) e.found("frida_thread")

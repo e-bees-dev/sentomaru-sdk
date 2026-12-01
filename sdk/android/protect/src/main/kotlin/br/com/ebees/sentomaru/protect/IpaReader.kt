@@ -9,8 +9,11 @@ import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
-/** What `protect --dry-run` reports about an IPA (G-03g1): names and versions only, no app content. */
+/** What `protect --dry-run` reports about an IPA or an `.xcarchive` (G-03g1, F5): names and versions only, no app content. */
 data class IpaFacts(
+    /** `ipa` or `xcarchive`. */
+    val kind: String,
+    /** The file's SHA-256; for an `.xcarchive` (a directory) the SHA-256 of the sorted `path\nfile-sha256\n` lines of its regular files. */
     val sha256: String,
     val appDirectory: String,
     val bundleId: String,
@@ -22,18 +25,54 @@ data class IpaFacts(
     /** A `Sentomaru*.framework` in `Frameworks/`; an SDK compiled into the app (the Flutter pod) is not seen. */
     val sentomaruFramework: Boolean,
     val hasProvisioningProfile: Boolean,
+    /** What the embedded provisioning profile says about identity; null when there is no profile. */
+    val provisioning: ProvisioningFacts? = null,
+    /** What the app's own `Info.plist` says about App Transport Security. */
+    val ats: AtsFacts = AtsFacts(false, null, emptyList(), 0),
+)
+
+/** `NSAppTransportSecurity` as written in `Info.plist` (read only; the host names are the app's own configuration, not secrets). */
+data class AtsFacts(
+    val present: Boolean,
+    val allowsArbitraryLoads: Boolean?,
+    /** Host names under `NSPinnedDomains`, sorted, at most 50. */
+    val pinnedDomains: List<String>,
+    val exceptionDomainCount: Int,
 )
 
 /**
- * Reads an IPA without changing it: the zip, the single `Payload/<name>.app`, its `Info.plist` (XML or binary) and the
- * frameworks it embeds. Reading the signature or the provisioning profile is not done here; the profile is only
- * reported as present.
+ * Read from the plist inside `embedded.mobileprovision`. Never the device list or the certificates, and the CMS signature
+ * is not verified: these are the profile's own words, not a check of who signed it.
+ */
+data class ProvisioningFacts(
+    val readable: Boolean,
+    val applicationIdentifier: String? = null,
+    val teamId: String? = null,
+    /** `development`, `production` or null when the entitlement is absent (App Attest is not enabled by this profile). */
+    val appAttestEnvironment: String? = null,
+    val getTaskAllow: Boolean? = null,
+    /** `development-or-ad-hoc` (has a device list), `enterprise`, `app-store`, or null if the profile does not say. */
+    val distribution: String? = null,
+    /** The profile's application identifier is `<team>.<bundleId>` or `<team>.*` for the app's `CFBundleIdentifier`. */
+    val matchesBundleId: Boolean? = null,
+    /** Names of the entitlements the profile allows (not the app's signed entitlements, which are not read here), sorted. */
+    val entitlementKeys: List<String> = emptyList(),
+)
+
+/**
+ * Reads an IPA or an `.xcarchive` without changing it: the single `<name>.app`, its `Info.plist` (XML or binary), the
+ * frameworks it embeds and the identity facts of its provisioning profile. Reading the code signature is not done here.
  */
 object IpaReader {
     private const val MAX_PLIST_BYTES = 8 * 1024 * 1024
-    private val APP = Regex("""\APayload/([^/]+\.app)/""")
+    private const val MAX_PROFILE_BYTES = 1024 * 1024
+
+    private class Layout(val kind: String, val appPattern: Regex, val prefix: String)
+    private val IPA = Layout("ipa", Regex("""\APayload/([^/]+\.app)/"""), "Payload/")
+    private val ARCHIVE = Layout("xcarchive", Regex("""\AProducts/Applications/([^/]+\.app)/"""), "Products/Applications/")
 
     fun read(file: File): IpaFacts {
+        if (file.isDirectory) return readArchive(file)
         if (file.length() > ArtifactReader.MAX_BYTES) throw ProtectException(ErrorCode.INPUT_TOO_LARGE, "input above 512 MiB")
         val sha = sha256(file)
         try {
@@ -43,29 +82,114 @@ object IpaReader {
                 while (entries.hasMoreElements()) {
                     val name = entries.nextElement().name
                     if (names.size >= ArtifactReader.MAX_ENTRIES) throw ProtectException(ErrorCode.INPUT_FORMAT, "more than ${ArtifactReader.MAX_ENTRIES} entries")
-                    if (name.startsWith("/") || name.split('/').any { it == ".." }) throw ProtectException(ErrorCode.INPUT_FORMAT, "unsafe entry name")
+                    checkName(name)
                     names.add(name)
                 }
-                val apps = names.mapNotNull { APP.find(it)?.groupValues?.get(1) }.toSortedSet()
-                if (apps.size != 1) throw ProtectException(ErrorCode.INPUT_FORMAT, "expected one Payload/<name>.app, found ${apps.size}")
-                val dir = "Payload/${apps.first()}/"
-                val entry = zip.getEntry(dir + "Info.plist") ?: throw ProtectException(ErrorCode.INPUT_FORMAT, "Info.plist missing")
-                if (entry.size > MAX_PLIST_BYTES) throw ProtectException(ErrorCode.INPUT_FORMAT, "Info.plist above 8 MiB")
-                val plist = zip.getInputStream(entry).use { parsePlist(it) }
-                val bundleId = (plist["CFBundleIdentifier"] as? String)?.takeIf { it.isNotEmpty() }
-                    ?: throw ProtectException(ErrorCode.INPUT_FORMAT, "CFBundleIdentifier missing")
-                val frameworks = names.filter { it.startsWith(dir + "Frameworks/") }
-                    .mapNotNull { Regex("""\AFrameworks/([^/]+\.framework)/""").find(it.removePrefix(dir))?.groupValues?.get(1) }
-                    .toSortedSet().toList()
-                return IpaFacts(sha, apps.first(), bundleId, plist["CFBundleShortVersionString"] as? String,
-                    plist["CFBundleVersion"] as? String, plist["MinimumOSVersion"] as? String, plist["CFBundleExecutable"] as? String,
-                    frameworks, frameworks.any { it.startsWith("Sentomaru") }, (dir + "embedded.mobileprovision") in names)
+                return facts(IPA, sha, names) { name, max ->
+                    val entry = zip.getEntry(name) ?: return@facts null
+                    if (entry.size > max) throw ProtectException(ErrorCode.INPUT_FORMAT, "$name above $max bytes")
+                    zip.getInputStream(entry).use { it.readNBytes(max + 1) }
+                }
             }
         } catch (e: ProtectException) {
             throw e
         } catch (e: Exception) {
             throw ProtectException(ErrorCode.INPUT_FORMAT, "not a readable IPA")
         }
+    }
+
+    /** An `.xcarchive` is a directory: symbolic links are refused (a link could point outside it), and so are unsafe names. */
+    private fun readArchive(dir: File): IpaFacts {
+        if (!dir.name.endsWith(".xcarchive", ignoreCase = true)) throw ProtectException(ErrorCode.INPUT_FORMAT, "a directory input must be an .xcarchive")
+        try {
+            val root = dir.toPath().toRealPath()
+            val names = ArrayList<String>()
+            val digest = MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            val files = ArrayList<Pair<String, File>>()
+            java.nio.file.Files.walk(root).use { walk ->
+                for (path in walk) {
+                    if (path == root) continue
+                    if (java.nio.file.Files.isSymbolicLink(path)) throw ProtectException(ErrorCode.INPUT_FORMAT, "symbolic link inside the archive")
+                    if (!java.nio.file.Files.isRegularFile(path)) continue
+                    val name = root.relativize(path).joinToString("/")
+                    checkName(name)
+                    if (files.size >= ArtifactReader.MAX_ENTRIES) throw ProtectException(ErrorCode.INPUT_FORMAT, "more than ${ArtifactReader.MAX_ENTRIES} entries")
+                    total += path.toFile().length()
+                    if (total > ArtifactReader.MAX_BYTES) throw ProtectException(ErrorCode.INPUT_TOO_LARGE, "input above 512 MiB")
+                    files.add(name to path.toFile())
+                }
+            }
+            files.sortBy { it.first }
+            for ((name, f) in files) { names.add(name); digest.update("$name\n${sha256(f)}\n".toByteArray()) }
+            val sha = digest.digest().joinToString("") { "%02x".format(it) }
+            val byName = files.toMap()
+            return facts(ARCHIVE, sha, names) { name, max ->
+                val f = byName[name] ?: return@facts null
+                if (f.length() > max) throw ProtectException(ErrorCode.INPUT_FORMAT, "$name above $max bytes")
+                f.inputStream().use { it.readNBytes(max + 1) }
+            }
+        } catch (e: ProtectException) {
+            throw e
+        } catch (e: Exception) {
+            throw ProtectException(ErrorCode.INPUT_FORMAT, "not a readable xcarchive")
+        }
+    }
+
+    private fun checkName(name: String) {
+        if (name.startsWith("/") || name.split('/').any { it == ".." }) throw ProtectException(ErrorCode.INPUT_FORMAT, "unsafe entry name")
+    }
+
+    private fun facts(layout: Layout, sha: String, names: List<String>, open: (String, Int) -> ByteArray?): IpaFacts {
+        val apps = names.mapNotNull { layout.appPattern.find(it)?.groupValues?.get(1) }.toSortedSet()
+        if (apps.size != 1) throw ProtectException(ErrorCode.INPUT_FORMAT, "expected one ${layout.prefix}<name>.app, found ${apps.size}")
+        val dir = "${layout.prefix}${apps.first()}/"
+        val plistBytes = open(dir + "Info.plist", MAX_PLIST_BYTES) ?: throw ProtectException(ErrorCode.INPUT_FORMAT, "Info.plist missing")
+        val plist = parsePlist(plistBytes.inputStream())
+        val bundleId = (plist["CFBundleIdentifier"] as? String)?.takeIf { it.isNotEmpty() }
+            ?: throw ProtectException(ErrorCode.INPUT_FORMAT, "CFBundleIdentifier missing")
+        val frameworks = names.filter { it.startsWith(dir + "Frameworks/") }
+            .mapNotNull { Regex("""\AFrameworks/([^/]+\.framework)/""").find(it.removePrefix(dir))?.groupValues?.get(1) }
+            .toSortedSet().toList()
+        val profileName = dir + "embedded.mobileprovision"
+        val hasProfile = profileName in names
+        val provisioning = if (hasProfile) provisioning(open(profileName, MAX_PROFILE_BYTES), bundleId) else null
+        return IpaFacts(layout.kind, sha, apps.first(), bundleId, plist["CFBundleShortVersionString"] as? String,
+            plist["CFBundleVersion"] as? String, plist["MinimumOSVersion"] as? String, plist["CFBundleExecutable"] as? String,
+            frameworks, frameworks.any { it.startsWith("Sentomaru") }, hasProfile, provisioning, ats(plist["NSAppTransportSecurity"]))
+    }
+
+    private fun ats(node: Any?): AtsFacts {
+        val m = node as? Map<*, *> ?: return AtsFacts(false, null, emptyList(), 0)
+        val pinned = (m["NSPinnedDomains"] as? Map<*, *>)?.keys?.filterIsInstance<String>()?.sorted()?.take(50) ?: emptyList()
+        val exceptions = (m["NSExceptionDomains"] as? Map<*, *>)?.size ?: 0
+        return AtsFacts(true, m["NSAllowsArbitraryLoads"] as? Boolean, pinned, exceptions)
+    }
+
+    /** The profile is a CMS envelope around an XML plist: take the plist text and read the identity keys; anything odd is "not readable". */
+    internal fun provisioning(bytes: ByteArray?, bundleId: String): ProvisioningFacts {
+        val unreadable = ProvisioningFacts(readable = false)
+        if (bytes == null || bytes.size > MAX_PROFILE_BYTES) return unreadable
+        val text = String(bytes, Charsets.ISO_8859_1)
+        val from = text.indexOf("<?xml")
+        val to = text.indexOf("</plist>")
+        if (from < 0 || to < from) return unreadable
+        val map = try { xml(text.substring(from, to + "</plist>".length).toByteArray(Charsets.ISO_8859_1)) as? Map<*, *> } catch (e: Exception) { null }
+            ?: return unreadable
+        val entitlements = map["Entitlements"] as? Map<*, *>
+        val appId = entitlements?.get("application-identifier") as? String
+        val team = (entitlements?.get("com.apple.developer.team-identifier") as? String)
+            ?: (map["TeamIdentifier"] as? List<*>)?.firstOrNull() as? String
+        val distribution = when {
+            map["ProvisionsAllDevices"] == true -> "enterprise"
+            map["ProvisionedDevices"] is List<*> -> "development-or-ad-hoc"
+            map.containsKey("Entitlements") -> "app-store"
+            else -> null
+        }
+        val matches = appId?.let { it.substringAfter('.', "").let { rest -> rest == bundleId || rest == "*" || (rest.endsWith("*") && bundleId.startsWith(rest.dropLast(1))) } }
+        return ProvisioningFacts(true, appId, team, entitlements?.get("com.apple.developer.devicecheck.appattest-environment") as? String,
+            entitlements?.get("get-task-allow") as? Boolean, distribution, matches,
+            entitlements?.keys?.filterIsInstance<String>()?.sorted() ?: emptyList())
     }
 
     internal fun parsePlist(input: InputStream): Map<String, Any?> {
@@ -188,4 +312,60 @@ object IpaReader {
         file.inputStream().use { s -> val buf = ByteArray(65536); while (true) { val r = s.read(buf); if (r < 0) break; digest.update(buf, 0, r) } }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
+}
+
+/**
+ * What a future iOS post-build step would change for a profile, listed and never applied (F5, `--sign none`, `Info.plist`
+ * only). Every entry is `applied: false`; nothing is written, signed or registered.
+ */
+object IosPlan {
+    val UNCHANGED = listOf("CFBundleIdentifier", "team identifier", "entitlements", "executable", "Frameworks/", "embedded.mobileprovision")
+
+    fun plan(facts: IpaFacts, controlIds: List<String>): List<Map<String, Any?>> {
+        val infoPlist = "${if (facts.kind == "ipa") "Payload" else "Products/Applications"}/${facts.appDirectory}/Info.plist"
+        val out = ArrayList<Map<String, Any?>>()
+        for (id in controlIds.sorted()) {
+            out.add(when (id) {
+                "network-pinning" -> mapOf("control" to id, "action" to if (facts.ats.pinnedDomains.isEmpty()) "would-set" else "would-replace",
+                    "path" to infoPlist, "key" to "NSAppTransportSecurity.NSPinnedDomains", "existingPinnedDomains" to facts.ats.pinnedDomains,
+                    "applied" to false, "proposedReportLines" to listOf("$id-configured", "$id-effect"))
+                "device-signals" -> mapOf("control" to id, "action" to "blocked", "reason" to "the reader exists in the iOS SDK (HML only); the CLI edit of Info.plist stays on hold until the legal answer", "applied" to false, "proposedReportLines" to listOf("$id-configured", "$id-effect"))
+                else -> mapOf("control" to id, "action" to "not-available-on-ios", "applied" to false)
+            })
+        }
+        if (facts.kind == "ipa" && out.any { it["action"] == "would-set" || it["action"] == "would-replace" })
+            out.add(mapOf("action" to "would-remove", "path" to "Payload/${facts.appDirectory}/_CodeSignature", "reason" to "unsigned output; the owner of the signing identity re-signs", "applied" to false))
+        return out
+    }
+}
+
+/**
+ * The report block an iOS dry-run emits, with the field names of the Shield protection report (`appliedControls`,
+ * `notVerified`) but **not** a protection report: nothing was applied, so `appliedControls` is always empty, and the
+ * dry-run itself is declared as a control that was not applied. The texts are fixed (Portuguese, like the report) and never
+ * say that anything was signed, changed or protected; a test reads every string of the block.
+ */
+object IosDryRunReport {
+    const val CONTROL_ID = "ios-post-build-dry-run"
+    const val COMMERCIAL_LIMIT = "CLI pós-build (Android); iOS por SDK, CLI em desenvolvimento"
+
+    val NOT_VERIFIED: List<Map<String, String>> = listOf(
+        mapOf("id" to "ios-no-change", "text" to "o .ipa não foi alterado nem reassinado por esta execução: ela só lê, e não grava artefato"),
+        mapOf("id" to "ios-controls-not-applied", "text" to "nenhum controle foi aplicado ao app iOS; a lista iosPlan é só o que uma etapa futura alteraria"),
+        mapOf("id" to "ios-code-signature", "text" to "a assinatura de código do app: esta execução não a lê nem a confere, e os direitos listados são os do perfil, não os assinados"),
+        mapOf("id" to "ios-installed-app", "text" to "o app instalado no aparelho: essa conferência é do servidor, não deste relatório"),
+        mapOf("id" to "ios-app-attest", "text" to "o App Attest do app: a atestação é feita pelo SDK no aparelho e não depende desta execução"),
+        mapOf("id" to "ios-reverse-engineering", "text" to "resistência a engenharia reversa ou a adulteração: este relatório não mede nenhuma das duas"),
+        mapOf("id" to "ios-sdk-in-app", "text" to "que o SDK está ativo no app: a presença de um framework no pacote não prova que ele é chamado, e um SDK compilado dentro do app não é visto"),
+    )
+
+    fun block(): Map<String, Any?> = mapOf(
+        "kind" to "ios-dry-run",
+        "isProtectionReport" to false,
+        "commercialLimit" to COMMERCIAL_LIMIT,
+        "appliedControls" to emptyList<Any>(),
+        "declaredControls" to listOf(mapOf("id" to CONTROL_ID, "applied" to false,
+            "text" to "leitura do pacote e plano do que seria alterado; não aplicado")),
+        "notVerified" to NOT_VERIFIED,
+    )
 }

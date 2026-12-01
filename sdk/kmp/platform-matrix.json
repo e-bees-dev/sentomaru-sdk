@@ -1,0 +1,23 @@
+{
+  "contract": "kmp-platform-matrix-v1",
+  "description": "Plataformas que o modulo KMP declara e as que ficam fora. Um teste de host (PlatformMatrixTest) compara este arquivo com build.gradle.kts, os Package.swift e a versao do plugin Kotlin; mudar um lado sem o outro quebra o CI.",
+  "kotlin": { "plugin": "2.2.10", "minimumClient": "2.2.10", "minimumClientBasis": "inferencia: klib le-se com compilador igual ou mais novo; abi_version 2.2.0 (kmp-sonda-resultado.md 2.6)" },
+  "android": { "minSdk": 28, "nativeSdkMinSdk": 28 },
+  "ios": { "deploymentTarget": "15", "swiftPackageMinimum": "15" },
+  "supportedTargets": ["android", "iosArm64", "iosSimulatorArm64"],
+  "unsupportedTargets": ["iosX64", "jvm", "js", "wasmJs", "macosX64", "macosArm64", "watchosArm64", "tvosArm64", "linuxX64", "mingwX64"],
+  "buildHosts": {
+    "androidHostTests": ["linux-amd64", "macos-arm64"],
+    "iosTargets": ["macos-arm64"]
+  },
+  "outOfScope": [
+    "reatestacao (Play Integrity) no codigo comum: so Android, por ReattestationCapable em androidMain (K8); no iOS nao existe",
+    "assets selados (sealed*) e StrongBox: so Android",
+    "requiresHardware=true no iOS: recusado com InvalidRequest:PARAMS",
+    "reenrollmentReason no iOS: sempre vazio",
+    "Keychain, Secure Enclave e App Attest: so em aparelho ou app hospedeiro assinado, nao provados via KMP",
+    "RASP e verificacao de assinatura do app no iOS: nao existem; ids so-Android voltam unsupported",
+    "alvos de desktop, web e Wasm",
+    "Maven Central: o pacote assinado (ADR 0004) e a unica fonte"
+  ]
+}

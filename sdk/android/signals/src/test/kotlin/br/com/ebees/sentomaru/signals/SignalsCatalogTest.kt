@@ -43,9 +43,17 @@ class SignalsCatalogTest {
         assertEquals(screen, SignalsCatalog.SCREEN_CAPABILITY_IDS)
         val session = listOf("location_mock", "call_active")
         assertEquals(session, SignalsCatalog.SESSION_CAPABILITY_IDS)
-        assertEquals(frozen + rasp + appIntegrity + deviceThreat + screen + session, SignalsCatalog.CAPABILITIES.map { it.capabilityId })
-        assertEquals(24, SignalsCatalog.CAPABILITIES.size)
-        assertEquals("1.15.0", SignalsCatalog.VERSION)
+        val instrumentation = listOf("native_instrumentation")
+        assertEquals(instrumentation, SignalsCatalog.INSTRUMENTATION_CAPABILITY_IDS)
+        val injection = listOf("native_injection")
+        assertEquals(injection, SignalsCatalog.INJECTION_CAPABILITY_IDS)
+        val boot = listOf("boot_integrity")
+        assertEquals(boot, SignalsCatalog.BOOT_CAPABILITY_IDS)
+        val virtual = listOf("app_virtualized")
+        assertEquals(virtual, SignalsCatalog.VIRTUAL_CAPABILITY_IDS)
+        assertEquals(frozen + rasp + appIntegrity + deviceThreat + screen + session + instrumentation + injection + boot + virtual, SignalsCatalog.CAPABILITIES.map { it.capabilityId })
+        assertEquals(28, SignalsCatalog.CAPABILITIES.size)
+        assertEquals("1.21.0", SignalsCatalog.VERSION)
     }
 
     @Test
@@ -63,7 +71,7 @@ class SignalsCatalogTest {
         }
         // Catalog 1.7.0: ios only where the iOS SDK (D-10e) collects a value; every entry keeps android and minSdk.
         assertEquals(
-            listOf("debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared"),
+            listOf("debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared", "native_instrumentation"),
             SignalsCatalog.CAPABILITIES.filter { "ios" in it.supportedPlatforms }.map { it.capabilityId },
         )
         assertTrue(SignalsCatalog.CAPABILITIES.all { setOf("android", "ios").containsAll(it.supportedPlatforms) })

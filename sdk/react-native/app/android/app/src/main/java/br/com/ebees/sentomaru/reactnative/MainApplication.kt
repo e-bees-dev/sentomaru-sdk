@@ -20,6 +20,8 @@ class MainApplication : Application(), ReactApplication {
             PackageList(this).packages.apply {
               // the Sentomaru module is compiled into this app (app/build.gradle), so it is added by hand.
               add(SentomaruPackage())
+              // laboratório de eventos (app/lab): log com tag, lab.log, extras do Intent e lab-config.json.
+              add(SentomaruLabPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

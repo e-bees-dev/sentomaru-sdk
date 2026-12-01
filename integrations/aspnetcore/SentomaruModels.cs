@@ -537,3 +537,82 @@ public sealed record ReattestationResponseDto
     [JsonPropertyName("replayed")]
     public bool Replayed { get; init; }
 }
+
+/// <summary>
+/// 4.21.0 (D-26): envelope of the two offline routes, forwarded to POST /v1/{org}/{app}/{env}/offline-permits (the app's request signed with
+/// <c>x-sentomaru-operation: offline_permit</c>) and POST …/offline-permits/reconciliations (<c>offline_reconcile</c>, body <c>{permitId, items}</c>).
+/// <c>Context</c> is optional, as on the renewal.
+/// </summary>
+public sealed record OfflineChainEnvelopeDto
+{
+    [JsonPropertyName("request")]
+    public required ForwardedMessageDto Request { get; init; }
+
+    [JsonPropertyName("context")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CallerContextDto? Context { get; init; }
+}
+
+/// <summary>4.21.0 (D-26): the permit (201). Pass it to the app as received; <c>ChainSeed</c> is 32 bytes, base64url.</summary>
+public sealed record OfflinePermitResponseDto
+{
+    [JsonPropertyName("permitId")]
+    public Guid PermitId { get; init; }
+
+    [JsonPropertyName("chainSeed")]
+    public string ChainSeed { get; init; } = "";
+
+    [JsonPropertyName("issuedAt")]
+    public DateTimeOffset IssuedAt { get; init; }
+
+    [JsonPropertyName("validUntil")]
+    public DateTimeOffset ValidUntil { get; init; }
+
+    [JsonPropertyName("maxItems")]
+    public int MaxItems { get; init; }
+
+    [JsonPropertyName("driftToleranceSeconds")]
+    public int DriftToleranceSeconds { get; init; }
+}
+
+/// <summary>4.21.0 (D-26): one reconciled seal as the server answers it.</summary>
+public sealed record OfflineItemResponseDto
+{
+    [JsonPropertyName("seq")]
+    public int Seq { get; init; }
+
+    [JsonPropertyName("operationDigest")]
+    public string OperationDigest { get; init; } = "";
+}
+
+/// <summary>
+/// 4.21.0 (D-26): the reconciliation verdict (200). <c>Status</c> is <c>accepted</c> (no signals) or <c>rejected</c>; a rejected chain is a verdict,
+/// not an error. <c>Advisories</c> lists what the verdict could not check (it is not a signal). Read it with <see cref="ToVerdict"/> for the same
+/// strict rules as <see cref="SentomaruOfflineVerdict.Parse"/>.
+/// </summary>
+public sealed record OfflineReconciliationResponseDto
+{
+    [JsonPropertyName("permitId")]
+    public Guid PermitId { get; init; }
+
+    [JsonPropertyName("status")]
+    public string Status { get; init; } = "";
+
+    [JsonPropertyName("itemCount")]
+    public int ItemCount { get; init; }
+
+    [JsonPropertyName("signals")]
+    public IReadOnlyList<string> Signals { get; init; } = [];
+
+    [JsonPropertyName("bootCount")]
+    public string BootCount { get; init; } = "";
+
+    [JsonPropertyName("items")]
+    public IReadOnlyList<OfflineItemResponseDto> Items { get; init; } = [];
+
+    [JsonPropertyName("advisories")]
+    public IReadOnlyList<string> Advisories { get; init; } = [];
+
+    /// <summary><c>null</c> when the answer is not a well-formed verdict (unknown status, contradictory signals).</summary>
+    public SentomaruOfflineVerdict? ToVerdict() => SentomaruOfflineVerdict.Parse(System.Text.Json.JsonSerializer.Serialize(this));
+}

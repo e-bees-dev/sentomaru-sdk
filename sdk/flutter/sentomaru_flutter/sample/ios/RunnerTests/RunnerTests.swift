@@ -433,6 +433,30 @@ final class SentomaruFlutterBridgeTests: XCTestCase {
         XCTAssertEqual(reply, .failure("HostNotAllowed"))
     }
 
+    /// LIFE-02: `renewSession` takes the session the `session-expired` answered. Another grant now = `Cancelled` and
+    /// nothing is sent; the current one renews; without the argument the behaviour is the old one.
+    func testRenewSessionExpectedSessionId() async throws {
+        let b = await initialized()
+        _ = await call(b, "enroll", challenge())
+        let idReply = await call(b, "sessionId")
+        let current = try XCTUnwrap(idReply.value as? String)
+        let sent = server.renewBodies.count
+        var reply = await call(b, "renewSession", ["expectedSessionId": "dddddddd-eeee-4fff-8000-111111111111"])
+        XCTAssertEqual(reply, .failure("Cancelled"))
+        XCTAssertEqual(server.renewBodies.count, sent, "nothing was sent")
+        reply = await call(b, "sessionId")
+        XCTAssertEqual(reply, .success(current), "the grant was not touched")
+        reply = await call(b, "renewSession", ["expectedSessionId": 7]) // not a string: refused, not ignored
+        XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
+        XCTAssertEqual(server.renewBodies.count, sent)
+        reply = await call(b, "renewSession", ["expectedSessionId": current])
+        let renewed = try XCTUnwrap(reply.value as? String)
+        XCTAssertNotEqual(renewed, current)
+        XCTAssertEqual(server.renewBodies.count, sent + 1)
+        reply = await call(b, "renewSession") // absent: as before
+        XCTAssertEqual(reply.kind, .success)
+    }
+
     func testRenewSessionGate() async {
         let unrenewable = await initialized(renewal: false)
         _ = await call(unrenewable, "enroll", challenge())
@@ -724,6 +748,105 @@ final class SentomaruFlutterBridgeTests: XCTestCase {
         XCTAssertEqual(shared["state"] as? String, "detected")
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": "yes"])
         XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
+    }
+
+    // MARK: - Signal events (D-15c, iOS)
+
+    private final class Sent: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [[String: Any]] = []
+        func add(_ reply: [String: Any]) { lock.lock(); list.append(reply); lock.unlock() }
+        var items: [[String: Any]] { lock.lock(); defer { lock.unlock() }; return list }
+    }
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isOn: Bool { get { lock.lock(); defer { lock.unlock() }; return value } set { lock.lock(); value = newValue; lock.unlock() } }
+    }
+
+    /// The listener queue is the main queue: a block queued after the collection runs after its events.
+    private func drain() async { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+
+    private func eventsBridge(traced: Flag = Flag(), jailbroken: Bool = false) -> SentomaruFlutterBridge {
+        let environment = SignalsEnvironment(runtime: .device, isTraced: { traced.isOn }, fileExists: { _ in jailbroken },
+                                             canWriteOutsideSandbox: { false }, loadedImages: { [] }, platform: "ios",
+                                             osVersion: { "27.0.0" })
+        return SentomaruFlutterBridge(signals: SignalsCollector(environment: environment, now: { Date(timeIntervalSince1970: 1_793_275_200) }))
+    }
+
+    func testNoEventIsBuiltWhileDartDoesNotListen() async {
+        let b = eventsBridge()
+        XCTAssertNil(b.eventHub.current())
+        let reply = await call(b, "collectSignalsSnapshot", ["rasp": false])
+        XCTAssertEqual(reply.kind, .success)
+        XCTAssertNil(b.eventHub.current())
+    }
+
+    func testAListenerGetsTheThreeBaselineEventsOnceAndThenOnlyChanges() async throws {
+        let traced = Flag()
+        let b = eventsBridge(traced: traced, jailbroken: true)
+        let sent = Sent()
+        b.eventHub.listen { sent.add($0) }
+        _ = await call(b, "collectSignalsSnapshot", ["rasp": false])
+        _ = await call(b, "collectSignalsSnapshot", ["rasp": false]) // same state: nothing new
+        await drain()
+        XCTAssertEqual(Set(sent.items.compactMap { $0["capabilityId"] as? String }), ["root_indicated", "debug_attached", "emulator_detected"])
+        XCTAssertEqual(sent.items.count, 3)
+        let root = try XCTUnwrap(sent.items.first { $0["capabilityId"] as? String == "root_indicated" })
+        XCTAssertEqual(root["kind"] as? String, "signal")
+        XCTAssertEqual(root["type"] as? String, "root_indicated")
+        XCTAssertEqual(root["state"] as? String, "DETECTED")
+        XCTAssertEqual(root["reasonCodes"] as? [String], ["jb_path"])
+        XCTAssertNotNil(root["sequence"] as? Int)
+        XCTAssertNotNil(root["catalogVersion"] as? String)
+        traced.isOn = true
+        _ = await call(b, "collectSignals")
+        await drain()
+        XCTAssertEqual(sent.items.count, 4)
+        XCTAssertEqual(sent.items.last?["capabilityId"] as? String, "debug_attached")
+        XCTAssertEqual(sent.items.last?["reasonCodes"] as? [String], ["debugger_connected"])
+        // Nothing but the closed vocabulary leaves: no path, no detail member.
+        XCTAssertFalse("\(sent.items)".contains("/"))
+    }
+
+    func testCancelStopsTheEventsAndANewListenerSeesTheFirstObservationAgain() async {
+        let b = eventsBridge()
+        let first = Sent()
+        b.eventHub.listen { first.add($0) }
+        _ = await call(b, "collectSignalsSnapshot", ["rasp": false])
+        await drain()
+        XCTAssertEqual(first.items.count, 3)
+        b.eventHub.cancel()
+        XCTAssertNil(b.eventHub.current())
+        _ = await call(b, "collectSignalsSnapshot", ["rasp": false])
+        await drain()
+        XCTAssertEqual(first.items.count, 3)
+        let second = Sent()
+        b.eventHub.listen { second.add($0) }
+        _ = await call(b, "collectSignalsSnapshot", ["rasp": false])
+        await drain()
+        XCTAssertEqual(second.items.count, 3)
+        XCTAssertEqual(first.items.count, 3)
+    }
+
+    func testAnOlderSubscriptionNeverReceivesAfterANewOne() async {
+        let b = eventsBridge()
+        let old = Sent(), new = Sent()
+        b.eventHub.listen { old.add($0) }
+        b.eventHub.listen { new.add($0) }
+        _ = await call(b, "collectSignalsSnapshot", ["rasp": false])
+        await drain()
+        XCTAssertTrue(old.items.isEmpty)
+        XCTAssertEqual(new.items.count, 3)
+    }
+
+    func testDetachDropsTheSubscription() async {
+        let b = eventsBridge()
+        b.eventHub.listen { _ in }
+        XCTAssertNotNil(b.eventHub.current())
+        b.detach()
+        XCTAssertNil(b.eventHub.current())
     }
 
     private var permitJson: String {

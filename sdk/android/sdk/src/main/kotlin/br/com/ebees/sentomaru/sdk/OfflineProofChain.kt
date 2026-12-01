@@ -41,14 +41,15 @@ class OfflinePermit(
     companion object {
         /** Parses the `201` body, or null when a field is absent, repeated or malformed. */
         @JvmStatic
+        // `issuedAt`/`validUntil` chegam como `+00:00` (DateTimeOffset do servidor); `Instant.parse` recusa isso no Android 12 (API 31/32).
         fun parse(text: String): OfflinePermit? {
             if (text.length > 4096) return null
             return try {
                 OfflinePermit(
                     UUID.fromString(ReattestationJson.string(text, "permitId") ?: return null),
                     Base64.getUrlDecoder().decode(ReattestationJson.string(text, "chainSeed") ?: return null),
-                    Instant.parse(ReattestationJson.string(text, "issuedAt") ?: return null),
-                    Instant.parse(ReattestationJson.string(text, "validUntil") ?: return null),
+                    java.time.OffsetDateTime.parse(ReattestationJson.string(text, "issuedAt") ?: return null).toInstant(),
+                    java.time.OffsetDateTime.parse(ReattestationJson.string(text, "validUntil") ?: return null).toInstant(),
                     number(text, "maxItems") ?: return null,
                     number(text, "driftToleranceSeconds") ?: return null,
                 )

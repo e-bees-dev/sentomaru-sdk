@@ -31,14 +31,7 @@ requisição sem operação declarada cujo host e caminho casam com uma rota é 
 Regras de rota em `contracts/sdk/sdk-api-v1.md` §4. A regra R8 `-keepnames` de `SentomaruRoutes` deixa a CLI achar o
 transporte no DEX do app.
 
-**O desafio e a inscrição não passam por esse cliente.** Um cliente com `addSentomaru` (ou `SentomaruUrlConnection`)
-assina todo pedido a um host de `allowedHosts` com a chave da instalação, então, sem concessão (`grant`), o pedido não
-sai: `SentomaruException` com `NotEnrolled` (nenhum registro) ou `EnrollmentRequired` (registro sem concessão, como no
-meio de uma inscrição). Isso vale também para as rotas de desafio, inscrição e renovação do backend do app
-(`SentomaruEnrollmentControllerBase` no adaptador), que são justamente quem cria a concessão. Use outro `OkHttpClient`, sem o interceptor, nessas três chamadas, e o cliente com `addSentomaru` para o
-resto. Achado no teste de step-up do laboratório (`RaspLabStepUpInstrumentedTest`, item 16): a primeira versão usava um
-cliente só e falhava na inscrição com `EnrollmentRequired` logo depois do 201 do desafio. Evidência: leitura de
-`SentomaruInterceptor` e `SentomaruClient.signRequest` e o teste de aparelho; não há teste JVM só deste caso.
+**O desafio e a inscrição não passam por esse cliente.** Use um segundo `OkHttpClient`, sem o interceptor, nas rotas de desafio, inscrição e renovação do backend do app (as que criam a concessão), e o cliente com `addSentomaru` para o resto. A explicação e o sintoma (`NotEnrolled`, `EnrollmentRequired`) estão no [GUIA_TERCEIRO, seção 2](../../docs/devsecops/GUIA_TERCEIRO.md#2-app-sdk-e-a-linha-de-assinatura), onde o integrador lê; a evidência é a leitura de `SentomaruInterceptor` e `SentomaruClient.signRequest` e o teste de aparelho `RaspLabStepUpInstrumentedTest` (item 16).
 
 ## HttpURLConnection (S2)
 
@@ -150,6 +143,10 @@ try {
 `pt*` resolve para `pt-BR`, `es*` para `es`, qualquer outro idioma para `en`; texto de sobrescrita vazio é ignorado. Contrato: `contracts/sdk/user-message-v1.md`. Quais códigos são bloqueio (4 situações: `attestation_failed`, `enrollment_pending`, `unavailable`, `verification_denied`): mapa completo em `contracts/sdk/user-message-vectors-v1.json` (`mobileCodes.map`).
 
 `SentomaruException.userMessage(locale, overrides)` e `SentomaruError.userMessage(locale, overrides)` (mesma assinatura do iOS/Flutter/RN) chamam `SentomaruUserMessage.forCode` por baixo; `SentomaruUserMessage.forCode(code, ...)` continua disponível para quem só tem o código solto (ex.: fora de um catch).
+
+## Coordenada para a regra geográfica (opt-in)
+
+Desligada por padrão. `SentomaruConfig(..., locationSharing = SentomaruLocationSharing.fromContext(context))` faz as operações assinadas levarem o cabeçalho `x-sentomaru-location` (`{"latitude":-23.55,"longitude":-46.63,"accuracyMeters":25}`, até 128 bytes) com a **última posição conhecida** do SO, só enquanto o app já tem `ACCESS_COARSE_LOCATION` ou `ACCESS_FINE_LOCATION` (conferido a cada chamada). O SDK **nunca pede nem declara** a permissão: o app decide e explica ao usuário. O cabeçalho **não entra no `Signature-Input`** (o servidor não aceita esse componente ainda) e a localização simulada não é detectada pelo servidor. O backend do integrador também deve mandar `clientCountry`. Sem prova em aparelho. Documentação completa, aviso de privacidade modelo e limites: o guia de localização do SDK (entregue com a documentação do integrador).
 
 ## Versões fixadas
 
@@ -356,6 +353,8 @@ val snapshot = collector.snapshot(context) // fora da thread principal
   A comparação com os `codeDigests` registrados é do servidor (catálogo 1.6.0): a política vê NOT_DETECTED
   `match`, DETECTED `mismatch` ou UNKNOWN com motivo do servidor, nunca o estado que o SDK declarou. Numa instalação
   por splits (base + `split_config.*`), o agregado só casa com um registro cuja lista seja a união desses APKs.
+
+**Operações sensíveis e `expectedSignerDigests`.** Se a operação consta em `sensitiveOperations` da política do escopo e a política cita um sinal do cliente que o snapshot não traz, o servidor soma a regra embutida `builtin_sensitive_signals` (challenge, prioridade 0, razão `SIGNALS_MISSING`) e o adaptador responde `401 challenge-required`, sem `challengeKind`. Os três sinais de integridade do app (`app_signer_mismatch`, `installer_class`, `code_integrity`) só entram no snapshot quando o app os pede, e o `app_signer_mismatch` só sai `NOT_DETECTED` num app saudável com a lista `expectedSignerDigests` (SHA-256 em hexadecimal do certificado que assina o app; mais de um quando há rotação). Portanto, se a política do escopo cita `app_signer_mismatch` (a regra `rule_deny_app_mismatch` da política do lab cita), um app que não pede esse sinal recebe `401 challenge-required` em toda operação sensível, mesmo num aparelho saudável e com assinatura válida. Operações fora de `sensitiveOperations` não são afetadas; se a política não cita esses sinais, a lista é opcional. Pergunte ao dono do escopo quais sinais a política cita antes de ir para produção. Medido em 28/11/2026 num aparelho Android de teste: sem a lista, as duas operações sensíveis do lab deram `401 challenge-required`; com ela, 200.
 - Testes: JVM com dublês de cada estado e falha (`AppIntegrityDetectorsTest`, `CodeIntegrityTest` com zips reais e os
   vetores `contracts/shield/code-digests-v1-vectors.json`, splits, cache, espera e interrupção). Snapshot com as 15
   capacidades ≤ 4 KiB (limite do cabeçalho).

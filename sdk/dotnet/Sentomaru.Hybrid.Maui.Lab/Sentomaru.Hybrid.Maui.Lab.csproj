@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Laboratorio de eventos (MAUI). Fora da Integrity.sln: precisa dos workloads maui-android (e maui-ios no Mac). A logica
+       testavel esta em Sentomaru.Hybrid.Maui.Lab.Core; aqui ficam so a tela, o transporte nativo e o arquivo de log. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-android</TargetFrameworks>
+    <!-- iOS so com -p:LabIos=true (exige `dotnet workload install maui-ios` e o Xcode); sem isso o restore do Android nao pede o workload ios. -->
+    <TargetFrameworks Condition="'$(LabIos)' == 'true'">$(TargetFrameworks);net10.0-ios</TargetFrameworks>
+    <TargetFramework></TargetFramework> <!-- limpa o net10.0 unico do Directory.Build.props -->
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Sentomaru.Hybrid.Maui.Lab</RootNamespace>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <ApplicationTitle>Sentomaru Lab</ApplicationTitle>
+    <ApplicationId>br.com.ebees.sentomaru.lab</ApplicationId>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion><!-- 1.0.0-rc.1 do SDK: o sufixo rc nao cabe em CFBundleShortVersionString/versionName numericos; sdk/cordova/example/config.xml segue igual -->
+    <ApplicationVersion>1</ApplicationVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-android'))">28.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-ios'))">16.0</SupportedOSPlatformVersion>
+    <!-- O MAUI traz avisos proprios; o rigor do repositorio vale para a Core. Pacotes do MAUI vem do workload, nao do Directory.Packages.props. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <!-- Diretorio (fora do repositorio) com sentomaru-unity.aar e as dependencias, saida de `collectUnityLibs` (ver README). -->
+    <LabAarDir Condition="'$(LabAarDir)' == ''">$(MSBuildProjectDirectory)/aars</LabAarDir>
+    <!-- Android Release com AOT (D-05d-10, so medicao no emulador): -p:LabAot=true. O AOT do .NET Android exige trimming, e o trimming nao pode
+         valer para os projetos de referencia (netstandard2.1), por isso as duas propriedades ficam aqui, so no app do laboratorio. -->
+    <PublishTrimmed Condition="'$(LabAot)' == 'true'">true</PublishTrimmed>
+    <RunAOTCompilation Condition="'$(LabAot)' == 'true'">true</RunAOTCompilation>
+    <!-- iOS: xcframework do sdk/ios-hybrid-core (sentomaru_call/sentomaru_free), ver README. -->
+    <LabIosXcframework Condition="'$(LabIosXcframework)' == ''"></LabIosXcframework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiImage Include="Resources/Images/sentomaru_logo.png" Resize="false" />
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.110" />
+    <None Include="lab-config.example.json" />
+    <ProjectReference Include="../Sentomaru.Hybrid.Maui.Lab.Core/Sentomaru.Hybrid.Maui.Lab.Core.csproj" />
+    <ProjectReference Include="../Sentomaru.Hybrid.Maui/Sentomaru.Hybrid.Maui.csproj" />
+  </ItemGroup>
+
+  <!-- Android: o hybrid-core (SentomaruTextBridge) e o SDK nativo como AAR/JAR sem binding (Bind=false); o app chama por reflexao Java. -->
+  <ItemGroup Condition="$(TargetFramework.Contains('-android')) And Exists('$(LabAarDir)')">
+    <AndroidLibrary Include="$(LabAarDir)/*.aar" Bind="false" />
+    <AndroidLibrary Include="$(LabAarDir)/*.jar" Bind="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$(TargetFramework.Contains('-ios')) And '$(LabIosXcframework)' != ''">
+    <NativeReference Include="$(LabIosXcframework)">
+      <Kind>Static</Kind>
+      <ForceLoad>true</ForceLoad>
+      <SmartLink>false</SmartLink>
+    </NativeReference>
+  </ItemGroup>
+</Project>

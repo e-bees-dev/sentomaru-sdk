@@ -107,7 +107,7 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
             "collectSignals" -> handleCollectSignals(result)
             "collectSignalsSnapshot" -> handleCollectSignalsSnapshot(call, result)
             "sessionId" -> handleSessionId(result)
-            "renewSession" -> handleRenewSession(result)
+            "renewSession" -> handleRenewSession(call, result)
             "reattestationDue" -> handleReattestationDue(result)
             "reattestIfDue" -> handleReattestIfDue(call, result, ignoreLocalWait = false)
             "reattest" -> handleReattestIfDue(call, result, ignoreLocalWait = true)
@@ -156,7 +156,7 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
             } catch (e: PluginConfig.Invalid) {
                 replyError(result, PluginConfig.ERROR_CODE, "Invalid or missing Sentomaru configuration", null)
             } catch (e: SentomaruException) {
-                replyError(result, e.error.code, e.error.code, null)
+                replyError(result, e.error.code, bridgeMessage(e.error), null)
             } catch (e: Exception) {
                 replyError(result, "ChannelError", "Native initialize failed", null)
             }
@@ -173,7 +173,7 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
             try {
                 replySuccess(result, c.state().name)
             } catch (e: SentomaruException) {
-                replyError(result, e.error.code, e.error.code, null)
+                replyError(result, e.error.code, bridgeMessage(e.error), null)
             } catch (e: Exception) {
                 replyError(result, "ChannelError", "Native error", null)
             }
@@ -191,7 +191,7 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
             try {
                 replySuccess(result, reenrollmentReply(c))
             } catch (e: SentomaruException) {
-                replyError(result, e.error.code, e.error.code, null)
+                replyError(result, e.error.code, bridgeMessage(e.error), null)
             } catch (e: Exception) {
                 replyError(result, "ChannelError", "Native error", null)
             }
@@ -225,9 +225,9 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
                 )
                 replySuccess(result, grantMap)
             } catch (e: SentomaruException) {
-                replyError(result, e.error.code, e.error.code, null)
+                replyError(result, e.error.code, bridgeMessage(e.error, n.transport.lastAttestationReason), null)
             } catch (e: Exception) {
-                replyError(result, "ChannelError", "Native error", null)
+                replyError(result, "ChannelError", "Native error ${e.javaClass.simpleName}", null)
             }
         }
     }
@@ -259,9 +259,9 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
                 )
                 replySuccess(result, grantMap)
             } catch (e: SentomaruException) {
-                replyError(result, e.error.code, e.error.code, null)
+                replyError(result, e.error.code, bridgeMessage(e.error, n.transport.lastAttestationReason), null)
             } catch (e: Exception) {
-                replyError(result, "ChannelError", "Native error", null)
+                replyError(result, "ChannelError", "Native error ${e.javaClass.simpleName}", null)
             }
         }
     }
@@ -296,7 +296,7 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
                 val signed = c.sign(method, targetUri, operation, body, optional)
                 replySuccess(result, signed.headers.toMap())
             } catch (e: SentomaruException) {
-                replyError(result, e.error.code, e.error.code, null)
+                replyError(result, e.error.code, bridgeMessage(e.error), null)
             } catch (e: Exception) {
                 replyError(result, "ChannelError", "Native error", null)
             }
@@ -304,12 +304,15 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
     }
 
     /** J-04r: the consumer answered `session-expired`: renew now (once) and return the new session id. */
-    private fun handleRenewSession(result: BridgeResult) {
+    private fun handleRenewSession(call: BridgeCall, result: BridgeResult) {
         val n = native ?: run {
             replyError(result, NOT_INITIALIZED, "Sentomaru native client not initialized", null)
             return
         }
         val c = n.client
+        // LIFE-02: the session of the request the `session-expired` answered (optional). When the grant is another one
+        // now (logout, account switch) nothing is marked or renewed: the call answers `Cancelled`.
+        val expectedSessionId = call.argument<String>("expectedSessionId")
         executor.execute {
             try {
                 // The backoff after a failed renewal applies here too (review of #166): 5 s after a suspension, else
@@ -321,10 +324,9 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
                     replyError(result, refusal.code, refusal.code, refusal.details)
                     return@execute
                 }
-                c.markGrantStale()
-                replySuccess(result, c.renew { n.transport.renew(it) }.sessionId)
+                replySuccess(result, renewForSession(c, expectedSessionId) { n.transport.renew(it) }.sessionId)
             } catch (e: SentomaruException) {
-                replyError(result, e.error.code, e.error.code, null)
+                replyError(result, e.error.code, bridgeMessage(e.error), null)
             } catch (e: Exception) {
                 replyError(result, "ChannelError", "Native error", null)
             }
@@ -342,7 +344,7 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
                 c.reset()
                 replySuccess(result, null)
             } catch (e: SentomaruException) {
-                replyError(result, e.error.code, e.error.code, null)
+                replyError(result, e.error.code, bridgeMessage(e.error), null)
             } catch (e: Exception) {
                 replyError(result, "ChannelError", "Native error", null)
             }
@@ -512,7 +514,7 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
             try {
                 replySuccess(result, c.sessionId())
             } catch (e: SentomaruException) {
-                replyError(result, e.error.code, e.error.code, null)
+                replyError(result, e.error.code, bridgeMessage(e.error), null)
             } catch (e: Exception) {
                 replyError(result, "ChannelError", "Native error", null)
             }
@@ -543,6 +545,22 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
     }
 
     internal companion object {
+        /**
+         * The message of a bridge error: the stable code, plus ` server-code=<code>` when Sentomaru's own refusal code is known (issue
+         * Sentomaru#401) and, before it, ` attestation-reason=<reason>` when the 422 hardware-not-proven body carried one (underscored
+         * token, enroll and rotate only). The code (first argument of the error) and `details` are unchanged; hosts read the suffixes with
+         * their own parser (`server-code=` stays last, so the earlier end-anchored parsers keep working).
+         */
+        fun bridgeMessage(error: SentomaruError, attestationReason: String? = null): String {
+            val rejected = error as? EnrollmentError.ServerRejected ?: return error.code
+            // `attestation-reason=` goes BEFORE `server-code=`: the host parsers anchor `server-code=<code>` at the end of the message.
+            return listOfNotNull(
+                error.code,
+                attestationReason?.let { "attestation-reason=$it" },
+                rejected.serverCode?.let { "server-code=$it" },
+            ).joinToString(" ")
+        }
+
         private const val NOT_INITIALIZED = "NotInitialized"
 
         /** D-15c: what the EventChannel sends to Dart for a signal event (closed fields only, as the SDK built them). */
@@ -691,6 +709,17 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
          */
         fun refusalDetails(refusal: SentomaruError, lastFailure: String?): String? =
             if (refusal is EnrollmentError.RenewalBackoff) lastFailure else null
+
+        /**
+         * J-04r + LIFE-02: marks the grant stale and renews it, for the answer about [expectedSessionId] (null: the caller
+         * did not say, as before). Both steps check the session under the client lock; a grant that changed meanwhile
+         * ends in `Cancelled` and nothing is written.
+         */
+        fun renewForSession(c: SentomaruClient, expectedSessionId: String?,
+            send: (br.com.ebees.sentomaru.core.SignedMessage) -> br.com.ebees.sentomaru.sdk.RenewedGrant): br.com.ebees.sentomaru.sdk.EnrollmentGrant {
+            c.markGrantStale(expectedSessionId)
+            return c.renew(expectedSessionId, send)
+        }
 
         /** The PlatformException `handleRenewSession` replies for [gate] (code = message), or null to renew. */
         fun renewalRefusalReply(gate: SentomaruClient.RenewalGate): RefusalReply? =

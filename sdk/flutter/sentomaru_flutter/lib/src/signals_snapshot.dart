@@ -20,7 +20,7 @@ class SignalCapability {
 /// `signals_snapshot_test.dart` compares it with the JSON, so a catalog change fails `flutter test` until this follows.
 abstract final class SentomaruSignalsCatalog {
   /// Catalog `version`; sent as the snapshot `catalogVersion`.
-  static const version = '1.15.0';
+  static const version = '1.21.0';
 
   static const capabilities = <SignalCapability>[
     SignalCapability('debug_attached', '1.0.0', 'client_observed'),
@@ -50,6 +50,13 @@ abstract final class SentomaruSignalsCatalog {
     SignalCapability('screen_shared', '1.0.0', 'client_observed'),
     SignalCapability('location_mock', '1.0.0', 'client_observed'),
     SignalCapability('call_active', '1.0.0', 'client_observed'),
+    SignalCapability('native_instrumentation', '1.0.0', 'client_observed'),
+    SignalCapability('binary_integrity', '1.0.0', 'client_observed'),
+    SignalCapability('jailbreak_artifacts', '1.0.0', 'client_observed'),
+    SignalCapability('dyld_injection', '1.0.0', 'client_observed'),
+    SignalCapability('native_injection', '1.0.0', 'client_observed'),
+    SignalCapability('boot_integrity', '1.0.0', 'client_observed'),
+    SignalCapability('app_virtualized', '1.0.0', 'client_observed'),
   ];
 
   /// The six capabilities of `collectSignals()` (catalog 1.0.0), frozen until the J-04 report.
@@ -78,6 +85,24 @@ abstract final class SentomaruSignalsCatalog {
   /// The F-07/F-08 consultive session capabilities (catalog 1.13.0): collected by the Android SDK by opt-in
   /// (`SignalsCollector.sessionDetectors`); the plugin does not collect them yet.
   static const sessionCapabilityIds = <String>['location_mock', 'call_active'];
+
+  /// The D-19 consultive instrumentation capability (catalog 1.16.0, RASP): collected by the Android SDK by opt-in
+  /// (`signals-rasp`); the plugin does not collect it yet.
+  static const instrumentationCapabilityIds = <String>['native_instrumentation'];
+
+  /// The Android RASP native injection capability (catalog 1.19.0): collected by the Android SDK by opt-in
+  /// (`SignalsCollector.injectionDetectors()`); the plugin does not collect it yet.
+  static const injectionCapabilityIds = <String>['native_injection'];
+  static const bootCapabilityIds = <String>['boot_integrity'];
+  static const virtualCapabilityIds = <String>['app_virtualized'];
+
+  /// The D-12c iOS consultive capability (catalog 1.17.0): collected by the iOS SDK by opt-in
+  /// (`SignalsCollector.snapshot(binaryIntegrity: true)`); the plugin does not collect it yet.
+  static const binaryIntegrityCapabilityIds = <String>['binary_integrity'];
+
+  /// The iOS RASP consultive capabilities (catalog 1.18.0): collected by the iOS SDK by opt-in
+  /// (`SignalsCollector.snapshot(iosRasp: true)`); the plugin does not collect them yet.
+  static const iosRaspCapabilityIds = <String>['jailbreak_artifacts', 'dyld_injection'];
 
   /// Ids only the server sets (`server_verified` in the catalog). Sent by the app, the server refuses the whole
   /// snapshot (`server_capability_reserved`), so [SignalsSnapshot.toMap] drops them.

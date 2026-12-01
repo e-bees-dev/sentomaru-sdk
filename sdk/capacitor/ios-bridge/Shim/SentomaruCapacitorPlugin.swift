@@ -7,13 +7,40 @@ import Capacitor
 import SentomaruHybridCore
 import SentomaruCapacitorBridge
 
+/// CAPPluginCall is not Sendable, but Capacitor resolves and rejects a call from any thread; the box only carries it into the bridge's @Sendable replies.
+private struct CallBox: @unchecked Sendable { let call: CAPPluginCall }
+
 @objc(SentomaruCapacitorPlugin)
 public class SentomaruCapacitorPlugin: CAPPlugin {
-    private let bridge = SentomaruHybridBridge()
+    private let hybrid = SentomaruHybridBridge() // not `bridge`: CAPPlugin already has a `bridge` property
 
     private func dispatch(_ method: String, _ call: CAPPluginCall) {
-        bridge.handle(method, call.options, resolve: { call.resolve(SentomaruCapacitorReply.data($0)) },
-                       reject: { code, message in call.reject(message ?? code, code) })
+        let box = CallBox(call: call)
+        hybrid.handle(method, call.options as? [String: Any], resolve: { box.call.resolve(SentomaruCapacitorReply.data($0)) },
+                       reject: { code, message in box.call.reject(message ?? code, code) })
+    }
+
+    /// The text entry (`SentomaruTextBridge`): it turns the contract's canonical Base64 `body` into `Data` and shapes the reply.
+    private lazy var text = SentomaruTextBridge(core: hybrid)
+
+    /// The entry the JS facade uses (src/native.ts): ONE `call({method, args})` that resolves `{value}`, exactly like the Android plugin.
+    /// `sign.body` crosses as canonical Base64 text (contract), so the call goes through the text bridge, not straight to `hybrid`.
+    /// The per-method selectors below stay for callers that use them; both end in the same core.
+    @objc func call(_ call: CAPPluginCall) {
+        guard let method = call.getString("method") else { call.reject("method missing", "ChannelError"); return }
+        let args = call.getObject("args") ?? [:]
+        guard let data = try? JSONSerialization.data(withJSONObject: args, options: []), let json = String(data: data, encoding: .utf8) else {
+            call.reject("args is not JSON", "InvalidRequest:PARAMS"); return
+        }
+        let box = CallBox(call: call)
+        text.call(method, argsJSON: json) { reply in
+            let object = reply.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0, options: []) } as? [String: Any]
+            if let code = object?["code"] as? String {
+                box.call.reject((object?["message"] as? String) ?? code, code)
+            } else {
+                box.call.resolve(["value": object?["value"] ?? NSNull()])
+            }
+        }
     }
 
     @objc func initialize(_ call: CAPPluginCall) { dispatch("initialize", call) }

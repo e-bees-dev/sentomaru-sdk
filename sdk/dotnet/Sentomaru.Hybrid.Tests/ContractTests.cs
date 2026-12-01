@@ -40,10 +40,11 @@ public class ContractTests
         ["organization"] = "org", ["app"] = "app", ["environment"] = "hml", ["enrollmentUrl"] = "https://api.example.test/enroll",
         ["allowedHosts"] = new List<string> { "api.example.test" }, ["rotationGracePeriodDays"] = 3, ["playIntegrityCloudProjectNumber"] = 1L,
         ["renewalUrl"] = "https://api.example.test/renew", ["reattestationChallengeUrl"] = "https://api.example.test/c",
-        ["reattestationSubmitUrl"] = "https://api.example.test/s", ["reattestationMinIntervalSeconds"] = 60, ["challenge"] = "ch",
+        ["reattestationSubmitUrl"] = "https://api.example.test/s", ["reattestationMinIntervalSeconds"] = 60, ["challenge"] = new EnrollmentChallenge("id", "tok", 1_800_000_000_000, "YQ=="),
         ["strongBox"] = true, ["requiresHardware"] = false, ["method"] = "POST", ["targetUri"] = "https://api.example.test/x", ["operation"] = "op",
         ["body"] = new byte[] { 1, 2, 3 }, ["optional"] = new Dictionary<string, string> { ["a"] = "b" }, ["rasp"] = true,
         ["expectedSignerDigests"] = new List<string> { new string('a', 64) }, ["allowPlainFallback"] = false, ["plainStringsKey"] = "k", ["key"] = "asset",
+        ["expectedSessionId"] = "sess-1",
     };
 
     private static object? ReplyFor(string reply) => reply switch
@@ -55,14 +56,16 @@ public class ContractTests
     private static MethodInfo FacadeMethod(string contractName)
     {
         var name = char.ToUpperInvariant(contractName[0]) + contractName[1..] + "Async";
-        return typeof(SentomaruSdk).GetMethod(name) ?? throw new Xunit.Sdk.XunitException($"missing facade method {name}");
+        // The contract is the overload with the most parameters (an older signature may stay beside it for source compatibility).
+        return typeof(SentomaruSdk).GetMethods().Where(m => m.Name == name).OrderByDescending(m => m.GetParameters().Length).FirstOrDefault()
+            ?? throw new Xunit.Sdk.XunitException($"missing facade method {name}");
     }
 
     [Fact]
     public void TheFacadeHasExactlyTheMethodsOfTheContract()
     {
         var facade = typeof(SentomaruSdk).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+            .Select(m => m.Name).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToArray();
         var contract = Methods.Select(m => char.ToUpperInvariant(m.Name[0]) + m.Name[1..] + "Async").OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(contract, facade);
     }
@@ -94,6 +97,24 @@ public class ContractTests
     }
 
     [Fact]
+    public async Task RenewSessionPassesTheExpectedSessionAndStaysCallableWithoutIt()
+    {
+        var fake = new Fake { Reply = _ => "sess-2" };
+        var sdk = new SentomaruSdk(fake);
+        Assert.Equal("sess-2", await sdk.RenewSessionAsync("sess-1"));
+        Assert.Equal("sess-1", fake.Calls[0].Args["expectedSessionId"]);
+        Assert.Equal("sess-2", await sdk.RenewSessionAsync());
+        Assert.Null(fake.Calls[1].Args["expectedSessionId"]);
+        // The previous shapes still compile and behave: a positional CancellationToken, and one given by name.
+        Assert.Equal("sess-2", await sdk.RenewSessionAsync(CancellationToken.None));
+        Assert.Null(fake.Calls[2].Args["expectedSessionId"]);
+        Assert.Equal("sess-2", await sdk.RenewSessionAsync(cancellationToken: CancellationToken.None));
+        Assert.Null(fake.Calls[3].Args["expectedSessionId"]);
+        Assert.Equal("sess-2", await sdk.RenewSessionAsync("sess-1", CancellationToken.None));
+        Assert.Equal("sess-1", fake.Calls[4].Args["expectedSessionId"]);
+    }
+
+    [Fact]
     public async Task BodyAndSealedLoadBytesPassThroughUnchanged()
     {
         var fake = new Fake { Reply = _ => new Dictionary<string, object?>() };
@@ -107,10 +128,21 @@ public class ContractTests
     public async Task TheFacadeAddsNoDefaultAnOmittedOptionGoesAsNull()
     {
         var fake = new Fake { Reply = _ => new Dictionary<string, object?>() };
-        await new SentomaruSdk(fake).EnrollAsync("c");
+        await new SentomaruSdk(fake).EnrollAsync(new EnrollmentChallenge("id", "tok", 1_800_000_000_000, "YQ=="));
         Assert.Null(fake.Calls[0].Args["strongBox"]);
         Assert.Null(fake.Calls[0].Args["requiresHardware"]);
         Assert.True(fake.Calls[0].Args.ContainsKey("strongBox"));
+    }
+
+    [Fact]
+    public async Task TheChallengeGoesAsTheMapTheNativeBridgeDecodes()
+    {
+        var fake = new Fake { Reply = _ => new Dictionary<string, object?>() };
+        await new SentomaruSdk(fake).EnrollAsync(EnrollmentChallenge.FromBackendResponse("cid", "tok", "YQ==", DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000)));
+        var map = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(fake.Calls[0].Args["challenge"]);
+        Assert.Equal(new[] { "attestationChallengeB64", "expiresAtEpochMs", "id", "token" }, map.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal("cid", map["id"]);
+        Assert.Equal(1_800_000_000_000L, map["expiresAtEpochMs"]);
     }
 
     [Fact]

@@ -55,7 +55,7 @@ class Journey(certificateDer: String) {
             if (!response.isSuccessful) throw IOException("challenge ${response.code}")
             val value = JSONObject(body)
             return EnrollmentChallenge(value.getString("id"), value.getString("token"),
-                Base64.getDecoder().decode(value.getString("attestationChallenge")), Instant.parse(value.getString("expiresAt")))
+                Base64.getDecoder().decode(value.getString("attestationChallenge")), java.time.OffsetDateTime.parse(value.getString("expiresAt")).toInstant())
         }
     }
 

@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
  * It adds no verification logic. It runs the same Python scripts a third party ran before (`tools/trust/verify_receipt.py`
  * and `tools/trust/verify_audit_export.py`, standard library plus `openssl`, bundled in the distribution under
  * `lib/verify/`) with the arguments it was given, prints what they print and returns their exit code: 0 the document is
- * valid, 1 it is not (the verifier's reason code is the only stdout line), 2 usage error. A failure to run a verifier at all
+ * valid, 1 it is not (the verifier's reason code is the only stdout line), 2 usage error, 3 (only with `--strict`) valid but not bound to what the caller expects. A failure to run a verifier at all
  * (no trusted Python, no bundled script, a timeout, no `openssl`, output that is not the verifier contract) is also exit 2 with a `verify-unavailable` line on stderr, never 0 or 1, so a
  * broken environment cannot be read as "valid" or as "invalid". Nothing here touches the network or the Sentomaru API.
  */
@@ -91,6 +91,8 @@ object Verify {
             0 -> if (help) stdout.isNotEmpty() else if (name == "receipt") stdout == "ok\n" else validAuditSummary(stdout)
             1 -> singleReasonLine(name, stdout, stderr)
             2 -> !stderr.startsWith("Traceback")
+            // 3 exists only with --strict: the result is the same as for 0 (valid, but not bound to what the caller expects).
+            3 -> args.drop(1).contains("--strict") && (if (name == "receipt") stdout == "ok\n" else validAuditSummary(stdout))
             else -> false
         }
         if (!contract) {

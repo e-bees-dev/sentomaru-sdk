@@ -17,11 +17,18 @@ final class SignalsTests: XCTestCase {
     static func environment(_ runtime: SignalsEnvironment.Runtime = .device, traced: Result<Bool, Error> = .success(false),
                             paths: Set<String> = [], write: Bool = false, images: [String] = ["/usr/lib/libSystem.B.dylib"],
                             os: String = "18.1.0", probe: Probe = Probe(),
-                            screens: SignalsEnvironment.ScreenFacts? = nil) -> SignalsEnvironment {
+                            screens: SignalsEnvironment.ScreenFacts? = nil, activeCall: Bool? = nil,
+                            dyldInsert: Bool? = false, fridaPort: Bool? = false,
+                            mainImage: MainImageFacts? = MainImageFacts(hasCodeSignature: true, encryptionCryptId: 1),
+                            bundleFiles: Set<String>? = ["_CodeSignature/CodeResources"],
+                            bundlePath: String? = "/private/var/containers/Bundle/Application/X/App.app") -> SignalsEnvironment {
         SignalsEnvironment(runtime: runtime, isTraced: { try traced.get() },
                            fileExists: { path in probe.lock.withLock { probe.paths.append(path) }; return paths.contains(path) },
                            canWriteOutsideSandbox: { probe.lock.withLock { probe.writes += 1 }; return write },
-                           loadedImages: { images }, platform: "ios", osVersion: { os }, screens: { screens })
+                           loadedImages: { images }, platform: "ios", osVersion: { os }, screens: { screens },
+                           activeCall: { activeCall }, dyldInsertSet: { dyldInsert }, fridaPortOpen: { fridaPort },
+                           mainImage: { mainImage }, bundleHasFile: { path in bundleFiles.map { $0.contains(path) } },
+                           bundlePath: { bundlePath })
     }
 
     static func collector(_ environment: SignalsEnvironment) -> SignalsCollector {
@@ -45,7 +52,7 @@ final class SignalsTests: XCTestCase {
             "debug_attached": .notDetected, "emulator_detected": .notDetected, "root_indicated": .notDetected,
             "app_signing_digest": .unsupported, "installer_source": .unknown, "os_version": .detected,
         ])
-        XCTAssertEqual(snapshot.catalogVersion, "1.15.0")
+        XCTAssertEqual(snapshot.catalogVersion, "1.21.0")
         XCTAssertTrue(snapshot.observations.allSatisfy { $0.version == "1.0.0" && $0.source == "client_observed" })
         XCTAssertEqual(try observation(snapshot, "debug_attached").detail, ["debugger_connected": "false"])
         XCTAssertEqual(try observation(snapshot, "emulator_detected").detail, ["matched_indicators": "none"])
@@ -84,6 +91,28 @@ final class SignalsTests: XCTestCase {
         XCTAssertEqual(on.observations.suffix(2).map(\.capabilityId), SignalsCollector.screenCapabilityIds)
         let text = on.json()
         XCTAssertFalse(text.contains("UIScreen") || text.contains("\"name\""))
+    }
+
+    // MARK: - F-08/D-24 call_active (opt-in, catalog declaration pending)
+
+    func testCallActiveReadsCXCallObserverAndIsOptIn() throws {
+        func active(_ value: Bool?) throws -> SignalObservation {
+            try observation(Self.collector(Self.environment(activeCall: value)).snapshot(session: true), "call_active")
+        }
+        let none = try active(false)
+        XCTAssertEqual(none.state, .notDetected); XCTAssertEqual(none.detail, ["result": "none"])
+        let ongoing = try active(true)
+        XCTAssertEqual(ongoing.state, .detected); XCTAssertEqual(ongoing.detail, ["result": "active"])
+        let off = try active(nil) // no CallKit to ask (not an iPhone/iPad build)
+        XCTAssertEqual(off.state, .unknown); XCTAssertEqual(off.detail, ["result": "partial", "reason": "not_ios_device"])
+
+        let c = Self.collector(Self.environment(activeCall: false))
+        XCTAssertEqual(c.snapshot().observations.map(\.capabilityId), SignalsCollector.defaultCapabilityIds, "session is opt-in")
+        let on = c.snapshot(session: true)
+        XCTAssertEqual(on.observations.suffix(1).map(\.capabilityId), SignalsCollector.sessionCapabilityIds)
+        XCTAssertEqual(try observation(on, "call_active").version, "1.0.0")
+        let text = on.json()
+        XCTAssertFalse(text.contains("CXCall") || text.contains("uuid"))
     }
 
     func testDebuggerAttachedAndSysctlFailure() throws {
@@ -321,8 +350,8 @@ final class SignalsTests: XCTestCase {
         let package = try String(contentsOf: AppAttestVectorTests.repositoryRoot.appendingPathComponent("sdk/ios/Package.swift"),
                                  encoding: .utf8)
         XCTAssertTrue(package.contains(".iOS(.v15)"))
-        XCTAssertEqual(declared, ["debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared"])
-        XCTAssertTrue(declared.isSubset(of: Set(SignalsCollector.defaultCapabilityIds + ["screen_shared"]))) // D-27: opt-in screen_shared
+        XCTAssertEqual(declared, ["debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared", "native_instrumentation", "binary_integrity", "jailbreak_artifacts", "dyld_injection"])
+        XCTAssertTrue(declared.isSubset(of: Set(SignalsCollector.defaultCapabilityIds + ["screen_shared"] + SignalsCollector.instrumentationCapabilityIds + SignalsCollector.binaryIntegrityCapabilityIds + SignalsCollector.iosRaspCapabilityIds))) // D-27: opt-in screen_shared; D-19: opt-in native_instrumentation; D-12c iOS: opt-in binary_integrity
         let screens = SignalsEnvironment.ScreenFacts(captured: false, screenCount: 1)
         let devices = [Self.environment(screens: screens), Self.environment(traced: .success(true), paths: ["/var/jb"], screens: screens)]
         for environment in devices {

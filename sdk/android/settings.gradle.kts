@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "sentomaru-android"
-include(":core", ":signer", ":sdk", ":signals", ":signals-rasp", ":sealed", ":sample-app", ":perf-app", ":app-lab", ":protect", ":protect-gate-app", ":protect-runtime", ":screen-gate-app")
+include(":core", ":signer", ":sdk", ":signals", ":signals-rasp", ":sealed", ":sample-app", ":perf-app", ":app-lab", ":lab", ":protect", ":protect-gate-app", ":protect-runtime", ":screen-gate-app", ":protect-gradle-plugin")

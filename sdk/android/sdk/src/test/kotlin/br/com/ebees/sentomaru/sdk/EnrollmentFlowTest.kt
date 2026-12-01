@@ -137,6 +137,18 @@ class EnrollmentFlowTest {
         refused("EnrollmentRequired") { client.enroll(challenge(), requiresHardware = true) { grant() } }
     }
 
+    @Test fun enrollWithAnotherChallengeAfterEnrollmentIsRefusedAndSameChallengeReturnsTheStoredGrant() {
+        val client = SentomaruClient(config, JcaKeys(), MemoryState(), clock)
+        val first = client.enroll(challenge()) { grant() }
+        // Same challenge: the stored grant, no second send.
+        assertEquals(first, client.enroll(challenge()) { throw IOException("must not send") })
+        // Another challenge with an enrollment kept: EnrollmentRequired (the app calls reset() first), same as iOS.
+        val other = EnrollmentChallenge("99999999-2222-4333-8444-555555555555",
+            Base64.getEncoder().encodeToString(ByteArray(32) { 7 }), ByteArray(32) { 8 }, now.plusSeconds(120))
+        refused("EnrollmentRequired") { client.enroll(other) { grant() } }
+        assertEquals(InstallationState.Enrolled, client.state())
+    }
+
     @Test fun acceptsActualServerVerifiedAndAdvisoryStatuses() {
         for ((hardware, attestation) in listOf("hardware" to "verified", "software" to "verified", "unknown" to "untrusted")) {
             val client = SentomaruClient(config, JcaKeys(), MemoryState(), clock)

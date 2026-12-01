@@ -61,8 +61,10 @@ public final class SentomaruReactNativeModule: NSObject {
     }
     @objc(sessionId:rejecter:)
     public func sessionId(resolver: @escaping Resolve, rejecter: @escaping Reject) { dispatch("sessionId", nil, resolver, rejecter) }
-    @objc(renewSession:rejecter:)
-    public func renewSession(resolver: @escaping Resolve, rejecter: @escaping Reject) { dispatch("renewSession", nil, resolver, rejecter) }
+    @objc(renewSession:resolver:rejecter:)
+    public func renewSession(_ options: NSDictionary?, resolver: @escaping Resolve, rejecter: @escaping Reject) {
+        dispatch("renewSession", options, resolver, rejecter)
+    }
     @objc(reattestationDue:rejecter:)
     public func reattestationDue(resolver: @escaping Resolve, rejecter: @escaping Reject) { dispatch("reattestationDue", nil, resolver, rejecter) }
     @objc(reattestIfDue:resolver:rejecter:)

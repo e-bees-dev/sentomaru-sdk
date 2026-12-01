@@ -1,0 +1,12 @@
+{
+  "organization": "poc-eval",
+  "app": "lab-android",
+  "environment": "hml",
+  "enrollmentUrl": "https://exemplos-hml.sentomaru.example/android/integrity/v1/poc-eval/lab-android/hml/installations",
+  "allowedHost": "exemplos-hml.sentomaru.example",
+  "challengeUrl": "https://exemplos-hml.sentomaru.example/android/integrity/challenges",
+  "labBase": "https://exemplos-hml.sentomaru.example/android/lab",
+  "demoUser": "lab",
+  "operation": "lab_basica",
+  "signedUrl": "https://exemplos-hml.sentomaru.example/android/lab/basica"
+}

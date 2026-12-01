@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- D-22d §6.1: what of the Unity package runs without Unity. The facade is referenced at its netstandard2.1 build (the profile
+       Unity 2022.3 compiles), and the UnityEngine-free sources of the package (Runtime/Portable) are compiled straight into this
+       project. The assemblies that touch UnityEngine (SentomaruUnity, the JNI/DllImport transports, the UnityWebRequest helper) are
+       covered by review and by the device run only. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sentomaru.Hybrid/Sentomaru.Hybrid.csproj" SetTargetFramework="TargetFramework=netstandard2.1" />
+    <Compile Include="../../unity/package/com.ebees.sentomaru.unity/Runtime/Portable/*.cs" LinkBase="Portable" />
+    <Compile Include="../../unity/package/com.ebees.sentomaru.unity/Samples~/Integration/SentomaruIntegrationFlow.cs" LinkBase="Samples" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+</Project>

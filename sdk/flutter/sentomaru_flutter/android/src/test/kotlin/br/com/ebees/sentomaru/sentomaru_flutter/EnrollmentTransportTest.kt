@@ -16,6 +16,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
@@ -111,6 +112,76 @@ class EnrollmentTransportTest {
         server.shutdown()
         assertThrows(IOException::class.java) { transport().reattest(signed(dead)) }
         assertEquals("HostNotAllowed", rejection { EnrollmentTransport(setOf("other.example"), http).reattest(signed(dead)) })
+    }
+
+    /** Issue Sentomaru#401: the reason stays INVALID (stable code unchanged) and the server's own code now travels next to it. */
+    private fun serverCodeOf(answer: MockResponse): String? {
+        server.enqueue(answer)
+        val e = assertThrows(SentomaruException::class.java) { transport().send(signed(url())) }
+        server.takeRequest()
+        return (e.error as EnrollmentError.ServerRejected).serverCode
+    }
+
+    @Test fun anInvalidRefusalKeepsTheServersOwnCode() {
+        for (code in listOf("hardware-not-proven", "session-binding-limit", "enrollment-context", "attestation-invalid", "app-identity-mismatch")) {
+            assertEquals(code, serverCodeOf(MockResponse().setResponseCode(403).setBody("""{"code":"$code"}""")))
+        }
+        assertEquals("ServerRejected:INVALID", rejection { server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"hardware-not-proven"}""")); transport().send(signed(url())) })
+    }
+
+    @Test fun aRefusalWithoutAUsableCodeLeavesItNull() {
+        assertEquals(null, serverCodeOf(MockResponse().setResponseCode(403)))                                         // no body (a proxy)
+        assertEquals(null, serverCodeOf(MockResponse().setResponseCode(403).setBody("<html>denied</html>")))        // not JSON
+        assertEquals(null, serverCodeOf(MockResponse().setResponseCode(403).setBody("""{"code":"Please call 0800 123"}"""))) // free text is never kept
+        assertEquals(null, serverCodeOf(MockResponse().setResponseCode(403).setBody("""{"code":"A"}""")))
+        assertEquals(null, serverCodeOf(MockResponse().setResponseCode(403).setBody("""{"code":"${"a".repeat(65)}"}""")))
+        assertEquals(null, serverCodeOf(MockResponse().setResponseCode(403).setBody("""{"error":"x"}""")))
+    }
+
+    /** L18 (28/11): the 422 body's `attestationReason` reaches the bridge message, additively; the typed error is unchanged. */
+    private fun reasonAfter(answer: MockResponse): Pair<String?, String?> {
+        server.enqueue(answer)
+        val t = transport()
+        val e = assertThrows(SentomaruException::class.java) { t.send(signed(url())) }
+        server.takeRequest()
+        return t.lastAttestationReason to br.com.ebees.sentomaru.hybrid.SentomaruBridge.bridgeMessage(e.error, t.lastAttestationReason)
+    }
+
+    @Test fun theAttestationReasonOf422HardwareNotProvenTravelsBeforeTheServerCode() {
+        val (reason, message) = reasonAfter(MockResponse().setResponseCode(422).setBody("""{"code":"hardware-not-proven","attestationReason":"app_id_mismatch"}"""))
+        assertEquals("app_id_mismatch", reason)
+        assertEquals("ServerRejected:INVALID attestation-reason=app_id_mismatch server-code=hardware-not-proven", message)
+        // The host parsers anchor `server-code=` at the end: it must still be the last token.
+        assertTrue(Regex("""(?:^|\s)server-code=([a-z][a-z0-9-]{2,63})$""").containsMatchIn(message!!))
+    }
+
+    @Test fun anAttestationReasonThatIsNotABoundedTokenIsDroppedAndTheOldMessageIsUnchanged() {
+        for (bad in listOf("\"Call 0800 123\"", "\"A\"", "\"${"a".repeat(65)}\"", "7", "null", "\"kebab-case\"")) {
+            val (reason, message) = reasonAfter(MockResponse().setResponseCode(422).setBody("""{"code":"hardware-not-proven","attestationReason":$bad}"""))
+            assertEquals(null, reason)
+            assertEquals("ServerRejected:INVALID server-code=hardware-not-proven", message)
+        }
+        assertEquals(null, reasonAfter(MockResponse().setResponseCode(422)).first)                       // no body
+        assertEquals(null, reasonAfter(MockResponse().setResponseCode(422).setBody("<html>x</html>")).first) // not JSON
+    }
+
+    @Test fun theAttestationReasonIsClearedByTheNextSend() {
+        server.enqueue(MockResponse().setResponseCode(422).setBody("""{"code":"hardware-not-proven","attestationReason":"level_software"}"""))
+        server.enqueue(MockResponse().setBody(grantJson))
+        val t = transport()
+        assertThrows(SentomaruException::class.java) { t.send(signed(url())) }
+        assertEquals("level_software", t.lastAttestationReason)
+        t.send(signed(url()))
+        assertEquals(null, t.lastAttestationReason)
+    }
+
+    @Test fun otherErrorsKeepTheirMessageWithoutAReasonToken() {
+        assertEquals("NotEnrolled", br.com.ebees.sentomaru.hybrid.SentomaruBridge.bridgeMessage(EnrollmentError.NotEnrolled(), "app_id_mismatch"))
+    }
+
+    @Test fun theTypedReasonsKeepTheirCodeToo() {
+        assertEquals("challenge-invalid", serverCodeOf(MockResponse().setResponseCode(400).setBody("""{"code":"challenge-invalid"}""")))
+        assertEquals("installation-revoked", serverCodeOf(MockResponse().setResponseCode(403).setBody("""{"code":"installation-revoked"}""")))
     }
 
     @Test fun redirectsAreNeverFollowed() {

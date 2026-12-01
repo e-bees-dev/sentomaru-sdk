@@ -17,7 +17,7 @@ const sample = {
   organization: 'org', app: 'app', environment: 'hml', enrollmentUrl: 'https://api.example.test/enroll', allowedHosts: ['api.example.test'],
   rotationGracePeriodDays: 3, playIntegrityCloudProjectNumber: 1, renewalUrl: 'https://api.example.test/renew',
   reattestationChallengeUrl: 'https://api.example.test/c', reattestationSubmitUrl: 'https://api.example.test/s',
-  reattestationMinIntervalSeconds: 60, challenge: 'ch', strongBox: true, requiresHardware: false, method: 'POST',
+  reattestationMinIntervalSeconds: 60, challenge: { id: 'i', token: 't', expiresAtEpochMs: 1, attestationChallengeB64: 'AAAA' }, strongBox: true, requiresHardware: false, method: 'POST',
   targetUri: 'https://api.example.test/x', operation: 'op', body: new Uint8Array([1, 2, 3]), optional: { a: 'b' }, rasp: true,
   expectedSignerDigests: ['a'.repeat(64)], allowPlainFallback: false, plainStringsKey: 'k', key: 'asset',
 };
@@ -73,7 +73,7 @@ test('a rejection keeps the stable code; anything else is a ChannelError', async
 
 test('the facade adds no default: an omitted option goes as undefined', async () => {
   const { calls, sdk } = fake();
-  await sdk.enroll({ challenge: 'c' });
+  await sdk.enroll({ challenge: { id: 'i', token: 't', expiresAtEpochMs: 1, attestationChallengeB64: 'AAAA' } });
   assert.equal(calls[0].args.strongBox, undefined);
   assert.equal(calls[0].args.requiresHardware, undefined);
 });
