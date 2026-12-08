@@ -13,7 +13,7 @@ object SignalsHeader {
     const val MAX_LENGTH = 4096
 
     /** contracts/sdk/signals-catalog-v1.json "version" (a host test keeps them equal). */
-    const val CATALOG_VERSION = "1.21.0"
+    const val CATALOG_VERSION = "1.22.0"
 
     private val STATES = setOf("detected", "not_detected", "unknown", "unsupported", "error", "stale")
     private val INSTANT = Regex("""^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?Z$""")

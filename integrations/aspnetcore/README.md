@@ -202,6 +202,15 @@ if (verdict is { Accepted: true, Advisories.Count: > 0 }) { /* prova mais fraca:
 - **`Advisories`** (v1.18) diz o que o veredito não pôde conferir (hoje `offline_boot_unavailable`). **Não é sinal e nunca muda `Accepted`.** Código desconhecido é mantido, repetição cai, lê no máximo 8, e lista ausente ou malformada vira lista vazia: nunca é motivo para recusar o veredito.
 - Não chama o Sentomaru e não decide nada; o Índice de Risco não lê o aviso.
 
+## 4.26.0: sinais para avaliação de Fraude v1.1
+
+`FraudEvaluationRequestDto` aceita `TransactionSignals`, `BehaviorSignals` e `ThreatSignals`.
+Cada grupo e campo nulo fica fora do JSON. Um `false` explícito informa que o sinal foi verificado e não detectado.
+Se o servidor puder preencher as ameaças a partir do snapshot assinado da instalação, deixe `ThreatSignals` nulo.
+A inclusão dos campos não ativa avaliação nem muda o tratamento da decisão no consumidor.
+
+Consulte o contrato de Fraude v1.1 entregue com a integração para os códigos aceitos e a origem dos dados.
+
 ## 4.25.0: rotas de prova de sessão web (só acréscimos)
 
 Para o backend que recebe requisições assinadas pelo `@ebees/sentomaru-web` (contrato `contracts/web/web-session-routes-v1.md`). Três métodos novos no `ISentomaruClient`, todos com a credencial `consumer` do escopo e o padrão 501 nas implementações antigas:

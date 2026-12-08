@@ -104,7 +104,47 @@ class AndroidClientTest {
 
     private fun clientWith(snapshot: (Boolean, List<String>?) -> br.com.ebees.sentomaru.signals.SignalsSnapshot): SentomaruClient {
         val native = NativeClient(common.toNative(), NoKeys, MemoryStore())
-        return AndroidSentomaruClient(native, EnrollmentTransport(setOf("consumer.example")), { emptyList() }, snapshot = snapshot)
+        return AndroidSentomaruClient(native, EnrollmentTransport(setOf("consumer.example")), { emptyList() },
+            snapshot = { o -> snapshot(o.rasp, o.expectedSignerDigests) })
+    }
+
+    /** Plano 44: the options object reaches the collector whole (session, screen and the app's threat lists). */
+    @Test fun snapshotOptionsReachTheCollectorWhole() = runTest {
+        var seen: SnapshotOptions? = null
+        val native = NativeClient(common.toNative(), NoKeys, MemoryStore())
+        val client = AndroidSentomaruClient(native, EnrollmentTransport(setOf("consumer.example")), { emptyList() },
+            snapshot = { o -> seen = o; br.com.ebees.sentomaru.signals.SignalsSnapshot("1.15.0", "t", 0L, emptyList()) })
+        val options = SnapshotOptions(rasp = true, session = true, screen = true,
+            deviceThreat = DeviceThreatSignals(listOf("com.example.tool"), listOf("com.example.ime")))
+        client.collectSignalsSnapshot(options)
+        assertEquals(options, seen)
+        client.collectSignalsSnapshot(true, null)  // the two-argument form is the same call with the three off
+        assertEquals(SnapshotOptions(rasp = true), seen)
+    }
+
+    /** Plano 44: screen marks go to the shared marks of the hybrid core; a bad id or list is the app's configuration. */
+    @Test fun screenMarksAndTheMalwareListFollowTheHybridCore() = runTest {
+        val client = clientWith { _, _ -> error("unused") }
+        val marks = br.com.ebees.sentomaru.hybrid.ScreenMarks.shared
+        assertEquals("ConfigurationError", assertFailsWith<SentomaruException> { client.markScreen("Checkout!") }.code)
+        client.markScreen("kmp_checkout", secure = false)
+        assertTrue("kmp_checkout" in marks.markedIds())
+        client.unmarkScreen("kmp_checkout")
+        assertTrue("kmp_checkout" !in marks.markedIds())
+        assertEquals("ConfigurationError", assertFailsWith<SentomaruException> { client.updateMalwareList("{}", ByteArray(4)) }.code)
+    }
+
+    /** Plano 44: the same groups, order and deadline budgets as the hybrid bridge's collector. */
+    @Test fun threatGroupsAndBudgetsFollowTheBridge() {
+        val threat = DeviceThreatSignals(listOf("com.example.tool"), emptyList())
+        val base = signalsCollector(false, null).detectors.size
+        assertEquals(base + 2, signalsCollector(false, null, session = true).detectors.size)
+        assertEquals(base + 2, signalsCollector(false, null, screen = true).detectors.size)
+        assertEquals(base + 5, signalsCollector(false, null, deviceThreat = threat).detectors.size)
+        assertNull(signalsCollector(false, null, session = true, deviceThreat = threat, screen = true).deadlineMs)
+        val c = br.com.ebees.sentomaru.signals.SignalsCollector
+        assertEquals(c.RASP_DEADLINE_MS + c.SESSION_BUDGET_MS + c.DEVICE_THREAT_BUDGET_MS + c.SCREEN_BUDGET_MS,
+            signalsCollector(true, null, session = true, deviceThreat = threat, screen = true).deadlineMs)
     }
 
     @Test fun snapshotMapsTheNativeObservationsAndPassesTheArguments() = runTest {

@@ -10,7 +10,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * O que o laboratório prova SEM rede nem aparelho sobre o que o SDK Android emite: a versão 1.0.0-rc.1 (pacotes locais),
+ * O que o laboratório prova SEM rede nem aparelho sobre o que o SDK Android emite: a versão 1.0.0-rc.2 (pacotes locais),
  * o formato do evento de sinais (o que vai em `x-sentomaru-signals`) e que o cliente não envia o que o servidor deriva
  * (`attested_version_code` do vetor de replay, contrato de treino de ML: `export=drop`, `contracts/ml/training-event-schema-v2.json`).
  */
@@ -19,7 +19,7 @@ class LabContractOfflineTest {
 
     @Test fun versaoDoSdkEIgualAoPacoteLocalRc1() {
         val props = File("../gradle.properties").readLines().first { it.startsWith("sentomaru.sdkVersion=") }.substringAfter('=')
-        assertEquals("1.0.0-rc.1", props)
+        assertEquals("1.0.0-rc.2", props)
         val cls = Class.forName("br.com.ebees.sentomaru.sdk.SdkModesJson")
         val f = cls.getDeclaredField("SDK_VERSION").apply { isAccessible = true }
         assertEquals(props, f.get(null))

@@ -72,7 +72,9 @@ class ShieldCiTest {
     private val api get() = "http://127.0.0.1:${server.address.port}"
     private val oidcEnv get() = mapOf("SENTOMARU_API" to api, "ACTIONS_ID_TOKEN_REQUEST_URL" to "$api/oidc?api-version=2.0",
         "ACTIONS_ID_TOKEN_REQUEST_TOKEN" to requestToken, "GITHUB_REPOSITORY" to "e-bees-dev/sentomaru-lab-ecommerce",
-        "GITHUB_WORKFLOW_REF" to "e-bees-dev/sentomaru-lab-ecommerce/.github/workflows/build.yml@refs/heads/main", "GITHUB_RUN_ID" to "99")
+        "GITHUB_WORKFLOW_REF" to "e-bees-dev/sentomaru-lab-ecommerce/.github/workflows/build.yml@refs/heads/main", "GITHUB_RUN_ID" to "99",
+        // Plano 41: no saved credential of `ci login` here (the default path would be the machine's temporary directory).
+        "SENTOMARU_CI_CREDENTIAL_FILE" to tmp.root.resolve("no-saved-credential.json").path)
 
     private data class Result(val exit: Int, val out: String, val err: String)
 

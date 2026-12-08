@@ -76,6 +76,32 @@ public class UnityPackageTests
         }
     }
 
+    private sealed class ArgsRecorder : INativeSentomaru
+    {
+        public readonly List<(string Method, IReadOnlyDictionary<string, object?> Args)> Calls = new();
+        public Task<object?> CallAsync(string method, IReadOnlyDictionary<string, object?> args, CancellationToken cancellationToken = default)
+        {
+            Calls.Add((method, args));
+            return Task.FromResult<object?>(method == "state" ? "notEnrolled" : null);
+        }
+    }
+
+    // Plano 43, lacuna 8: the Unity layer names itself in `initialize` (the native core declares `sentomaru_<native>+unity`), over
+    // whatever the game passed, and touches no other call.
+    [Fact]
+    public async Task TheWrapperDecoratorNamesUnityOnInitializeOnly()
+    {
+        var native = new ArgsRecorder();
+        var named = new WrapperDeclaringNativeSentomaru(native);
+        await named.CallAsync("initialize", new Dictionary<string, object?> { ["organization"] = "org", ["sdkWrapper"] = "flutter" });
+        await named.CallAsync("state", new Dictionary<string, object?>());
+        Assert.Equal("unity", native.Calls[0].Args["sdkWrapper"]);
+        Assert.Equal("org", native.Calls[0].Args["organization"]);
+        Assert.False(native.Calls[1].Args.ContainsKey("sdkWrapper"));
+        var entry = File.ReadAllText(Path.Combine(RepoRoot(), "sdk/unity/package/com.ebees.sentomaru.unity/Runtime/SentomaruUnity.cs"));
+        Assert.Equal(2, Regex.Matches(entry, @"new LockingNativeSentomaru\(new WrapperDeclaringNativeSentomaru\(new TextChannelNativeSentomaru\(").Count);
+    }
+
     [Theory]
     [InlineData("IPhonePlayer")] [InlineData("WindowsEditor")]
     public async Task ReattestationRunIfDueDoesNotCallTheNativeSideWhereUnsupported(string platform)
@@ -156,6 +182,8 @@ public class UnityPackageTests
             ["sessionId"] = sdk => sdk.SessionIdAsync(), ["renewSession"] = sdk => sdk.RenewSessionAsync(), ["reattestationDue"] = sdk => sdk.ReattestationDueAsync(),
             ["reattestIfDue"] = sdk => sdk.ReattestIfDueAsync(), ["reattest"] = sdk => sdk.ReattestAsync(), ["sealedConfigure"] = sdk => sdk.SealedConfigureAsync(),
             ["sealedLoad"] = sdk => sdk.SealedLoadAsync("k"), ["sealedString"] = sdk => sdk.SealedStringAsync("k"),
+            ["markScreen"] = sdk => sdk.MarkScreenAsync("checkout"), ["unmarkScreen"] = sdk => sdk.UnmarkScreenAsync("checkout"),
+            ["updateMalwareList"] = sdk => sdk.UpdateMalwareListAsync("{}", new byte[] { 1, 2, 3 }),
         };
         foreach (var m in Contract().GetProperty("methods").EnumerateArray())
         {
@@ -477,7 +505,7 @@ public class UnityPackageTests
                 new Dictionary<string, string> { ["b"] = "2", ["a"] = "caf\u00e9 \"q\" \\" }),
         });
         Assert.Equal(
-            "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-11-04T20:00:00.000Z\",\"durationMs\":7,\"observations\":[" +
+            "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-11-04T20:00:00.000Z\",\"durationMs\":7,\"observations\":[" +
             "{\"capabilityId\":\"root_artifacts\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\"," +
             "\"observedAt\":\"2026-11-04T20:00:00.500Z\",\"detail\":{\"a\":\"caf\\u00e9 \\\"q\\\" \\\\\",\"b\":\"2\"}}]}",
             SignalsHeader.Build(snapshot));

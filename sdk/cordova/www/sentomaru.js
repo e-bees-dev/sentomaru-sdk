@@ -6,7 +6,7 @@ const exec = require('cordova/exec');
 const { createSentomaru, fromExec, SentomaruError } = require('./bridge');
 const signals = require('./signals');
 
-const sdk = createSentomaru(fromExec(exec));
+const sdk = createSentomaru(fromExec(exec), 'cordova');
 module.exports = sdk;
 module.exports.SentomaruError = SentomaruError;
 module.exports.SIGNALS_HEADER_NAME = signals.SIGNALS_HEADER_NAME;

@@ -21,12 +21,14 @@ object Help {
         |  --sign none       takes no signing option
         |
         |Registered runs read SENTOMARU_API and SENTOMARU_BUILDER_TOKEN from the environment; the token is never an argument.
-        |Without SENTOMARU_BUILDER_TOKEN, inside GitHub Actions with `id-token: write`, the GitHub OIDC token is exchanged
-        |for a short credential of the profile scope (POST /v1/auth/ci/token).
+        |Credential sources, in order: SENTOMARU_BUILDER_TOKEN (a CI key); the credential saved by `sentomaru ci login`
+        |(SENTOMARU_CI_CREDENTIAL_FILE, same scope, at least 2 minutes left); the CI platform's OIDC token exchanged for a
+        |short credential of the profile scope (POST /v1/auth/ci/token): SENTOMARU_OIDC_TOKEN, or the runner of GitHub
+        |Actions (`id-token: write`), Azure DevOps or Bitbucket. GitLab, CircleCI and Jenkins pass SENTOMARU_OIDC_TOKEN.
         |Exit codes: 0 done; anything else is an error, named on stderr. --help and -h exit 0.
         |
         |Other commands: sentomaru --version | controls | verify | scope | policy | register | openbao-certificate
-        |                declare | sbom | profile fetch   (each with --help)
+        |                declare | sbom | profile fetch | ci login   (each with --help)
     """.trimMargin()
 
     /** True when `--help` or `-h` is used as an option, not as the value of one (`--out -h` is a value). */

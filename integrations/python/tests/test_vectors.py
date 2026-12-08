@@ -144,13 +144,38 @@ class DecisionTable(unittest.TestCase):
         self.assertEqual(1, len(calls))
         self.assertEqual(("submit", ["r1"]), (calls[0]["operation"], calls[0]["reasonCodes"]))
 
-    def test_decision_metric_carries_only_operation_outcome_status(self):
+    def test_decision_metric_carries_only_operation_outcome_status_code(self):
         seen = []
         config = config_from(VECTORS["base"]).replace(on_decision=seen.append)
         decide(Context(config, None, Notices(), neutral_request(proof="none"), None), Route("submit"))
-        self.assertEqual([{"operation": "submit", "outcome": "refused", "status": 503}], seen)
+        self.assertEqual([{"operation": "submit", "outcome": "refused", "status": 503, "code": "integrity-unavailable"}], seen)
         broken = config.replace(on_decision=lambda e: 1 / 0)
         self.assertEqual(503, decide(Context(broken, None, Notices(), neutral_request(), None), Route("submit")).status_code)
+
+    def test_local_refusal_metric_counts_by_closed_code(self):
+        seen = []
+        config = config_from(VECTORS["base"]).replace(on_decision=seen.append)
+        principal = {"sub": "u-secreto", "tenant": "t-secreto"}
+        never = FakeClient()
+        decide(Context(config, never, Notices(), neutral_request(proof="none"), principal), Route("submit"))
+        self.assertEqual([], never.calls)
+        allow = FakeClient(ClientResult(True, {"proofStatus": "valid", "policyStatus": "e", "recommendedAction": "allow"}))
+        decide(Context(config, allow, Notices(), neutral_request(), principal), Route("submit"))
+        unknown = FakeClient(ClientResult(False, None, 403, "codigo-novo-do-servidor"))
+        decide(Context(config, unknown, Notices(), neutral_request(), principal), Route("submit"))
+        deny = FakeClient(ClientResult(True, {"proofStatus": "valid", "policyStatus": "e", "recommendedAction": "deny",
+                                              "reasonCodes": ["u-secreto"]}))
+        decide(Context(config, deny, Notices(), neutral_request(), principal), Route("submit"))
+        self.assertEqual([
+            {"operation": "submit", "outcome": "refused", "status": 401, "code": "proof-required"},
+            {"operation": "submit", "outcome": "verified", "status": 200, "code": None},
+            {"operation": "submit", "outcome": "refused", "status": 403, "code": "other"},
+            {"operation": "submit", "outcome": "refused", "status": 403, "code": "other"},
+        ], seen)
+        self.assertNotIn("secreto", repr(seen))
+        broken = config.replace(on_decision=lambda e: 1 / 0)
+        decision = decide(Context(broken, never, Notices(), neutral_request(proof="none"), principal), Route("submit"))
+        self.assertEqual((401, "proof-required"), (decision.status_code, decision.error["code"]))
 
     def test_replay_decision_carries_operation_id(self):
         client = FakeClient(ClientResult(True, {"proofStatus": "valid", "policyStatus": "e", "recommendedAction": "allow",

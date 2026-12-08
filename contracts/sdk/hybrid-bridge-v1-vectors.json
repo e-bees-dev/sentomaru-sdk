@@ -1,7 +1,7 @@
 {
   "contract": "hybrid-bridge-v1-vectors",
   "note": "Written by verification/sdk/gen_hybrid_bridge_vectors.py. Read by sdk/android/signals (ScreenSignalsTest), sdk/cordova (SnapshotVectorsTest) and sdk/dotnet (SignalsAndEnvelopeTests, VectorsTests).",
-  "catalogVersion": "1.21.0",
+  "catalogVersion": "1.22.0",
   "collectedAt": "2026-11-04T20:00:00Z",
   "durationMs": 7,
   "screenCapture": [

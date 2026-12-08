@@ -42,7 +42,7 @@ namespace Sentomaru.Hybrid
     /// <summary>The signals catalog this binding was written against (contracts/sdk/signals-catalog-v1.json); a test keeps these equal to it.</summary>
     public static class SignalsCatalogInfo
     {
-        public const string Version = "1.21.0";
+        public const string Version = "1.22.0";
         public const string ScreenCaptureVersion = "1.1.0";
     }
 

@@ -21,7 +21,7 @@ import java.time.Duration
  *
  * The artifact digest and the signer certificate are read from the file (apksig for an APK, the JAR signature of an
  * AAB); `--play-signing-cert-sha256` declares the Play App Signing certificate instead, for an AAB that Google signs.
- * Credential: [CiCredential] (`SENTOMARU_BUILDER_TOKEN` or the GitHub OIDC exchange), address `SENTOMARU_API`.
+ * Credential: [CiCredential] (`SENTOMARU_BUILDER_TOKEN`, the credential saved by `ci login`, or the OIDC exchange), address `SENTOMARU_API`.
  * Exit codes are the protect contract's: 2 usage, 3 input, 8 credential/registry.
  *
  * `--source web|backend` (migration 0277): a web or backend scope has no APK, signer or Shield profile. The first call is
@@ -118,7 +118,7 @@ object Declare {
             if (profileDigest != null) body["profileDigest"] = profileDigest
             if (versionCode != null) body["versionCode"] = versionCode
 
-            CiCredential.present(env)
+            CiCredential.present(env, scope)
             val api = Registry.address(env["SENTOMARU_API"])
             val token = CiCredential.token(env, api, scope)
             val base = "${api.path.trimEnd('/')}/v1/${scope.organization}/${scope.app}/${scope.environment}/shield"
@@ -195,7 +195,7 @@ object Declare {
         if (buildVersion != null) body["buildVersion"] = buildVersion
         body["provenanceJson"] = GsonBuilder().disableHtmlEscaping().create().toJson(provenance)
 
-        CiCredential.present(env)
+        CiCredential.present(env, scope)
         val api = Registry.address(env["SENTOMARU_API"])
         val token = CiCredential.token(env, api, scope)
         val base = "${api.path.trimEnd('/')}/v1/${scope.organization}/${scope.app}/${scope.environment}/shield"

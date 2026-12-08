@@ -48,6 +48,8 @@ object Cli {
         if (args.firstOrNull() == "declare") return Declare.run(args.drop(1), env, out, err)
         if (args.firstOrNull() == "sbom") return Sbom.run(args.drop(1), out, err)
         if (args.firstOrNull() == "profile") return ProfileFetch.run(args.drop(1), env, out, err)
+        // Plano 41 (C1, C3): the first step of every CI: detect the platform, exchange its OIDC token, save the credential.
+        if (args.firstOrNull() == "ci") return CiLogin.run(args.drop(1), env, out, err)
         if (args == listOf("--version") || args == listOf("--version", "--json")) {
             out(if ("--json" in args) gson.toJson(cli()) else "sentomaru protect $BUILD (contract v$VERSION, runtime sdk $RUNTIME_SDK)")
             return 0
@@ -286,10 +288,10 @@ object Cli {
 
     /**
      * The API client of a real run: address `SENTOMARU_API`, credential from the environment (checked):
-     * `SENTOMARU_BUILDER_TOKEN`, or the GitHub OIDC exchange of [CiCredential] (plano 37) when it is absent.
+     * `SENTOMARU_BUILDER_TOKEN`, the credential saved by `ci login`, or the OIDC exchange of [CiCredential] (plano 37, plano 41).
      */
     private fun registry(env: Map<String, String>, scope: Scope): Registry {
-        CiCredential.present(env) // a missing credential is named before the address (the order of the contract)
+        CiCredential.present(env, scope) // a missing credential is named before the address (the order of the contract)
         val address = Registry.address(env["SENTOMARU_API"])
         val token = CiCredential.token(env, address, scope)
         return (registryFactory ?: { uri, t -> Registry(uri, t) })(address, token)

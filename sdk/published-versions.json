@@ -1,0 +1,13 @@
+{
+  "comment": "Versão-alvo da release da Action do SDK (actions/shield/sdk/action.yml, padrões sdk-version e plugin-version) e se ela foi publicada. Plano 43, L4: a árvore sobe de rc sem publicar; o padrão da Action segue este arquivo, nunca a árvore. Só quem publica muda published para true, com a evidência.",
+  "actionReleaseTarget": {
+    "android": "1.0.0-rc.1",
+    "flutter": "1.0.0-rc.1"
+  },
+  "published": false,
+  "evidence": [
+    "docs/devsecops/CLAIMS_DEVSECOPS_V1.md:53 (o sdk-release.yml nunca foi disparado para a 1.0.0-rc.1)",
+    "docs/devsecops/sdk-rc1-1.0.0-roteiro.md (nada foi publicado, assinado nem enviado por este roteiro)",
+    "conferido pela coordenação em 02/12/2026: as últimas execuções do sdk-release.yml são de 03/11 a 07/11, antes da numeração 1.0.0-rc.1 de 22/11"
+  ]
+}

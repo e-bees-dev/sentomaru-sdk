@@ -116,7 +116,31 @@ Específicas deste porte:
 | Repasse: desafio, inscrição, renovação | feito (`RelayHandler`, `Relay`) |
 | `completionReceipt` | só repassado como campo opaco (Q6); sem `verifyReceipt` |
 | `OperationRules`, mensagem ao usuário, heartbeat, fraude, web, offline, reatestação, chaves transacionais | **fora desta onda** (Q5; S6) |
-| Métrica | `OnDecision` com rótulos fechados (operação, resultado, status); sem OpenTelemetry nesta entrega |
+| Métrica | `OnDecision` com rótulos fechados (operação, resultado, status e, na recusa, código); sem OpenTelemetry nesta entrega |
+
+## Métrica local de recusas
+
+Cada decisão chama o gancho de métrica uma vez com rótulos fechados: operação (da rota), resultado (`refused` ou o motivo de seguir), status e, **só na recusa**, o código da recusa (`Code` vazio quando segue). O código é um dos que o adaptador emite ou que o servidor documenta para a avaliação (`DecisionCodes`); qualquer outro, inclusive um `reasonCode` de política, vira `other`. O evento nunca leva sujeito, tenant, token, caminho nem corpo, e uma falha no gancho nunca muda a decisão.
+
+**A contagem é local:** fica no processo do seu servidor, e nada é enviado ao Sentomaru.
+
+```go
+var (
+    mu       sync.Mutex
+    refusals = map[[3]string]int{} // ou um CounterVec do Prometheus com os rótulos operation, status e code
+)
+
+cfg.OnDecision = func(e sentomaru.DecisionEvent) {
+    if e.Code == "" { // a decisão seguiu
+        return
+    }
+    mu.Lock()
+    refusals[[3]string{e.Operation, strconv.Itoa(e.Status), e.Code}]++
+    mu.Unlock()
+}
+```
+
+Uma alta de `proof-required` quer dizer chamadas que chegam **sem a assinatura do app** (sem `Signature`/`Signature-Input`): um script, um agente de IA ou outro cliente chamando a sua API sem passar pelo aplicativo. Junto com `proof-invalid` (assinatura que o Sentomaru recusou), é o primeiro sinal para investigar quem está chamando a rota.
 
 ## Testes
 

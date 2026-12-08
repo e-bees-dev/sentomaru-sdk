@@ -10,7 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const SDK_VERSION = '1.0.0-rc.1'; // a mesma de sdk/capacitor/android/build.gradle (um teste confere)
+export const SDK_VERSION = '1.0.0-rc.2'; // a mesma de sdk/capacitor/android/build.gradle (um teste confere)
 const INTENT_FILTER = `
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

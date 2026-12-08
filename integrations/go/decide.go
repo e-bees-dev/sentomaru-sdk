@@ -28,6 +28,32 @@ var (
 	credentialCode = map[string]struct{}{"workload-required": {}, "workload-kind": {}, "workload-scope": {}}
 )
 
+// DecisionCodes are the refusal codes the decision metric accepts as a label: the ones this package emits and the ones the
+// Sentomaru server documents for an evaluation. Any other (a policy reason code, a new server code) becomes "other", so the
+// label stays closed. Treat the slice as read-only.
+var DecisionCodes = []string{
+	"proof-required", "proof-invalid", "caller-context-missing", "body-limit", "forward-format", "integrity-unavailable", "integrity-error",
+	"invalid-response", "operation-replayed", "challenge-required", "policy-denied", "message-format", "evaluation-format", "signals-format",
+	"request-format", "route-format", "session-unavailable", "session-expired", "installation-suspended", "operation-context",
+	"authentication-required", "replay", "hardware-not-proven", "rate-limited", "internal-error", "store-unavailable",
+}
+
+var knownCodes = func() map[string]struct{} {
+	m := make(map[string]struct{}, len(DecisionCodes))
+	for _, c := range DecisionCodes {
+		m[c] = struct{}{}
+	}
+	return m
+}()
+
+// DecisionCode is the refusal code as a closed label: a known code, or "other".
+func DecisionCode(code string) string {
+	if _, ok := knownCodes[code]; ok {
+		return code
+	}
+	return "other"
+}
+
 // Route is what the consumer declares for one protected operation. The operation comes from the consumer's route, never
 // from the signed header.
 type Route struct {
@@ -163,11 +189,18 @@ func (g *engine) record(operation string, d Decision) Decision {
 	}
 	func() {
 		defer func() { _ = recover() }() // a metric never changes the decision
-		outcome := "refused"
+		outcome, code := "refused", ""
 		if d.Proceed {
 			outcome = d.Reason
+		} else {
+			raw := ""
+			if d.Error != nil {
+				raw = d.Error.Code
+			}
+			// closed labels only: never subject, tenant, token, path or body
+			code = DecisionCode(raw)
 		}
-		g.s.OnDecision(DecisionEvent{Operation: operation, Outcome: outcome, Status: d.StatusCode})
+		g.s.OnDecision(DecisionEvent{Operation: operation, Outcome: outcome, Status: d.StatusCode, Code: code})
 	}()
 	return d
 }

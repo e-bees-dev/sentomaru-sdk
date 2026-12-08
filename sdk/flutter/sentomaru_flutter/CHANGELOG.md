@@ -1,5 +1,10 @@
 ## Não lançado
 
+- Plano 44: as marcas de tela do Android usam o `ScreenMarks` do núcleo compartilhado com as outras camadas (as mesmas regras; uma instância por plugin, como antes). O `SentomaruFlutterScreens` saiu. Nenhuma mudança de API Dart; nada em aparelho.
+- Plano 44 (paridade dos detectores de ameaça, Android): `collectSignalsSnapshot(deviceThreat: DeviceThreatSignals(...))` (parâmetro novo, opcional; quem implementa `SentomaruFlutterPlatform` acrescenta o parâmetro nomeado e os três métodos abaixo) acrescenta `a11y_risk`, `overlay`, `ime_untrusted`, `synthetic_input` e `known_malware`, com as listas do app (nunca num `detail`); `screen: true` passa a valer no Android (`screen_capture`, `screen_shared`); com `rasp`, 22 ms e 4 ms a mais de prazo. `markScreen`/`unmarkScreen` marcam a rota aberta (toques aos monitores de sobreposição, toque injetado e comportamento; `FLAG_SECURE` com `secure`), e `updateMalwareList` carrega a lista assinada do `known_malware`. Os três são `flutterOnly` no contrato do núcleo e não fazem nada fora do Android. Consultivo, só evidência; `screen_capture` precisa do `ScreenShield` instalado pelo host. Nada em aparelho. Versão do plugin não mudou: o trem `1.0.0-rc.2` do SDK, do plugin e do podspec é alinhado e sobe junto num lançamento.
+
+- `collectSignalsSnapshot(session: true)` (parâmetro novo, padrão `false`; quem implementa `SentomaruFlutterPlatform` acrescenta o parâmetro nomeado): acrescenta por último as capacidades de sessão, consultivas e só evidência. Android: `location_mock` (só quando o app já tem permissão de localização) e `call_active` (modo de áudio), com `rasp` 6 ms a mais de prazo; iOS: só `call_active`, lido de `CXCallObserver` (`result=active`, catálogo 1.22.0). O núcleo híbrido Android e o iOS leem o argumento opcional `session`; as outras camadas (React Native, Capacitor, Cordova, .NET, KMP, Unity) ainda não o mandam. Catálogo 1.22.0.
+
 - Corrigido (LIFE-02): uma resposta de `enroll` ou `rotate` que chegava depois de `reset()` (logout, troca de conta) fazia `stateChanges` anunciar `enrolled` de novo; agora é descartada com `SentomaruErrorCode.cancelled` e nada é emitido. Sem mudança de API. Testes Dart com plataforma falsa; o iOS ganhou testes equivalentes no SDK nativo.
 
 - Eventos de sinal no iOS (D-15c): o `EventChannel` `sentomaru_flutter/signal_events` passa a existir no iOS (`SignalEventsHub` e `SignalEventsStreamHandler`) e `signalEventsSupported` fica verdadeiro lá. Saem só os três ids de base que a ponte coleta, `root_indicated`, `debug_attached` e `emulator_detected`, na primeira observação e a cada mudança de estado enquanto o app escuta, com códigos fixos (`jb_path`, `sandbox_write`, `hooking_library`, `debugger_connected`, `partial`) e sem caminho nem texto. O vocabulário Dart do iOS (`iosEventTypes`, `iosEventReasonCodes`) é conferido contra `SignalEvents.swift`. Compatível: o Android não muda. Só lógica (testes Dart e Swift, `swift test` do SDK, pod compilado para o simulador); nada em aparelho, e os quatro ids opt-in do iOS seguem sem ponte.
@@ -21,6 +26,10 @@
   Quem fazia `switch` exaustivo no enum precisa tratar os dois valores novos.
 - Android: a falha inesperada de `enroll`/`rotate` (`ChannelError`) agora traz o nome da classe da exceção na mensagem
   (`Native error ProviderException`), sem texto da exceção.
+
+## 1.0.0-rc.2 (candidato, não publicado)
+
+- Os wrappers se nomeiam no `sdkModes.sdk` da inscrição (plano 43, lacuna 8): `sentomaru_android+flutter` e `sentomaru_ios+flutter`. O plugin manda `sdkWrapper` no `initialize` (`hybrid-bridge-v1`, `layerArgs`), o app não escolhe o nome e outro valor é `ConfigurationError`. Só informativo: a Prontidão conta as instalações por plataforma (`declaringByPlatform`). Sem mudança de API pública. Nada publicado. O núcleo Android (`hybrid-core`) e a ponte iOS do plugin leem o argumento.
 
 ## 1.0.0-rc.1 (candidato)
 

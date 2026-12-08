@@ -181,9 +181,9 @@ test('sinais: coletar, snapshot com RASP, snapshot com assinatura trocada (64 ze
   await r.lab.press('collectSignals');
   assert.deepEqual(r.methods(), ['collectSignals']);
   await r.lab.press('snapshotRasp');
-  assert.deepEqual(r.calls.at(-1)!.args, { rasp: true, expectedSignerDigests: undefined });
+  assert.deepEqual(r.calls.at(-1)!.args, { rasp: true, expectedSignerDigests: undefined, session: undefined, screen: undefined, deviceThreat: undefined });
   await r.lab.press('snapshotWrongSigner');
-  assert.deepEqual(r.calls.at(-1)!.args, { rasp: true, expectedSignerDigests: [WRONG_SIGNER] });
+  assert.deepEqual(r.calls.at(-1)!.args, { rasp: true, expectedSignerDigests: [WRONG_SIGNER], session: undefined, screen: undefined, deviceThreat: undefined });
   assert.equal(WRONG_SIGNER, '0'.repeat(64));
 });
 
@@ -258,7 +258,7 @@ test('eventos E01 a E15: em ordem, inicializando e inscrevendo sozinhos, sinais 
   const withSignals = signs.filter((a) => (a.optional as Record<string, string> | undefined)?.['x-sentomaru-signals'] !== undefined);
   assert.deepEqual(withSignals.map((a) => String(a.targetUri).split('/').at(-1)), ['basica', 'basica', 'sensivel', 'transferir']);
   const header = JSON.parse((withSignals[0]!.optional as Record<string, string>)['x-sentomaru-signals']!);
-  assert.equal(header.catalogVersion, '1.21.0');
+  assert.equal(header.catalogVersion, '1.22.0');
   // E05: assinatura esperada trocada; só ela.
   const snapshots = r.calls.filter((c) => c.method === 'collectSignalsSnapshot').map((c) => c.args.expectedSignerDigests);
   assert.deepEqual(snapshots, [undefined, [WRONG_SIGNER], undefined, undefined]);
@@ -467,15 +467,15 @@ test('rc.1, contrato de treino: nada que o servidor deriva e o export descarta s
   for (const c of r.calls) assert.ok(!('attestedVersionCode' in c.args) && !('versionCode' in c.args), c.method);
 });
 
-test('rc.1, versões: facade, módulo Android do RN e app do lab em 1.0.0-rc.1, sem pacote publicado', () => {
+test('rc.2, versões: facade, módulo Android do RN e app do lab em 1.0.0-rc.2, sem pacote publicado', () => {
   const pkg = readJson('sdk/react-native/package.json');
-  assert.equal(pkg.version, '1.0.0-rc.1');
+  assert.equal(pkg.version, '1.0.0-rc.2');
   const gradle = readFileSync(new URL('sdk/react-native/app/android/app/build.gradle', REPO), 'utf8');
   const coords = [...gradle.matchAll(/br\.com\.ebees\.sentomaru:([a-z-]+):([^"]+)"/g)];
   assert.ok(coords.length >= 4, 'o app depende dos módulos Android do SDK');
-  for (const [, name, version] of coords) assert.equal(version, '1.0.0-rc.1', name);
+  for (const [, name, version] of coords) assert.equal(version, '1.0.0-rc.2', name);
   const lock = readFileSync(new URL('sdk/react-native/app/android/app/gradle.lockfile', REPO), 'utf8');
-  for (const [, name] of coords) assert.match(lock, new RegExp(`br\\.com\\.ebees\\.sentomaru:${name}:1\\.0\\.0-rc\\.1`), name);
+  for (const [, name] of coords) assert.match(lock, new RegExp(`br\\.com\\.ebees\\.sentomaru:${name}:1\\.0\\.0-rc\\.2`), name);
   assert.equal(pkg.private, true, 'nada publicado');
 });
 

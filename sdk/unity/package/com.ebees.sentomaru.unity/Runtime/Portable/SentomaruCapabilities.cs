@@ -23,6 +23,8 @@ namespace Sentomaru.Unity
         {
             "initialize", "state", "reenrollmentReason", "enroll", "rotate", "sign", "reset",
             "collectSignals", "collectSignalsSnapshot", "sessionId", "renewSession",
+            // Plano 44: the iOS core answers these too (it checks the screen id and does nothing: iOS has none of those detectors).
+            "markScreen", "unmarkScreen", "updateMalwareList",
         };
 
         /// <summary>True when the shipped native layer of <paramref name="platform"/> ("Android" or "iOS") implements <paramref name="method"/>.</summary>

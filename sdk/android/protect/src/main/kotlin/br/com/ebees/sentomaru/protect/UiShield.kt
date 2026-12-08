@@ -11,8 +11,9 @@ import com.google.gson.JsonObject
  * change is in the manifest only, so a screen is protected whether or not its class defines `onCreate`, and R8 or a
  * base class cannot hide it. `mode` is `listed_only` (default intent: only the listed activities, each declared in the
  * manifest) or `all_activities` (every screen; it can break a flow that needs a capture, so it is a warning). When
- * Limit (G10-1): the runtime acts on each listed Activity's own window only; a Dialog, DialogFragment, bottom sheet or
- * PopupWindow opens another window without these flags and stays capturable.
+ * Limit (G10-1): the runtime acts on each listed Activity's own window and, from API 29, on the dialog and bottom-sheet
+ * windows of that screen once it loses focus to them; a PopupWindow that never takes focus, the dialog's first frame and
+ * anything below API 29 stay capturable.
  * `hideOverlayWindows` is true the normal permission `HIDE_OVERLAY_WINDOWS` is declared if the app lacks it.
  * It reduces screen capture, overlay and accessibility reads on the screens it marks; it does NOT stop an external
  * camera, a hook, or a memory read, and it does not prove the app is safe.

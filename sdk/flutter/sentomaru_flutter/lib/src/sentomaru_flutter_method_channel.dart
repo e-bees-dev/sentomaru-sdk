@@ -156,8 +156,9 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform {
   /// same as before) and, natively, `appIntegrityDetectors` (with [rasp], 35 ms more deadline; without it, still no deadline). On iOS its three ids come back
   /// UNSUPPORTED. The digests are checked first on every platform.
   @override
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false}) async {
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat}) async {
     appIntegrity?.validate();
+    deviceThreat?.validate();
     if (kIsWeb || (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS)) {
       return unsupportedSignalsSnapshot(rasp: rasp, appIntegrity: appIntegrity != null);
     }
@@ -165,6 +166,9 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform {
       'rasp': rasp,
       if (appIntegrity != null) 'expectedSignerDigests': appIntegrity.expectedSignerDigests,
       if (screen) 'screen': true,
+      if (session) 'session': true,
+      // Android only: the iOS SDK has none of the D-24 detectors, and its bridge refuses an unknown argument shape.
+      if (deviceThreat != null && defaultTargetPlatform == TargetPlatform.android) 'deviceThreat': deviceThreat.toArguments(),
     });
     if (result == null) {
       throw SentomaruException(SentomaruErrorCode.channelError, 'Null response from native collectSignalsSnapshot');
@@ -183,6 +187,29 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform {
     } on TypeError {
       throw SentomaruException.channelError('Malformed native signals snapshot');
     }
+  }
+
+  static final _screenId = RegExp(r'^[a-z_]{1,32}$');
+
+  @override
+  Future<void> markScreen(String screen, {bool secure = true}) async {
+    if (!_screenId.hasMatch(screen)) {
+      throw const SentomaruException(SentomaruErrorCode.configurationError, 'screen id must be [a-z_]{1,32}');
+    }
+    if (!_android) return;
+    await _invoke<void>('markScreen', {'screen': screen, 'secure': secure});
+  }
+
+  @override
+  Future<void> unmarkScreen(String screen) async {
+    if (!_android) return;
+    await _invoke<void>('unmarkScreen', {'screen': screen});
+  }
+
+  @override
+  Future<void> updateMalwareList(String json, Uint8List publicKeyX509) async {
+    if (!_android) return;
+    await _invoke<void>('updateMalwareList', {'json': json, 'publicKey': publicKeyX509});
   }
 
   /// The snapshot of a platform without native signals (neither Android nor, since the D-10e, iOS): the D-05 ids

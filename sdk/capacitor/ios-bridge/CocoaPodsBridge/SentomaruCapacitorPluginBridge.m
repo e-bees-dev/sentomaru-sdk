@@ -25,4 +25,7 @@ CAP_PLUGIN(SentomaruCapacitorPlugin, "Sentomaru",
     CAP_PLUGIN_METHOD(sealedConfigure, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(sealedLoad, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(sealedString, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(markScreen, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(unmarkScreen, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(updateMalwareList, CAPPluginReturnPromise);
 )

@@ -134,6 +134,18 @@ final class SentomaruKmpBridgeTests: XCTestCase {
         XCTAssertNil(byIdState(snap, "app_signer_mismatch"))  // not requested, so not collected
     }
 
+    // Plano 44: `session` and `screen` reach the iOS core; screen_capture has no iOS check, so it comes back unsupported.
+    func testSnapshotWithSessionAndScreenAddsTheirIds() async {
+        let f = await initialized()
+        let (snap, error) = await withCheckedContinuation { c in
+            f.collectSignalsSnapshot(rasp: false, expectedSignerDigests: nil, session: true, screen: true) { c.resume(returning: ($0, $1)) }
+        }
+        XCTAssertNil(error)
+        XCTAssertEqual(byIdState(snap, "screen_capture"), "unsupported")
+        XCTAssertNotNil(byIdState(snap, "screen_shared"))
+        XCTAssertNotNil(byIdState(snap, "call_active"))
+    }
+
     private func byIdState(_ snap: SentomaruKmpSnapshot?, _ id: String) -> String? { snap?.observations.first { $0.capabilityId == id }?.state }
 
     // K6 finding 6: a reply that breaks the contract is not turned into data with empty fields.

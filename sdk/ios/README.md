@@ -222,7 +222,7 @@ não de um relógio monotônico: uma mudança de hora durante a coleta pode dist
 obrigatório da Apple (`PrivacyInfo.xcprivacy` inalterado): `fileExists`, `sysctl` `KERN_PROC_PID`, `dyld` e
 `Date`.
 
-**Catálogo 1.7.0.** Os ids, versões e estados são os do catálogo, e o `catalogVersion` do snapshot é `1.13.0` (o 1.13.0 só acrescentou `location_mock` e `call_active`, Android; o 1.8.0 a 1.11.0 só acrescentaram ids e indicadores Android (sinais de aparelho, de tela e de toque injetado); o 1.12.0 declara `ios` em `screen_shared`, opt-in por `snapshot(screen: true)`). O
+**Catálogo 1.7.0.** Os ids, versões e estados são os do catálogo, e o `catalogVersion` do snapshot é `1.13.0` (o 1.13.0 só acrescentou `location_mock` e `call_active`, Android; o 1.8.0 a 1.11.0 só acrescentaram ids e indicadores Android (sinais de aparelho, de tela e de toque injetado); o 1.12.0 declara `ios` em `screen_shared`, opt-in por `snapshot(screen: true)`; o 1.22.0 declara `ios` em `call_active`, opt-in por `snapshot(session: true)`, lido de `CXCallObserver` com `result=active`, `none` ou `partial`). O
 `supportedPlatforms` declara `ios` (com `minIosVersion` `15.0`) exatamente nas quatro capacidades que este coletor
 responde com valor num iPhone/iPad: `debug_attached`, `emulator_detected`, `root_indicated` e `os_version`, cujas
 `limitations` descrevem o iOS. `app_signing_digest` (sempre `UNSUPPORTED`) e `installer_source` (sempre `UNKNOWN`

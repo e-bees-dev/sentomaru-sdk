@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_a11y_description">Laboratório Sentomaru (plano 44): lê e toca só o app-alvo do laboratório, para medir os sinais de acessibilidade. Não é ferramenta assistiva.</string>
+</resources>

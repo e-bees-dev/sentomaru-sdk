@@ -151,7 +151,7 @@ class SessionSignalsTest {
             SignalsCollector.defaultDetectors(), SignalsCollector.raspDetectors(),
             SignalsCollector.deviceThreatDetectors(), SignalsCollector.screenDetectors(),
         )) assertTrue(other.none { it.capabilityId in ids })
-        assertEquals("1.21.0", SignalsCatalog.VERSION)
+        assertEquals("1.22.0", SignalsCatalog.VERSION)
         assertEquals(SignalsCollector.SESSION_BUDGET_MS, SignalsCatalog.SESSION_CAPABILITY_IDS.sumOf { id ->
             SignalsCatalog.CAPABILITIES.first { it.capabilityId == id }.budgetMs
         })

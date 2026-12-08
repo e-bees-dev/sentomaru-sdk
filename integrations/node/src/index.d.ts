@@ -41,11 +41,26 @@ export interface SentomaruConfigInput {
   /** Obrigatório para o desafio de inscrição: devolva `null` para seguir ou `{ status, body }` para recusar. */
   authorizeCaller?: (caller: CallerContext, request: SentomaruRequest) => null | undefined | { status?: number; body?: unknown } | Promise<null | undefined | { status?: number; body?: unknown }>;
   challengeHandler?: (context: { operation: string; kind: 'step_up'; reasonCodes: string[]; request: SentomaruRequest; principal: unknown }) => 'proceed' | 'refuse' | Promise<'proceed' | 'refuse'>;
-  onDecision?: (event: { operation: string; outcome: string; status: number }) => void;
+  onDecision?: (event: DecisionEvent) => void;
   logger?: Partial<Logger>;
   fetch?: typeof fetch;
   client?: SentomaruClient;
 }
+
+/**
+ * Evento da métrica local de decisão (rótulos fechados). `code` só na recusa: um de `DECISION_CODES` ou `other`; `null` quando segue.
+ * Nunca leva sujeito, tenant, token, caminho nem corpo, e nada vai ao Sentomaru.
+ */
+export interface DecisionEvent {
+  operation: string;
+  /** `refused` ou o motivo de seguir (`verified`, `step_up_proceeded`, `observe`, `fail_open`, `disabled`). */
+  outcome: string;
+  status: number;
+  code: string | null;
+}
+
+export const DECISION_CODES: readonly string[];
+export function decisionCode(code: unknown): string;
 
 export interface SentomaruRequest {
   method: string;

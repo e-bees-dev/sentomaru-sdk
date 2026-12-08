@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Cordova plugin over the Android and iOS SDKs. Not published to a public registry. iOS: SwiftPM package (Package.swift), cordova-ios 8+. -->
-<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0" id="br.com.ebees.sentomaru.cordova" version="1.0.0-rc.1">
+<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0" id="br.com.ebees.sentomaru.cordova" version="1.0.0-rc.2">
   <name>Sentomaru</name>
   <description>Sentomaru SDK for Cordova: thin layer over the Android and iOS SDKs.</description>
   <engines>
@@ -31,6 +31,7 @@
     <source-file src="android/hybrid-core/EnrollmentTransport.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
     <source-file src="android/hybrid-core/InitializeSecurityLock.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
     <source-file src="android/hybrid-core/PluginConfig.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
+    <source-file src="android/hybrid-core/ScreenMarks.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
     <source-file src="android/hybrid-core/SentomaruBridge.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
     <source-file src="android/hybrid-core/TextBridge.kt" target-dir="app/src/main/kotlin/br/com/ebees/sentomaru/hybrid" />
     <!-- The native SDK AARs (core/sdk/signals/sealed, the same local repo the standalone module resolves) plus okhttp: a flat Cordova

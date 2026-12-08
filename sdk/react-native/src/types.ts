@@ -75,6 +75,18 @@ export interface SignalsSnapshot {
 export interface SnapshotOptions {
   rasp?: boolean;
   expectedSignerDigests?: string[];
+  /** Adds `location_mock` (Android) and `call_active` (Android and iOS). */
+  session?: boolean;
+  /** Adds `screen_capture` and `screen_shared`; on iOS `screen_capture` is UNSUPPORTED. */
+  screen?: boolean;
+  /** Android only (plan 44): adds `a11y_risk`, `overlay`, `ime_untrusted`, `synthetic_input` and `known_malware`; the iOS core ignores it. */
+  deviceThreat?: DeviceThreatOptions;
+}
+
+/** The app's own package lists for the threat detectors; package names stay in the app, never in a `detail`. */
+export interface DeviceThreatOptions {
+  riskyAccessibilityPackages?: string[];
+  knownInputMethodPackages?: string[];
 }
 
 export type ReattestationOutcome =

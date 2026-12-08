@@ -1,6 +1,6 @@
 {
  "version": 1,
- "catalogVersion": "1.21.0",
+ "catalogVersion": "1.22.0",
  "description": "Parity of the x-sentomaru-signals header between the Android encoder (SignalsSnapshot.toJson, sdk/android/signals) and the KMP encoder (SignalsHeader.encode, sdk/kmp). Each case gives the same logical snapshot (detail is an ordered list of pairs, observation state in lower case as the KMP type has it) and the exact text each encoder must produce. `equivalent` is true when the two texts are the same JSON value once the instants are cut to milliseconds (checked by an offline Python test of the repository). The iOS and KMP encoders are equal byte for byte (ios-signals-snapshot-v1.json); Android is not, by form.",
  "cases": [
   {
@@ -27,8 +27,8 @@
      ]
     }
    ],
-   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"a\":\"1\",\"b\":\"2\"}}]}",
-   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"a\":\"1\",\"b\":\"2\"}}]}"
+   "androidOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"a\":\"1\",\"b\":\"2\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"a\":\"1\",\"b\":\"2\"}}]}"
   },
   {
    "name": "detail_key_order",
@@ -58,8 +58,8 @@
      ]
     }
    ],
-   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"sandbox_write\":\"false\",\"jb_path\":\"false\",\"hooking_library\":\"false\"}}]}",
-   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"hooking_library\":\"false\",\"jb_path\":\"false\",\"sandbox_write\":\"false\"}}]}"
+   "androidOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"sandbox_write\":\"false\",\"jb_path\":\"false\",\"hooking_library\":\"false\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"hooking_library\":\"false\",\"jb_path\":\"false\",\"sandbox_write\":\"false\"}}]}"
   },
   {
    "name": "instant_without_fraction",
@@ -81,8 +81,8 @@
      ]
     }
    ],
-   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:01Z\",\"detail\":{\"k\":\"v\"}}]}",
-   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:01.000Z\",\"detail\":{\"k\":\"v\"}}]}"
+   "androidOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:01Z\",\"detail\":{\"k\":\"v\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:01.000Z\",\"detail\":{\"k\":\"v\"}}]}"
   },
   {
    "name": "instant_with_nanoseconds",
@@ -104,8 +104,8 @@
      ]
     }
    ],
-   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.123456789Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.987654Z\",\"detail\":{\"k\":\"v\"}}]}",
-   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.123Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.987Z\",\"detail\":{\"k\":\"v\"}}]}"
+   "androidOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.123456789Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.987654Z\",\"detail\":{\"k\":\"v\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.123Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.987Z\",\"detail\":{\"k\":\"v\"}}]}"
   },
   {
    "name": "short_escapes",
@@ -127,8 +127,8 @@
      ]
     }
    ],
-   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\nb\\rc\\td\"}}]}",
-   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\u000ab\\u000dc\\u0009d\"}}]}"
+   "androidOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\nb\\rc\\td\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\u000ab\\u000dc\\u0009d\"}}]}"
   },
   {
    "name": "non_ascii",
@@ -150,8 +150,8 @@
      ]
     }
    ],
-   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"caf\u00e9 \u00fc\"}}]}",
-   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"caf\\u00e9 \\u00fc\"}}]}"
+   "androidOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"caf\u00e9 \u00fc\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"caf\\u00e9 \\u00fc\"}}]}"
   },
   {
    "name": "quote_and_backslash",
@@ -173,8 +173,8 @@
      ]
     }
    ],
-   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\\"b\\\\c\"}}]}",
-   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\\"b\\\\c\"}}]}"
+   "androidOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\\"b\\\\c\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\\"b\\\\c\"}}]}"
   },
   {
    "name": "other_control_character",
@@ -196,8 +196,8 @@
      ]
     }
    ],
-   "androidOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\u0001b\"}}]}",
-   "kmpOutput": "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\u0001b\"}}]}"
+   "androidOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\u0001b\"}}]}",
+   "kmpOutput": "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-10-29T12:00:00.000Z\",\"durationMs\":7,\"observations\":[{\"capabilityId\":\"root_indicated\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\",\"observedAt\":\"2026-10-29T12:00:00.000Z\",\"detail\":{\"k\":\"a\\u0001b\"}}]}"
   }
  ]
 }

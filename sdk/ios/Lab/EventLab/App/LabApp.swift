@@ -148,12 +148,29 @@ final class LabViewController: UIViewController {
         raspButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
         raspButton.addTarget(self, action: #selector(raspTapped), for: .touchUpInside)
         column.addArrangedSubview(raspButton)
+        // Plano 44 F4 (sem rede, sem configuração): confirmação protegida e assinatura v3 com Face ID, verificada no próprio aparelho.
+        var f4Cfg = UIButton.Configuration.filled(); f4Cfg.title = "F4 confirmação protegida (sem rede)"
+        f4Cfg.baseBackgroundColor = UIColor(red: 0x7A / 255, green: 0x4D / 255, blue: 0x1F / 255, alpha: 1)
+        let f4Button = UIButton(configuration: f4Cfg)
+        f4Button.heightAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
+        f4Button.addTarget(self, action: #selector(f4Tapped), for: .touchUpInside)
+        column.addArrangedSubview(f4Button)
         logLabel.numberOfLines = 0; logLabel.textColor = .white; logLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         column.addArrangedSubview(logLabel)
     }
 
     @objc private func raspTapped() {
         runRaspCleanRuns(RaspCleanRun.defaultRuns, docs: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0])
+    }
+
+    @objc private func f4Tapped() {
+        let log = self.log!
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await LabF4.run(presenter: self)
+            log.line("F4 confirmação", result.status, result.detail)
+            self.refreshLog()
+        }
     }
 
     @objc private func tapped(_ sender: UIButton) { if let a = actionsByTag[sender.tag] { trigger([a]) } }

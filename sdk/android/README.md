@@ -292,6 +292,23 @@ val detectors = SignalsCollector.screenDetectors()
   aparece; o pacote que criou o display não é lido (exigiria API oculta).
 - As duas permissões são de proteção *normal* (sem diálogo) e **não** vêm no manifesto do módulo `signals` (Shield #2): o app que instala o `ScreenShield` as declara no próprio manifesto. Sem elas, `screen_capture` fica `no_screens` e o indicador `screen_recording` não é medido (UNKNOWN, nunca NOT_DETECTED). Host que só lê sinais (Flutter, React Native) não herda permissão alguma; the vendor's check merged manifest check confere o manifesto mesclado do host.
 - Prova em aparelho e custo medido: pendentes (A05m, na janela expressa). Até lá: implementado e testado em JVM.
+- **Diálogos, bottom sheets e `PopupWindow` (G10-1).** As marcas valem para a janela da `Activity`; uma janela que a tela abre
+  por conta própria não as herda. Marque-a com `ScreenShield.protect` (não precisa do `install`):
+
+  ```kotlin
+  val dialog = BottomSheetDialog(this).apply { setContentView(pinView) }
+  ScreenShield.protect(dialog)        // antes do show(): o primeiro quadro já sai marcado
+  dialog.show()
+
+  popup.showAsDropDown(anchor)
+  ScreenShield.protect(popup)         // depois de abrir: antes disso o popup não tem janela; o primeiro quadro sai sem marca
+  ```
+
+  Num `DialogFragment`, chame em `onCreateDialog`. O retorno (`ShieldedWindow`) diz, marca por marca, o que foi aplicado:
+  `FLAG_SECURE`, sobreposição escondida (API 31, só se o app declara `HIDE_OVERLAY_WINDOWS`; nunca no popup), filtro de toque
+  sob sobreposição e dado sensível para acessibilidade (API 34). `Dialog` do Compose e `Modal` do React Native abrem janela
+  própria e precisam da marca; o `showDialog` do Flutter desenha dentro da janela da `Activity`. Não medido em aparelho se a
+  captura ou o serviço de acessibilidade param de fato.
 
 ## Sinais de contexto de sessão: `location_mock` e `call_active` (opt-in, catálogo 1.13.0)
 

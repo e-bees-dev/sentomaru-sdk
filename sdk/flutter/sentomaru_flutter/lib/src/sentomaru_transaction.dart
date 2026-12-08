@@ -17,6 +17,8 @@ enum SentomaruTransactionError {
   invalidRequest,
   notInitialized,
   channelError,
+  invalidSummary,
+  screenCaptured,
 }
 
 /// D-25 (Android): the server challenge of `POST challenges` (contract `transaction-keys-v1`), as the consumer route returns it.
@@ -72,6 +74,8 @@ class SentomaruTransactionSigner {
     'Transaction:NO_USER_AUTHENTICATION': SentomaruTransactionError.noUserAuthentication,
     'Transaction:UNAVAILABLE': SentomaruTransactionError.unavailable,
     'Transaction:SIGNING_FAILED': SentomaruTransactionError.signingFailed,
+    'Transaction:INVALID_SUMMARY': SentomaruTransactionError.invalidSummary,
+    'Transaction:SCREEN_CAPTURED': SentomaruTransactionError.screenCaptured,
     'NotInitialized': SentomaruTransactionError.notInitialized,
   };
 

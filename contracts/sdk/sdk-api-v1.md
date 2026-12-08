@@ -53,6 +53,11 @@ class SentomaruConfig @JvmOverloads constructor(
 - **`renewalUrl`**: ver §2.1.0. **`declaredEnforce` / `declaredInstallationResponse`**: o que o app declara sobre a própria
   integração, enviado como `sdkModes` na inscrição e na reatestação, só informativo. **`locationSharing`**: regra geo
   (`x-sentomaru-location`, sem assinatura), só com a permissão de localização que o app já tem.
+- **`wrapper`** (plano 43, lacuna 8; a partir de `1.0.0-rc.2`): preenchido só pela camada híbrida, nunca pelo app (`flutter`,
+  `react_native`, `unity`, `kmp`, `capacitor` ou `cordova`; outro valor é erro de configuração). Muda só o campo informativo
+  `sdkModes.sdk` para `sentomaru_android+<wrapper>` ou `sentomaru_ios+<wrapper>`; ausente, o SDK nativo declara `sentomaru_android`
+  ou `sentomaru_ios`. Não entra na identidade da instalação. Nas pontes, chega como o argumento `sdkWrapper` do `initialize`
+  (`hybrid-bridge-v1`, `layerArgs`).
 - Não existem mais, nesta configuração, `clockSkewToleranceSeconds`, `signatureTtlSeconds`, `maxBodyBytes`, `alias` nem
   `requireStrongBox`. `strongBox` e `requiresHardware` são argumentos de `enroll` e `rotate` (§2.2). O limite de corpo
   de 65.536 bytes continua valendo, mas é uma constante do SDK (`SentomaruError.BodyTooLarge` para corpos maiores), não

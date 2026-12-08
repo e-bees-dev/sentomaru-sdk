@@ -20,7 +20,7 @@ class SignalCapability {
 /// `signals_snapshot_test.dart` compares it with the JSON, so a catalog change fails `flutter test` until this follows.
 abstract final class SentomaruSignalsCatalog {
   /// Catalog `version`; sent as the snapshot `catalogVersion`.
-  static const version = '1.21.0';
+  static const version = '1.22.0';
 
   static const capabilities = <SignalCapability>[
     SignalCapability('debug_attached', '1.0.0', 'client_observed'),
@@ -75,15 +75,18 @@ abstract final class SentomaruSignalsCatalog {
   static const appIntegrityCapabilityIds = <String>['app_signer_mismatch', 'installer_class', 'code_integrity'];
 
   /// The D-24 consultive capabilities (catalog 1.8.0; `known_malware` in 1.9.0): collected by the Android SDK by opt-in
-  /// (`SignalsCollector.deviceThreatDetectors`); the plugin does not collect them yet.
+  /// (`SignalsCollector.deviceThreatDetectors`); the plugin collects them on Android with
+  /// `collectSignalsSnapshot(deviceThreat: …)` (plan 44).
   static const deviceThreatCapabilityIds = <String>['a11y_risk', 'overlay', 'ime_untrusted', 'synthetic_input', 'known_malware'];
 
   /// The D-20 consultive screen capabilities (catalog 1.10.0): collected by the Android SDK by opt-in
-  /// (`SignalsCollector.screenDetectors`); the plugin does not collect them yet.
+  /// (`SignalsCollector.screenDetectors`); the plugin collects them with `collectSignalsSnapshot(screen: true)` (Android
+  /// since plan 44; iOS since D-27).
   static const screenCapabilityIds = <String>['screen_capture', 'screen_shared'];
 
   /// The F-07/F-08 consultive session capabilities (catalog 1.13.0): collected by the Android SDK by opt-in
-  /// (`SignalsCollector.sessionDetectors`); the plugin does not collect them yet.
+  /// (`SignalsCollector.sessionDetectors`); the plugin collects them with `collectSignalsSnapshot(session: true)`
+  /// (`call_active` only on iOS, catalog 1.22.0).
   static const sessionCapabilityIds = <String>['location_mock', 'call_active'];
 
   /// The D-19 consultive instrumentation capability (catalog 1.16.0, RASP): collected by the Android SDK by opt-in
@@ -145,6 +148,42 @@ class AppIntegritySignals {
       }
     }
   }
+}
+
+/// Plan 44 (Flutter parity): opt-in for the D-24 device threat capabilities of the catalog in
+/// `SentomaruClient.collectSignalsSnapshot(deviceThreat: …)`, Android only: `a11y_risk`, `overlay`, `ime_untrusted`,
+/// `synthetic_input` and `known_malware`. Client-observed, evadable and consultive: evidence for the server, never a
+/// decision in the app.
+///
+/// [riskyAccessibilityPackages] is the app's own list of accessibility services it treats as risky (empty: every enabled
+/// service is `unlisted_present`, UNKNOWN, so a screen reader is never flagged); [knownInputMethodPackages] the keyboards it
+/// trusts. Both are package names that stay in the app: no package name ever goes in a `detail`. `overlay` and
+/// `synthetic_input` count only the touches of a marked screen (`SentomaruClient.markScreen`); `known_malware` reads the
+/// list given to `SentomaruClient.updateMalwareList` (none: UNKNOWN `no_reference`). A value that is not a package name is
+/// refused before the native call ([SentomaruErrorCode.configurationError]).
+class DeviceThreatSignals {
+  final List<String> riskyAccessibilityPackages;
+  final List<String> knownInputMethodPackages;
+
+  DeviceThreatSignals({List<String> riskyAccessibilityPackages = const [], List<String> knownInputMethodPackages = const []})
+      : riskyAccessibilityPackages = List.unmodifiable(riskyAccessibilityPackages),
+        knownInputMethodPackages = List.unmodifiable(knownInputMethodPackages);
+
+  static final _package = RegExp(r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$');
+
+  void validate() {
+    for (final p in [...riskyAccessibilityPackages, ...knownInputMethodPackages]) {
+      if (!_package.hasMatch(p)) {
+        throw const SentomaruException(
+            SentomaruErrorCode.configurationError, 'deviceThreat holds a value that is not a package name');
+      }
+    }
+  }
+
+  Map<String, Object> toArguments() => {
+        'riskyAccessibilityPackages': riskyAccessibilityPackages,
+        'knownInputMethodPackages': knownInputMethodPackages,
+      };
 }
 
 /// D-05e: a signals snapshot in the wire format the server validates (`signals-observation-schema-v1.json`), for the

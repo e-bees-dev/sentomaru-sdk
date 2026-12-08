@@ -3,11 +3,14 @@ package br.com.ebees.sentomaru.signals
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
+import android.app.Dialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.Window
 import android.view.WindowManager
+import android.widget.PopupWindow
 import java.util.IdentityHashMap
 import java.util.concurrent.Executor
 import java.util.function.Consumer
@@ -98,6 +101,9 @@ internal class ScreenShieldCore<T : Any>(
  *
  * The app that installs this declares both permissions in its own manifest; the library manifest declares none, so a
  * host that only reads signals inherits nothing (Shield #2).
+ *
+ * G10-1: the marks go on the `Activity` window only. A `Dialog`, `DialogFragment`, bottom sheet or `PopupWindow` opens a window
+ * of its own that does not inherit them; the app marks it with [protect] (no install needed).
  */
 class ScreenShield @JvmOverloads constructor(
     markedActivities: Set<String>,
@@ -143,6 +149,48 @@ class ScreenShield @JvmOverloads constructor(
 
     private object DirectExecutor : Executor {
         override fun execute(command: Runnable) = command.run()
+    }
+
+    /**
+     * G10-1: marks a window the screen opens on its own, which does not inherit the screen's marks: `FLAG_SECURE`, hidden
+     * overlay windows (API 31, only if the app holds [HIDE_OVERLAY_PERMISSION]), touches filtered while obscured and (API 34)
+     * accessibility-sensitive data. Call it from the main thread. Each result field says whether that mark was applied; it never
+     * throws. It changes how the app behaves: the marked window cannot be captured by the system.
+     */
+    companion object {
+        /** Normal-protection permission the host app declares to hide overlays (Shield #2: the library declares none). */
+        const val HIDE_OVERLAY_PERMISSION = "android.permission.HIDE_OVERLAY_WINDOWS"
+
+        /**
+         * A `Dialog`, `AppCompatDialog`, `BottomSheetDialog` or the dialog of a `DialogFragment`. Call it **before** `show()`
+         * (for a `DialogFragment`, in `onCreateDialog`), so the first frame already carries the marks; called after, the marks
+         * arrive with the next frame and the first one was not protected.
+         */
+        @JvmStatic
+        fun protect(dialog: Dialog): ShieldedWindow = dialog.window?.let { protect(it) } ?: ShieldedWindow.NONE
+
+        /** Any [Window] of the app, before or after it is shown (same timing rule as for a dialog). */
+        @JvmStatic
+        fun protect(window: Window): ShieldedWindow = try {
+            WindowShieldCore.apply(Build.VERSION.SDK_INT, ScreenPermissions.granted(window.context, HIDE_OVERLAY_PERMISSION), WindowSteps(window))
+        } catch (_: Exception) {
+            ShieldedWindow.NONE
+        }
+
+        /**
+         * A [PopupWindow] that is **showing** (call it right after `showAsDropDown`/`showAtLocation`): a popup has no window
+         * before that, so a popup not showing gets nothing ([ShieldedWindow.NONE]). Its first frame is drawn before the marks,
+         * and overlays are not hidden for it (no public call for a popup window).
+         */
+        @JvmStatic
+        fun protect(popup: PopupWindow): ShieldedWindow = try {
+            val root = if (popup.isShowing) popup.contentView?.rootView else null
+            val params = root?.layoutParams as? WindowManager.LayoutParams
+            if (root == null || params == null) ShieldedWindow.NONE
+            else WindowShieldCore.apply(Build.VERSION.SDK_INT, overlayPermission = false, steps = PopupSteps(root, params), overlaySupported = false)
+        } catch (_: Exception) {
+            ShieldedWindow.NONE
+        }
     }
 }
 

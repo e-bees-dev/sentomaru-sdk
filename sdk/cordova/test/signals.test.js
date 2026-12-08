@@ -23,7 +23,7 @@ test('catalogVersion is the one of contracts/sdk/signals-catalog-v1.json', () =>
 
 test('fixed member order, detail sorted ordinally, state in capitals, UTC instants with milliseconds, ASCII only', () => {
   const h = buildSignalsHeader(snap());
-  assert.equal(h, '{"catalogVersion":"1.21.0","collectedAt":"2026-11-18T12:00:00.000Z","durationMs":7,"observations":[{"capabilityId":"a","version":"1.0.0",' +
+  assert.equal(h, '{"catalogVersion":"1.22.0","collectedAt":"2026-11-18T12:00:00.000Z","durationMs":7,"observations":[{"capabilityId":"a","version":"1.0.0",' +
     '"state":"NOT_DETECTED","source":"s","observedAt":"2026-11-18T12:00:00.000Z","detail":{"a":"\\u00e9","b":"x\\"y"}}]}');
   assert.doesNotThrow(() => JSON.parse(h));
   assert.match(h, /^[\x20-\x7e]*$/);
@@ -82,7 +82,7 @@ test('signalsHeader collects one snapshot with the app digests and returns the h
   const { sdk, calls } = facade();
   const digests = ['a'.repeat(64)];
   assert.equal(await signalsHeader(sdk, { rasp: true, expectedSignerDigests: digests }), buildSignalsHeader(snap()));
-  assert.deepEqual(calls, [{ method: 'collectSignalsSnapshot', args: { rasp: true, expectedSignerDigests: digests } }]);
+  assert.deepEqual(calls, [{ method: 'collectSignalsSnapshot', args: { rasp: true, expectedSignerDigests: digests, session: undefined, screen: undefined, deviceThreat: undefined } }]);
   assert.ok(!('signalsHeader' in sdk));
 });
 

@@ -98,7 +98,16 @@ class InterceptorFakePlatform implements SentomaruFlutterPlatform {
   bool lastScreen = false;
 
   @override
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false}) async =>
+  Future<void> markScreen(String screen, {bool secure = true}) async {}
+
+  @override
+  Future<void> unmarkScreen(String screen) async {}
+
+  @override
+  Future<void> updateMalwareList(String json, Uint8List publicKeyX509) async {}
+
+  @override
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat}) async =>
       SignalsSnapshot(collectedAt: DateTime.utc(2026, 10, 21), durationMs: 0, observations: const []);
 
   @override
@@ -572,6 +581,50 @@ void main() {
       expect(signalsHeader, isNotNull);
       expect(signalsHeader, contains('root_indicated'));
       expect(signalsHeader, contains('NOT_DETECTED'));
+    });
+
+    test('SignalsSnapshot.toMap() with deviceThreat, screen and session is encoded and signed under 4096 chars', () async {
+      final now = DateTime.utc(2026, 12, 4, 10, 0, 0);
+      final ids = [
+        ...SentomaruSignalsCatalog.defaultCapabilityIds,
+        ...SentomaruSignalsCatalog.deviceThreatCapabilityIds,
+        ...SentomaruSignalsCatalog.screenCapabilityIds,
+        ...SentomaruSignalsCatalog.sessionCapabilityIds,
+      ];
+      final snapshot = SignalsSnapshot(
+        collectedAt: now,
+        durationMs: 18,
+        observations: [
+          for (final id in ids)
+            SignalObservation(
+              capabilityId: id,
+              version: SentomaruSignalsCatalog.byId(id)!.version,
+              state: SignalState.notDetected,
+              source: 'client_observed',
+              observedAt: now,
+            ),
+        ],
+      );
+
+      await dio.post(
+        'https://api.ebees.com.br/v1/profile',
+        data: {'pixKey': 'opaque-ref'},
+        options: Options(
+          extra: {
+            'sentomaru_operation': 'atualizar_perfil',
+            'sentomaru_signals': snapshot.toMap(),
+          },
+        ),
+      );
+
+      final optional = fakePlatform.signedCalls.single['optional'] as Map<String, String>;
+      final signedSignals = optional['x-sentomaru-signals'];
+      expect(signedSignals, isNotNull);
+      expect(signedSignals!.length, lessThanOrEqualTo(maxSignalsHeaderLength));
+      expect(signedSignals, contains('known_malware'));
+      expect(signedSignals, contains('screen_capture'));
+      expect(signedSignals, contains('call_active'));
+      expect(adapter.lastRequest!.headers['x-sentomaru-signals'], signedSignals);
     });
 
     test('RiskEvent callback triggers on challenge/deny response (contract 0.3.0)', () async {

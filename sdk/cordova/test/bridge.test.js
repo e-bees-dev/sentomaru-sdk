@@ -20,6 +20,8 @@ const sample = {
   reattestationMinIntervalSeconds: 60, challenge: { id: 'i', token: 't', expiresAtEpochMs: 1, attestationChallengeB64: 'AAAA' }, strongBox: true, requiresHardware: false, method: 'POST',
   targetUri: 'https://api.example.test/x', operation: 'op', body: new Uint8Array([1, 2, 3]), optional: { a: 'b' }, rasp: true,
   expectedSignerDigests: ['a'.repeat(64)], allowPlainFallback: false, plainStringsKey: 'k', key: 'asset',
+  session: true, screen: true, deviceThreat: { riskyAccessibilityPackages: ['com.example.tool'], knownInputMethodPackages: ['com.example.ime'] },
+  secure: false, json: '{}', publicKey: new Uint8Array([0, 255, 16]),
 };
 
 function invoke(sdk, name, args) {
@@ -27,6 +29,9 @@ function invoke(sdk, name, args) {
   switch (name) {
     case 'reattestIfDue': case 'reattest': return sdk[name](a.strongBox);
     case 'sealedLoad': case 'sealedString': return sdk[name](a.key);
+    case 'markScreen': return sdk.markScreen('checkout', a.secure);
+    case 'unmarkScreen': return sdk.unmarkScreen('checkout');
+    case 'updateMalwareList': return sdk.updateMalwareList(a.json, a.publicKey);
     default: return sdk[name](a);
   }
 }
@@ -41,7 +46,7 @@ test('each method calls the native entry with its own name and exactly the contr
     await invoke(sdk, m.name, m.args);
     assert.equal(calls.length, 1, m.name);
     assert.equal(calls[0].method, m.name);
-    assert.deepEqual(Object.keys(calls[0].args).sort(), [...m.args].sort(), m.name);
+    assert.deepEqual(Object.keys(calls[0].args).sort(), [...m.args, ...(m.layerArgs ?? [])].sort(), m.name);
   }
 });
 
@@ -101,4 +106,41 @@ test('plugin.xml registers the Android class that exists in the source tree', ()
     assert.ok(xml.includes(`kotlin/br/com/ebees/sentomaru/cordova/${f}`), f);
     readFileSync(path.join(__dirname, '../android/src/main/kotlin/br/com/ebees/sentomaru/cordova', f));
   }
+});
+
+// Plano 43, lacuna 8: sentomaru.js names the layer; the native core turns it into `sdkModes.sdk` = `sentomaru_<native>+cordova`.
+test('initialize carries the layer name sentomaru.js gives, never one from the app', async () => {
+  const calls = [];
+  const sdk = createSentomaru({ call: async (method, args) => { calls.push({ method, args }); return null; } }, 'cordova');
+  await sdk.initialize({ sdkWrapper: 'flutter' });
+  assert.equal(calls[0].args.sdkWrapper, 'cordova');
+  assert.match(readFileSync(path.join(__dirname, '../www/sentomaru.js'), 'utf8'), /createSentomaru\(fromExec\(exec\), 'cordova'\)/);
+});
+
+// Plano 44: the threat detectors of the native core are reachable; the facade passes the options as given, with no default.
+test('collectSignalsSnapshot forwards session, screen and deviceThreat unchanged', async () => {
+  const { calls, sdk } = fake({ collectedAt: '2026-12-03T00:00:00.000Z', durationMs: 1, observations: [] });
+  const deviceThreat = { riskyAccessibilityPackages: ['com.example.tool'], knownInputMethodPackages: ['com.example.ime'] };
+  await sdk.collectSignalsSnapshot({ rasp: true, session: true, screen: true, deviceThreat });
+  assert.deepEqual(calls[0], {
+    method: 'collectSignalsSnapshot',
+    args: { rasp: true, expectedSignerDigests: undefined, session: true, screen: true, deviceThreat },
+  });
+  await sdk.collectSignalsSnapshot();
+  assert.deepEqual(calls[1].args, { rasp: undefined, expectedSignerDigests: undefined, session: undefined, screen: undefined, deviceThreat: undefined });
+});
+
+// Plano 44: screen marks and the signed malware list, as the native core decodes them (the key crosses as canonical Base64).
+test('markScreen, unmarkScreen and updateMalwareList pass their arguments as given; the key goes as Base64', async () => {
+  const { calls, sdk } = fake();
+  await sdk.markScreen('checkout');
+  await sdk.markScreen('cart', false);
+  await sdk.unmarkScreen('checkout');
+  await sdk.updateMalwareList('{"v":1}', new Uint8Array([0, 255, 16]));
+  assert.deepEqual(calls, [
+    { method: 'markScreen', args: { screen: 'checkout', secure: undefined } },
+    { method: 'markScreen', args: { screen: 'cart', secure: false } },
+    { method: 'unmarkScreen', args: { screen: 'checkout' } },
+    { method: 'updateMalwareList', args: { json: '{"v":1}', publicKey: 'AP8Q' } },
+  ]);
 });

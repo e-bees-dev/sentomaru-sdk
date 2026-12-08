@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- MediaProjection needs a foreground service of that type; the system also asks the operator to consent each time. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <application android:theme="@android:style/Theme.DeviceDefault.NoActionBar" android:label="Lab técnicas: captura" android:allowBackup="false">
+        <activity android:name=".CapturaActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".CapturaService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+    </application>
+</manifest>

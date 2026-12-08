@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Scoped to the lab target package only, the Loja Aurora lab app (sentomaru-lab-ecommerce): the service never sees nor
+     touches any other app. Not an accessibility tool (isAccessibilityTool is false), which is the shape of an automation
+     trojan and what the SDK probe looks for. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:packageNames="br.com.ebees.sentomaru.sentomaru_flutter_sample"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
+    android:isAccessibilityTool="false"
+    android:notificationTimeout="200"
+    android:description="@string/lab_a11y_description" />

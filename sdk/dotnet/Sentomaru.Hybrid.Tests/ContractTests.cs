@@ -45,7 +45,12 @@ public class ContractTests
         ["body"] = new byte[] { 1, 2, 3 }, ["optional"] = new Dictionary<string, string> { ["a"] = "b" }, ["rasp"] = true,
         ["expectedSignerDigests"] = new List<string> { new string('a', 64) }, ["allowPlainFallback"] = false, ["plainStringsKey"] = "k", ["key"] = "asset",
         ["expectedSessionId"] = "sess-1",
+        ["secure"] = false, ["json"] = "{}", ["publicKey"] = new byte[] { 0, 255, 16 },
+        ["session"] = true, ["screen"] = true, ["deviceThreat"] = new DeviceThreatSignals(new[] { "com.example.tool" }, new[] { "com.example.ime" }),
     };
+
+    // `screen` is a bool for collectSignalsSnapshot and the screen id for markScreen/unmarkScreen (plano 44).
+    private static object? SampleFor(string method, string arg) => arg == "screen" && method.EndsWith("Screen", StringComparison.Ordinal) ? "checkout" : Sample[arg];
 
     private static object? ReplyFor(string reply) => reply switch
     {
@@ -88,7 +93,7 @@ public class ContractTests
             var fake = new Fake { Reply = _ => ReplyFor(m.Reply) };
             var sdk = new SentomaruSdk(fake);
             var info = FacadeMethod(m.Name);
-            var values = info.GetParameters().Select(p => p.ParameterType == typeof(CancellationToken) ? (object?)CancellationToken.None : Sample[p.Name!]).ToArray();
+            var values = info.GetParameters().Select(p => p.ParameterType == typeof(CancellationToken) ? (object?)CancellationToken.None : SampleFor(m.Name, p.Name!)).ToArray();
             await (Task)info.Invoke(sdk, values)!;
             Assert.Single(fake.Calls);
             Assert.Equal(m.Name, fake.Calls[0].Method);
@@ -112,6 +117,45 @@ public class ContractTests
         Assert.Null(fake.Calls[3].Args["expectedSessionId"]);
         Assert.Equal("sess-2", await sdk.RenewSessionAsync("sess-1", CancellationToken.None));
         Assert.Equal("sess-1", fake.Calls[4].Args["expectedSessionId"]);
+    }
+
+    // Plano 44: screen marks and the signed malware list; the key goes as bytes (the text channel makes it canonical Base64).
+    [Fact]
+    public async Task MarkScreenUnmarkScreenAndUpdateMalwareListPassTheirArguments()
+    {
+        var fake = new Fake();
+        var sdk = new SentomaruSdk(fake);
+        await sdk.MarkScreenAsync("checkout");
+        await sdk.MarkScreenAsync("cart", false);
+        await sdk.UnmarkScreenAsync("checkout");
+        await sdk.UpdateMalwareListAsync("{\"v\":1}", new byte[] { 0, 255, 16 });
+        Assert.Equal(new[] { "markScreen", "markScreen", "unmarkScreen", "updateMalwareList" }, fake.Calls.Select(c => c.Method));
+        Assert.Equal("checkout", fake.Calls[0].Args["screen"]);
+        Assert.Null(fake.Calls[0].Args["secure"]);
+        Assert.Equal(false, fake.Calls[1].Args["secure"]);
+        Assert.Equal(new byte[] { 0, 255, 16 }, (byte[])fake.Calls[3].Args["publicKey"]!);
+    }
+
+    // Plano 44: the threat detectors of the native core are reachable; the lists go as the map the bridges decode.
+    [Fact]
+    public async Task CollectSignalsSnapshotForwardsSessionScreenAndDeviceThreat()
+    {
+        var fake = new Fake { Reply = _ => new Dictionary<string, object?>() };
+        var sdk = new SentomaruSdk(fake);
+        await sdk.CollectSignalsSnapshotAsync(rasp: true, session: true, screen: true,
+            deviceThreat: new DeviceThreatSignals(new[] { "com.example.tool" }, new[] { "com.example.ime" }));
+        var args = fake.Calls[0].Args;
+        Assert.Equal(true, args["session"]);
+        Assert.Equal(true, args["screen"]);
+        var map = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(args["deviceThreat"]);
+        Assert.Equal(new[] { "com.example.tool" }, Assert.IsAssignableFrom<IEnumerable<string>>(map["riskyAccessibilityPackages"]));
+        Assert.Equal(new[] { "com.example.ime" }, Assert.IsAssignableFrom<IEnumerable<string>>(map["knownInputMethodPackages"]));
+        // Absent = off, and the previous positional shape still compiles and sends the three as null.
+        await sdk.CollectSignalsSnapshotAsync(true, null, CancellationToken.None);
+        Assert.Null(fake.Calls[1].Args["session"]);
+        Assert.Null(fake.Calls[1].Args["screen"]);
+        Assert.Null(fake.Calls[1].Args["deviceThreat"]);
+        Assert.Throws<ArgumentNullException>(() => new DeviceThreatSignals(null!, Array.Empty<string>()));
     }
 
     [Fact]

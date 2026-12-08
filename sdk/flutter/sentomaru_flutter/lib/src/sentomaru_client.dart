@@ -178,9 +178,34 @@ class SentomaruClient {
   ///
   /// D-27 (iOS): [screen] adds `screen_capture` (`UNSUPPORTED`) and `screen_shared` (secondary display, recording or
   /// mirroring), read from `UIScreen` on the main thread (held at most 135 ms). Consultive. Ignored on Android.
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false}) async {
-    return _platform.collectSignalsSnapshot(rasp: rasp, appIntegrity: appIntegrity, screen: screen);
+  ///
+  /// F-08 parity (catalog 1.22.0): [session] adds the session capabilities last: on Android `location_mock` (only when
+  /// the app already holds a location permission) and `call_active` (audio mode), with [rasp] 6 ms more deadline; on iOS
+  /// `call_active` only (`CXCallObserver`, `result=active` for any call not ended). Consultive, evidence only.
+  ///
+  /// Plan 44 (Flutter parity, Android): [deviceThreat] adds the D-24 capabilities (`a11y_risk`, `overlay`, `ime_untrusted`,
+  /// `synthetic_input`, `known_malware`) with the app's own lists, and [screen] now also works on Android
+  /// (`screen_capture`, `screen_shared`); with [rasp] 22 ms and 4 ms more deadline, without it still no deadline.
+  /// [deviceThreat] is ignored on iOS. `overlay` and `synthetic_input` count only the touches of screens marked with
+  /// [markScreen]; `screen_capture` counts only with the SDK's `ScreenShield` installed by the host (see the README).
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat}) async {
+    return _platform.collectSignalsSnapshot(rasp: rasp, appIntegrity: appIntegrity, screen: screen, session: session, deviceThreat: deviceThreat);
   }
+
+  /// Plan 44 (Android): marks the screen [screen] (`[a-z_]{1,32}`, e.g. `checkout`) while its route is open; call
+  /// [unmarkScreen] when it closes. While a screen is marked its touches go to the overlay, injected-input and behavior
+  /// monitors (enabling the behavior monitor with the accessibility probe), and with [secure] (default) the window gets
+  /// `FLAG_SECURE` and a blank recents snapshot. Observe only: the touch always reaches Flutter. Nothing on other platforms.
+  Future<void> markScreen(String screen, {bool secure = true}) => _platform.markScreen(screen, secure: secure);
+
+  /// Plan 44 (Android): removes the mark of [screen]. Nothing on other platforms.
+  Future<void> unmarkScreen(String screen) => _platform.unmarkScreen(screen);
+
+  /// Plan 44 / D-24d (Android): loads the signed malware list ([json], format `sentomaru-malware-list-v1`) that
+  /// `known_malware` reads, verified against [publicKeyX509] (the publisher's key, X.509 SubjectPublicKeyInfo). The app
+  /// fetches the list; the SDK never touches the network for it. A list that is invalid, unsigned or older than the held one
+  /// is refused ([SentomaruErrorCode.configurationError]) and the held one stays. Nothing on other platforms.
+  Future<void> updateMalwareList(String json, Uint8List publicKeyX509) => _platform.updateMalwareList(json, publicKeyX509);
 
   /// Returns the active session ID, if enrolled.
   Future<String?> sessionId() async {

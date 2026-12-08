@@ -100,6 +100,29 @@ As quatro do porte Node (credencial recusada vira 503; `org`/`app`/`env` e `work
 | `OperationRules`, mensagem ao usuário, heartbeat, fraude, web, offline, reatestação, chaves transacionais | **fora desta onda** |
 | Middleware Laravel, WordPress | não existem |
 
+## Métrica local de recusas
+
+Cada decisão chama o gancho de métrica uma vez com rótulos fechados: operação (da rota), resultado (`refused` ou o motivo de seguir), status e, **só na recusa**, o código da recusa (`'code' => null` quando segue). O código é um dos que o adaptador emite ou que o servidor documenta para a avaliação (`Pipeline::DECISION_CODES`); qualquer outro, inclusive um `reasonCode` de política, vira `other`. O evento nunca leva sujeito, tenant, token, caminho nem corpo, e uma falha no gancho nunca muda a decisão.
+
+**A contagem é local:** fica no processo do seu servidor, e nada é enviado ao Sentomaru.
+
+```php
+$sentomaru = Sentomaru::create([
+    // ...a configuração de "Uso"
+    'onDecision' => static function (array $e) use ($counter): void {
+        if ($e['code'] === null) {
+            return; // a decisão seguiu
+        }
+        // por exemplo um contador do seu cliente Prometheus/StatsD com os rótulos operation, status e code
+        $counter->inc([$e['operation'], (string) $e['status'], $e['code']]);
+    },
+]);
+```
+
+Em PHP-FPM cada requisição é um processo curto: o contador precisa de um armazenamento compartilhado no seu servidor (APCu, Redis do próprio serviço), como qualquer métrica PHP.
+
+Uma alta de `proof-required` quer dizer chamadas que chegam **sem a assinatura do app** (sem `Signature`/`Signature-Input`): um script, um agente de IA ou outro cliente chamando a sua API sem passar pelo aplicativo. Junto com `proof-invalid` (assinatura que o Sentomaru recusou), é o primeiro sinal para investigar quem está chamando a rota.
+
 ## Testes
 
 ```bash

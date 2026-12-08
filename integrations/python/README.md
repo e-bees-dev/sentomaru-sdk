@@ -106,6 +106,27 @@ Casos neutros, que todos os portes leem: `contracts/sdk/server-adapter-vectors-v
 | `OperationRules`, mensagem ao usuário, heartbeat, fraude, web, offline, reatestação, chaves transacionais | **fora desta onda** |
 | Integração pronta para Django/Flask/FastAPI (dependência, decorador, `Depends`) | não existe; WSGI/ASGI neutros |
 
+## Métrica local de recusas
+
+Cada decisão chama o gancho de métrica uma vez com rótulos fechados: operação (da rota), resultado (`refused` ou o motivo de seguir), status e, **só na recusa**, o código da recusa (`"code": None` quando segue). O código é um dos que o adaptador emite ou que o servidor documenta para a avaliação (`DECISION_CODES`); qualquer outro, inclusive um `reasonCode` de política, vira `other`. O evento nunca leva sujeito, tenant, token, caminho nem corpo, e uma falha no gancho nunca muda a decisão.
+
+**A contagem é local:** fica no processo do seu servidor, e nada é enviado ao Sentomaru.
+
+```python
+from collections import Counter
+from sentomaru_verifier import create_sentomaru
+
+refusals = Counter()  # ou um Counter do prometheus_client com os rótulos operation, status e code
+
+def on_decision(event):
+    if event["code"] is not None:  # None: a decisão seguiu
+        refusals[(event["operation"], event["status"], event["code"])] += 1
+
+sentomaru = create_sentomaru(..., on_decision=on_decision)  # o resto como em "Uso"
+```
+
+Uma alta de `proof-required` quer dizer chamadas que chegam **sem a assinatura do app** (sem `Signature`/`Signature-Input`): um script, um agente de IA ou outro cliente chamando a sua API sem passar pelo aplicativo. Junto com `proof-invalid` (assinatura que o Sentomaru recusou), é o primeiro sinal para investigar quem está chamando a rota.
+
 ## Testes
 
 ```bash

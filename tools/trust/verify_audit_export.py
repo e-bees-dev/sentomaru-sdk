@@ -172,9 +172,15 @@ ADDED_DETAILS_BY_KIND_V2 = {
     "admin.threat_siem_secret_ref.changed": {"action", "refSha256"},
     "admin.threat_siem_token.request_changed": {"reasonSha256", "state"},
     "admin.web_enforce.changed": {"forcedShadow", "previousForcedShadow", "reasonSha256"},
-    "admin.ci_trust.created": {"environment", "ownerId", "ownerName", "repoId", "repoName", "trustId", "workflowRef"},
-    "admin.ci_trust.revoked": {"credentialsRevoked", "environment", "ownerId", "repoId", "trustId"},
-    "ci.token.issued": {"credentialId", "environment", "ownerId", "repoId", "trustId", "ttlSeconds"},
+    "admin.web_session_keys.revoked_all": {"reasonSha256", "revokedCount"},
+    "admin.ci_trust.created": {"environment", "ownerId", "ownerName", "pairingId", "platform", "repoId", "repoName", "subject", "trustId", "workflowRef"},
+    "admin.ci_trust.revoked": {"credentialsRevoked", "environment", "ownerId", "platform", "repoId", "subject", "trustId"},
+    "ci.token.issued": {"credentialId", "environment", "ownerId", "platform", "repoId", "trustId", "ttlSeconds"},
+    "admin.ci_pairing.created": {"pairingId", "platform"},
+    "admin.ci_pairing.cancelled": {"pairingId", "platform"},
+    "admin.ci_issuer.created": {"issuer", "issuerId", "platform"},
+    "admin.ci_issuer.revoked": {"credentialsRevoked", "issuer", "issuerId", "platform", "trustsRevoked"},
+    "admin.score.action_status": {"expiresAt", "item"},
     "shield.build.signer_accepted": {"buildId", "buildVersion", "sha256", "via"},
     "admin.activation_bundle.proposed": {"bundleId", "changes", "createdBy", "phase", "policy"},
     "admin.activation_bundle.approved": {"bundleId", "changesAlreadyDecided", "changesApplied", "createdBy", "phase", "policy"},
@@ -196,6 +202,7 @@ ADDED_DETAILS_BY_KIND_V2 = {
 }
 ALLOWED_DETAILS_BY_KIND_V2 = {**ALLOWED_DETAILS_BY_KIND, **ADDED_DETAILS_BY_KIND_V2}
 ALL_KINDS_V2 = sorted(ALLOWED_DETAILS_BY_KIND_V2)
+ALL_KINDS_V2_BEFORE_PROTECTION_SCORE = [kind for kind in ALL_KINDS_V2 if kind != "admin.score.action_status"]
 # Written by migrations and carried by no version (the row has no organization): the v2 header declares them.
 UNCOVERED_KINDS_V2 = sorted([
     "admin.workload.created", "admin.workload.retired", "auth.org_access.changed", "compliance.review.recorded", "compliance.review.requested",
@@ -555,7 +562,6 @@ def verify_export(envelope_bytes, document_bytes, pem_bytes, pin, expectations, 
         raise Invalid("header-shape", "schemaVersion and kind must be 1.0.0 or 2.0.0 and sentomaru-audit-export (2.0.0 only with uncoveredKinds); got " +
                       _names([header["schemaVersion"], header["kind"]]))
     v2 = version == SCHEMA_V2
-    kinds_table = ALLOWED_DETAILS_BY_KIND_V2 if v2 else ALLOWED_DETAILS_BY_KIND
     expected_kinds = ALL_KINDS_V2 if v2 else ALL_KINDS
     if not isinstance(header["exportId"], str) or not UUID_RE.fullmatch(header["exportId"]):
         raise Invalid("header-export-id")
@@ -587,6 +593,8 @@ def verify_export(envelope_bytes, document_bytes, pem_bytes, pin, expectations, 
         parse_utc(entry["effectiveFrom"], "header-coverage")
     if header["excludedClasses"] != EXCLUDED_CLASSES:
         raise Invalid("header-shape", _diff("excludedClasses", header["excludedClasses"], EXCLUDED_CLASSES))
+    if v2 and header["kinds"] == ALL_KINDS_V2_BEFORE_PROTECTION_SCORE:
+        expected_kinds = ALL_KINDS_V2_BEFORE_PROTECTION_SCORE
     if header["kinds"] != expected_kinds:
         raise Invalid("header-shape", _diff("kinds", header["kinds"], expected_kinds) +
                       " (the document lacks kinds this verifier knows, or has kinds it does not know: the verifier and the API "
@@ -626,7 +634,7 @@ def verify_export(envelope_bytes, document_bytes, pem_bytes, pin, expectations, 
         prev_at = ev_at
 
         kind = ev["kind"]
-        if not isinstance(kind, str) or kind not in kinds_table:
+        if not isinstance(kind, str) or kind not in expected_kinds:
             raise Invalid("event-kind")
         if kind in ORG_KINDS:
             if ev["scope"] is not None or not isinstance(ev["details"], dict) or ev["details"].get("organization") != header["organization"]:

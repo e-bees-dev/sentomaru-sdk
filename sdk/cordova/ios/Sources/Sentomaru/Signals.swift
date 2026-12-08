@@ -35,8 +35,8 @@ public struct SignalObservation: Sendable, Equatable {
 
     /// Capabilities whose catalog `version` is not 1.0.0 (`SignalsTests.testIdsVersionsAreTheCatalogs` keeps this equal to the
     /// catalog): `screen_capture` 1.1.0 (catalog 1.15.0, Android scope `all`), `synthetic_input` 1.1.0 (D-27). `call_active`
-    /// stays 1.0.0 here: the catalog does not yet declare `ios` for it (pending, a later catalog change), so this
-    /// collector's `result=active` is not yet in the catalog's own prose, though nothing in the 1.0.0 shape excludes it.
+    /// stays 1.0.0: catalog 1.22.0 declared `ios` for it and wrote this collector's `result=active` into its limitations
+    /// without a capability version change (the 1.0.0 shape already allowed any fixed result code).
     static let capabilityVersions = ["screen_capture": "1.1.0", "synthetic_input": "1.1.0"]
 
     init(_ capabilityId: String, _ state: SignalState, at observedAt: Date, detail: [String: String] = [:]) {
@@ -54,9 +54,9 @@ public struct SignalObservation: Sendable, Equatable {
 /// proves the snapshot left the process that holds the key unchanged, not that its values are true.
 public struct SignalsSnapshot: Sendable, Equatable {
     /// Catalog version the observations follow (the catalog JSON `version`). 1.7.0 declared `ios` in
-    /// `supportedPlatforms` of the four capabilities this collector answers with a value (`SignalsTests`). `call_active`
-    /// (``SignalsCollector/callActive()``) is collected opt-in ahead of a catalog declaration; see its own doc comment.
-    public static let catalogVersion = "1.21.0"
+    /// `supportedPlatforms` of the four capabilities this collector answers with a value (`SignalsTests`); 1.22.0 declared it
+    /// for `call_active` (``SignalsCollector/callActive()``, opt-in).
+    public static let catalogVersion = "1.22.0"
     /// The server refuses the whole forwarded message for a longer header value (`message-format`).
     public static let maxHeaderLength = 4096
 
@@ -280,7 +280,7 @@ public struct SignalsCollector: Sendable {
     /// `screen_capture` is `UNSUPPORTED` (iOS gives no per-screen capture callback; a screenshot is reported after the fact).
     public static let screenCapabilityIds = ["screen_capture", "screen_shared"]
     /// F-08/D-24 consultive session capability, opt-in, the iOS side of the Android `SignalsCollector.sessionDetectors(...)`
-    /// group: `call_active`, read from `CXCallObserver`. The catalog does not declare `ios` for it yet (``callActive()``).
+    /// group: `call_active`, read from `CXCallObserver`; the catalog declares `ios` for it since 1.22.0 (``callActive()``).
     public static let sessionCapabilityIds = ["call_active"]
     /// D-19 (catalog 1.16.0) consultive capability, opt-in: signs of dynamic instrumentation in this process (`NativeInstrumentation.swift`).
     public static let instrumentationCapabilityIds = ["native_instrumentation"]
@@ -429,7 +429,7 @@ public struct SignalsCollector: Sendable {
     /// no public property splitting a cellular call from a VoIP/communication one (unlike Android's
     /// `AudioManager.getMode()`, `MODE_IN_CALL` vs `MODE_IN_COMMUNICATION`), so this never reports `result=cellular`
     /// or `result=communication`: `result=active` covers both. No call UUID, direction, hold state or app is read.
-    /// The catalog's `call_active` entry does not declare `ios` yet; see `capabilityVersions`' doc comment.
+    /// Catalog 1.22.0 declares `ios` for `call_active` and documents `result=active` there.
     func callActive() -> SignalObservation {
         let at = now()
         guard let active = environment.activeCall() else {

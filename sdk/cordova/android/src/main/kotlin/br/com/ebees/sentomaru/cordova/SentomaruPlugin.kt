@@ -3,6 +3,7 @@ package br.com.ebees.sentomaru.cordova
 import br.com.ebees.sentomaru.hybrid.BridgeCall
 import br.com.ebees.sentomaru.hybrid.BridgeResult
 import br.com.ebees.sentomaru.hybrid.SealedReadError
+import br.com.ebees.sentomaru.hybrid.ScreenMarks
 import br.com.ebees.sentomaru.hybrid.SealedReader
 import br.com.ebees.sentomaru.hybrid.SentomaruBridge
 import br.com.ebees.sentomaru.sdk.sealed.SentomaruSealed
@@ -28,6 +29,13 @@ class SentomaruPlugin : CordovaPlugin() {
         super.initialize(cordova, webView)
         val ctx = cordova.activity.applicationContext
         core = SentomaruBridge({ null }, sealedReader(ctx)).also { it.context = ctx }
+        // Plan 44: `markScreen` reads the touches of the app's Activity (the WebView's).
+        ScreenMarks.shared.attach(cordova.activity)
+    }
+
+    override fun onResume(multitasking: Boolean) {
+        super.onResume(multitasking)
+        ScreenMarks.shared.attach(cordova.activity)
     }
 
     override fun execute(action: String, args: JSONArray, callbackContext: CallbackContext): Boolean {
@@ -55,6 +63,7 @@ class SentomaruPlugin : CordovaPlugin() {
     }
 
     override fun onDestroy() {
+        ScreenMarks.shared.detach()
         core?.shutdown()
         super.onDestroy()
     }

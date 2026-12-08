@@ -73,4 +73,15 @@ class PluginConfigTest {
                 PluginConfig.parse("acme", "field", "prod", url, hosts, 3, null, null, bad, null)
             }
     }
+
+    // Plano 43, lacuna 8: the wrapper names itself from a closed list; absent = native, anything else = ConfigurationError.
+    @Test fun sdkWrapperIsOptionalAndClosed() {
+        assertEquals(null, PluginConfig.parse("acme", "field", "prod", url, hosts, 3).wrapper)
+        for (name in listOf("flutter", "react_native", "unity", "kmp", "capacitor", "cordova"))
+            assertEquals(name, PluginConfig.parse("acme", "field", "prod", url, hosts, 3, null, null, null, null, name).wrapper)
+        for (bad in listOf<Any>("Flutter", "maui", "", "flutter+x", 1, true))
+            assertThrows(PluginConfig.Invalid::class.java) {
+                PluginConfig.parse("acme", "field", "prod", url, hosts, 3, null, null, null, null, bad)
+            }
+    }
 }

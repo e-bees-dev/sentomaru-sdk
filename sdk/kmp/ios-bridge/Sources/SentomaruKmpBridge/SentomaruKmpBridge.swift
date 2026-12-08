@@ -65,7 +65,9 @@ public final class SentomaruKmpBridge: NSObject, @unchecked Sendable {
         var args: [String: Any] = ["organization": organization, "app": app, "environment": environment,
                                    "allowedHosts": allowedHosts, "enrollmentUrl": enrollmentUrl,
                                    "rotationGracePeriodDays": rotationGracePeriodDays,
-                                   "declaredEnforce": declaredEnforce, "declaredInstallationResponse": declaredInstallationResponse]
+                                   "declaredEnforce": declaredEnforce, "declaredInstallationResponse": declaredInstallationResponse,
+                                   // Plano 43, lacuna 8: the KMP layer names itself in `sdkModes.sdk` (`sentomaru_ios+kmp`).
+                                   "sdkWrapper": "kmp"]
         if let renewalUrl { args["renewalUrl"] = renewalUrl }
         call("initialize", args) { reply in completion(Self.error(reply)) }
     }
@@ -117,7 +119,14 @@ public final class SentomaruKmpBridge: NSObject, @unchecked Sendable {
     /// `collectSignalsSnapshot` of hybrid-bridge-v1. On iOS `rasp` and `expectedSignerDigests` only mark the Android-only ids `unsupported`.
     @objc public func collectSignalsSnapshot(rasp: Bool, expectedSignerDigests: [String]?,
                                              completion: @escaping @Sendable (SentomaruKmpSnapshot?, NSError?) -> Void) {
-        var args: [String: Any] = ["rasp": rasp]
+        collectSignalsSnapshot(rasp: rasp, expectedSignerDigests: expectedSignerDigests, session: false, screen: false, completion: completion)
+    }
+
+    /// Plano 44: the same with `session` (`call_active`) and `screen` (`screen_shared`, and `screen_capture` `unsupported`). The Android
+    /// threat lists (`deviceThreat`) have no iOS counterpart, so this bridge does not take them.
+    @objc public func collectSignalsSnapshot(rasp: Bool, expectedSignerDigests: [String]?, session: Bool, screen: Bool,
+                                             completion: @escaping @Sendable (SentomaruKmpSnapshot?, NSError?) -> Void) {
+        var args: [String: Any] = ["rasp": rasp, "session": session, "screen": screen]
         if let expectedSignerDigests { args["expectedSignerDigests"] = expectedSignerDigests }
         call("collectSignalsSnapshot", args) { reply in
             if let failure = Self.error(reply) { return completion(nil, failure) }

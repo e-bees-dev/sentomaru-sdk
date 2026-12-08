@@ -60,4 +60,8 @@ public class SentomaruCapacitorPlugin: CAPPlugin {
     @objc func sealedConfigure(_ call: CAPPluginCall) { dispatch("sealedConfigure", call) }
     @objc func sealedLoad(_ call: CAPPluginCall) { dispatch("sealedLoad", call) }
     @objc func sealedString(_ call: CAPPluginCall) { dispatch("sealedString", call) }
+    // Plano 44: accepted and ignored by the iOS core (no screen-mark or known-malware detector on iOS).
+    @objc func markScreen(_ call: CAPPluginCall) { dispatch("markScreen", call) }
+    @objc func unmarkScreen(_ call: CAPPluginCall) { dispatch("unmarkScreen", call) }
+    @objc func updateMalwareList(_ call: CAPPluginCall) { dispatch("updateMalwareList", call) }
 }

@@ -11,7 +11,7 @@ const { SentomaruError } = require('./bridge');
 const SIGNALS_HEADER_NAME = 'x-sentomaru-signals';
 const SIGNALS_HEADER_MAX = 4096;
 /** contracts/sdk/signals-catalog-v1.json "version" (a test keeps them equal). */
-const SIGNALS_CATALOG_VERSION = '1.21.0';
+const SIGNALS_CATALOG_VERSION = '1.22.0';
 
 const WIRE_STATE = { detected: 'DETECTED', not_detected: 'NOT_DETECTED', unknown: 'UNKNOWN', unsupported: 'UNSUPPORTED', error: 'ERROR' };
 
@@ -66,9 +66,12 @@ function mergeSignalsOptional(optional, headerValue) {
   return map;
 }
 
-/** Collects a snapshot and returns the value of `x-sentomaru-signals`. `options`: `{rasp, expectedSignerDigests}` (the app's expected signer digests). */
+/** Collects a snapshot and returns the value of `x-sentomaru-signals`. `options`: `{rasp, expectedSignerDigests, session, screen, deviceThreat}`, the options of `collectSignalsSnapshot`. */
 async function signalsHeader(sdk, options = {}) {
-  return buildSignalsHeader(await sdk.collectSignalsSnapshot({ rasp: options.rasp, expectedSignerDigests: options.expectedSignerDigests }));
+  return buildSignalsHeader(await sdk.collectSignalsSnapshot({
+    rasp: options.rasp, expectedSignerDigests: options.expectedSignerDigests,
+    session: options.session, screen: options.screen, deviceThreat: options.deviceThreat,
+  }));
 }
 
 /** Collects a snapshot, signs the request with the header in `optional` and returns the headers to send: the signed ones plus the header itself. */

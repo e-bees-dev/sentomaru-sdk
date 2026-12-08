@@ -21,13 +21,20 @@ public struct SentomaruConfig: Sendable {
     /// gap the Prontidão (Fase A) exists to catch.
     public let declaredEnforce: Bool
     public let declaredInstallationResponse: Bool
+    /// Plano 43, lacuna 8: the wrapper this native SDK runs under (one of `wrappers`), set by the wrapper itself, never by
+    /// the app. It only changes the informational `sdkModes.sdk` to `sentomaru_ios+<wrapper>`; nil = the native SDK used
+    /// directly. Not part of the installation identity.
+    public let wrapper: String?
+    /// The closed list of wrappers that may declare themselves (the same list as Android `SentomaruConfig.WRAPPERS`).
+    public static let wrappers: Set<String> = ["flutter", "react_native", "unity", "kmp", "capacitor", "cordova"]
 
     /// SHA-256 (hex) of the scope and enrollment URL: names the Keychain record and the key aliases.
     let identity: String
 
     public init(organization: String, app: String, environment: String, allowedHosts: Set<String>,
                 enrollmentUrl: String, rotationGracePeriod: TimeInterval = 7 * 24 * 3600,
-                renewalUrl: String? = nil, declaredEnforce: Bool = false, declaredInstallationResponse: Bool = false) throws {
+                renewalUrl: String? = nil, declaredEnforce: Bool = false, declaredInstallationResponse: Bool = false,
+                wrapper: String? = nil) throws {
         self.organization = organization
         self.app = app
         self.environment = environment
@@ -37,10 +44,12 @@ public struct SentomaruConfig: Sendable {
         self.renewalUrl = renewalUrl
         self.declaredEnforce = declaredEnforce
         self.declaredInstallationResponse = declaredInstallationResponse
+        self.wrapper = wrapper
         self.identity = Hashing.hex(Hashing.sha256(Data("\(organization)\n\(app)\n\(environment)\n\(enrollmentUrl)".utf8)))
         guard rotationGracePeriod > 0, !allowedHosts.isEmpty,
               allowedHosts.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { ($0 >= 0x61 && $0 <= 0x7A) || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x2E || $0 == 0x2D } })
         else { throw SentomaruError.invalidRequest(.PARAMS) }
+        if let wrapper, !Self.wrappers.contains(wrapper) { throw SentomaruError.invalidRequest(.PARAMS) }
         try checkHost(enrollmentUrl)
         if let renewalUrl { try checkHost(renewalUrl) }
         // Scope slugs and the enrollment URL must be signable under the profile.

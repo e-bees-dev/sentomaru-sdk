@@ -131,6 +131,60 @@ public static class SentomaruFraudChallengeResults
     internal static readonly string[] All = [Passed, Failed, NotPresented, Unavailable];
 }
 
+/// <summary>Optional transaction facts declared by the consumer. Use a scope-local opaque identifier for RecipientKey.</summary>
+public sealed record FraudTransactionSignalsDto
+{
+    [JsonPropertyName("amount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Amount { get; init; }
+
+    [JsonPropertyName("currency"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Currency { get; init; }
+
+    [JsonPropertyName("recipientKey"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RecipientKey { get; init; }
+
+    [JsonPropertyName("isNewRecipient"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsNewRecipient { get; init; }
+}
+
+/// <summary>Optional device-side behavior aggregates for the PIX combinations. Do not send raw input events.</summary>
+public sealed record FraudBehaviorSignalsDto
+{
+    [JsonPropertyName("injectedInputDetected"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? InjectedInputDetected { get; init; }
+
+    [JsonPropertyName("accessibilityAutomationActive"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AccessibilityAutomationActive { get; init; }
+}
+
+/// <summary>Optional Fraud v1.1 threat states. Use only the closed codes from the server contract.</summary>
+public sealed record FraudThreatSignalsDto
+{
+    [JsonPropertyName("a11yRisk"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? A11yRisk { get; init; }
+
+    [JsonPropertyName("a11yNonTool"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? A11yNonTool { get; init; }
+
+    [JsonPropertyName("overlay"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Overlay { get; init; }
+
+    [JsonPropertyName("screenCapture"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ScreenCapture { get; init; }
+
+    [JsonPropertyName("knownMalware"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? KnownMalware { get; init; }
+
+    [JsonPropertyName("appAccessRisk"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? AppAccessRisk { get; init; }
+
+    [JsonPropertyName("playProtectVerdict"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlayProtectVerdict { get; init; }
+
+    [JsonPropertyName("humanTouchAbsent"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HumanTouchAbsent { get; init; }
+}
+
 /// <summary>
 /// 4.12.0 (Fraud F-10): the subset of the fraud evaluation request an integrating backend sends to give Sentomaru the
 /// installation behind a transaction. <see cref="DeviceId"/> is the consumer's own device handle (1 to 128 characters).
@@ -152,6 +206,15 @@ public sealed record FraudEvaluationRequestDto
 
     [JsonPropertyName("sessionSignals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FraudSessionSignalsDto? SessionSignals { get; init; }
+
+    [JsonPropertyName("transactionSignals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FraudTransactionSignalsDto? TransactionSignals { get; init; }
+
+    [JsonPropertyName("behaviorSignals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FraudBehaviorSignalsDto? BehaviorSignals { get; init; }
+
+    [JsonPropertyName("threatSignals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FraudThreatSignalsDto? ThreatSignals { get; init; }
 
     /// <summary>4.14.0: omitted from the body while null, so a consumer that never sets it sends what 4.13.0 sent.</summary>
     [JsonPropertyName("context"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -120,16 +120,22 @@ test('the file is not part of the npm package and has no integrity entry (labora
   assert.equal(readFileSync(new URL('../SRI.json', import.meta.url), 'utf8').includes('signals'), false);
 });
 
-// W-22 (27/11/2026): why the unautomated Firefox and Chromium on desktop Linux come back 100 % UNKNOWN. S4 compares only the closed pairs (Windows, Macintosh, mobile agents); a Linux desktop agent
-// matches none, so S4 is null by design and the hint can never be NOT_DETECTED there. No alternative reading is added (decision of 21/11/2026: document only). This test pins the cause; it changes no behaviour.
-test('S4 is null for a coherent Linux desktop agent, in Firefox and in Chromium, and still reads the closed pairs elsewhere', () => {
+// W-22 (27/11/2026): in 0.1.0 S4 had no pair for a Linux desktop agent, so every unautomated Firefox and Chromium on desktop Linux came back UNKNOWN. Decision of
+// 02/12/2026 (plan 42 Q1, reversing the decision of 21/11/2026): 0.2.0 adds the Linux desktop pair. Android and ChromeOS agents stay outside it.
+test('0.2.0 reads S4 for a Linux desktop agent: false when coherent, true against another platform; Android and ChromeOS stay outside the pair', () => {
   const base = vectors.collector[0].env;
   const s4 = env => collectSignals({ enabled: true, scope: simulate({ ...base, ...env }) }).signals.s4;
   const firefoxLinux = { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0', platform: 'Linux x86_64', maxTouchPoints: 0 };
+  const firefoxUbuntu = { userAgent: 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0', platform: 'Linux x86_64', maxTouchPoints: 0 };
   const chromiumLinux = { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36', platform: 'Linux x86_64', maxTouchPoints: 0 };
-  assert.equal(s4(firefoxLinux), null);
-  assert.equal(s4(chromiumLinux), null);
-  assert.equal(s4({ ...chromiumLinux, platform: 'Win32' }), null, 'an incoherent Linux agent is not read either: no pair covers it');
+  assert.equal(s4(firefoxLinux), false);
+  assert.equal(s4(firefoxUbuntu), false);
+  assert.equal(s4(chromiumLinux), false);
+  assert.equal(s4({ ...chromiumLinux, platform: 'Linux aarch64' }), false);
+  assert.equal(s4({ ...chromiumLinux, platform: 'MacIntel' }), true, 'a Linux agent on a Mac platform is incoherent');
+  assert.equal(s4({ ...chromiumLinux, platform: 'Win32' }), true);
+  assert.equal(s4({ userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36', platform: 'Linux x86_64', maxTouchPoints: 0 }), null);
+  assert.equal(s4({ userAgent: 'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36', platform: 'Linux armv81', maxTouchPoints: 5 }), false);
   assert.equal(s4({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/149.0.0.0', platform: 'Win32', maxTouchPoints: 0 }), false);
   assert.equal(s4({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/149.0.0.0', platform: 'Linux x86_64', maxTouchPoints: 0 }), true);
 });

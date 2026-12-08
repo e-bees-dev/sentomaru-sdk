@@ -78,8 +78,24 @@ abstract class SentomaruFlutterPlatform extends PlatformInterface {
 
   /// D-05e: the signals snapshot in the wire format; [rasp] adds the D-05 capabilities (catalog 1.3.0). D-12e:
   /// [appIntegrity] adds the three of the catalog 1.5.0.
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false}) {
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat}) {
     throw UnimplementedError('collectSignalsSnapshot() has not been implemented.');
+  }
+
+  /// Plan 44 (Android): marks a screen of the app (`[a-z_]{1,32}`): its touches go to the overlay, injected-input and
+  /// behavior monitors, and with [secure] the window gets `FLAG_SECURE`. Other platforms: nothing.
+  Future<void> markScreen(String screen, {bool secure = true}) {
+    throw UnimplementedError('markScreen() has not been implemented.');
+  }
+
+  /// Plan 44 (Android): removes a mark set by [markScreen]. Other platforms: nothing.
+  Future<void> unmarkScreen(String screen) {
+    throw UnimplementedError('unmarkScreen() has not been implemented.');
+  }
+
+  /// Plan 44 / D-24d (Android): loads a signed malware list for `known_malware`. Other platforms: nothing.
+  Future<void> updateMalwareList(String json, Uint8List publicKeyX509) {
+    throw UnimplementedError('updateMalwareList() has not been implemented.');
   }
 
   /// D-25 (iOS): one call of the transaction key (`txKeyCreate`, `txSign`, `txIsEnrolled`, `txDiscard`).

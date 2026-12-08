@@ -13,6 +13,7 @@ namespace Sentomaru.Unity
     /// Not provided in this version: the screen shield (<c>ScreenShieldHost</c> needs the Application's onCreate, which Unity does not
     /// expose), <c>reattest*</c> and <c>sealed*</c> on iOS (the native side answers <c>Unimplemented</c>; see <see cref="SentomaruCapabilities"/>),
     /// TLS pinning for <c>UnityWebRequest</c>.
+    /// Plano 43, lacuna 8: <see cref="WrapperDeclaringNativeSentomaru"/> sits under the lock and names the layer (<c>sdkWrapper = "unity"</c>).
     /// </summary>
     public static class SentomaruUnity
     {
@@ -25,9 +26,9 @@ namespace Sentomaru.Unity
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             var transport = new AndroidTextTransport();
-            return new LockingNativeSentomaru(new TextChannelNativeSentomaru(transport.Call));
+            return new LockingNativeSentomaru(new WrapperDeclaringNativeSentomaru(new TextChannelNativeSentomaru(transport.Call)));
 #elif UNITY_IOS && !UNITY_EDITOR
-            return new LockingNativeSentomaru(new TextChannelNativeSentomaru(IosTextTransport.Call));
+            return new LockingNativeSentomaru(new WrapperDeclaringNativeSentomaru(new TextChannelNativeSentomaru(IosTextTransport.Call)));
 #else
             return new UnsupportedPlatformNativeSentomaru(Application.platform.ToString());
 #endif

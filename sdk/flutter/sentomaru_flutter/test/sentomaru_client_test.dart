@@ -129,7 +129,16 @@ class TestFakePlatform implements SentomaruFlutterPlatform {
   bool lastScreen = false;
 
   @override
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false}) async {
+  Future<void> markScreen(String screen, {bool secure = true}) async {}
+
+  @override
+  Future<void> unmarkScreen(String screen) async {}
+
+  @override
+  Future<void> updateMalwareList(String json, Uint8List publicKeyX509) async {}
+
+  @override
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat}) async {
     lastRasp = rasp;
     lastScreen = screen;
     lastAppIntegrity = appIntegrity;

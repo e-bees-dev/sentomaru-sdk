@@ -373,7 +373,7 @@ public class SentomaruEventLab : MonoBehaviour
                     });
         var d = new Dictionary<string, object?>
         {
-            ["catalogVersion"] = "1.21.0", ["collectedAt"] = Iso(snap["collectedAt"]), ["durationMs"] = snap["durationMs"], ["observations"] = obs,
+            ["catalogVersion"] = "1.22.0", ["collectedAt"] = Iso(snap["collectedAt"]), ["durationMs"] = snap["durationMs"], ["observations"] = obs,
         };
         return Json(d);
     }

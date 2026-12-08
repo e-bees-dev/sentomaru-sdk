@@ -1558,14 +1558,14 @@ PODS:
     - React-logger
     - React-perflogger
     - React-utils (= 0.76.9)
-  - Sentomaru (1.0.0-rc.1):
+  - Sentomaru (1.0.0-rc.2):
     - SentomaruCore
-  - SentomaruCore (1.0.0-rc.1)
-  - SentomaruHybridCore (1.0.0-rc.1):
+  - SentomaruCore (1.0.0-rc.2)
+  - SentomaruHybridCore (1.0.0-rc.2):
     - Sentomaru
-  - SentomaruLab (1.0.0-rc.1):
+  - SentomaruLab (1.0.0-rc.2):
     - React-Core
-  - SentomaruReactNativeBridge (1.0.0-rc.1):
+  - SentomaruReactNativeBridge (1.0.0-rc.2):
     - React-Core
     - SentomaruHybridCore
   - SocketRocket (0.7.1)
@@ -1853,11 +1853,11 @@ SPEC CHECKSUMS:
   React-utils: ed818f19ab445000d6b5c4efa9d462449326cc9f
   ReactCodegen: 723041e47b227999487440efe3493e2f04641263
   ReactCommon: 300d8d9c5cb1a6cd79a67cf5d8f91e4d477195f9
-  Sentomaru: 679ab7e6f34a60d33fce76139956456b241e8844
-  SentomaruCore: bf6548b0036c7f652c533b4bdf4eb6d279f4afae
-  SentomaruHybridCore: 3279514e6bb7689b558369bf4e6ca7e0ab803185
-  SentomaruLab: 2733499ef024316b39c55a0206e327ba4a396a04
-  SentomaruReactNativeBridge: 7abd7160c11006ebeaf5c290d7fe291587b68be2
+  Sentomaru: 064fa711f338d9245520481de822c0277ad036fe
+  SentomaruCore: 938f7c1f0cbb7c6d9c1d106384cb79a12c31b4ef
+  SentomaruHybridCore: 11d981f172fa5b42a403fd7c22bb66f7a7289e96
+  SentomaruLab: afca92ba23159007f4a6fea894f0325b89c041da
+  SentomaruReactNativeBridge: ee19b18f318e949c461421101493c0cd40603bb3
   SocketRocket: d4aabe649be1e368d1318fdf28a022d714d65748
   Yoga: feb4910aba9742cfedc059e2b2902e22ffe9954a
 

@@ -1,6 +1,6 @@
 {
   "name": "@ebees/sentomaru-cordova",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "private": true,
   "description": "Sentomaru SDK for Cordova. Thin layer over the Android SDK; not published to a public registry.",
   "cordova": { "id": "br.com.ebees.sentomaru.cordova", "platforms": ["android", "ios"] },

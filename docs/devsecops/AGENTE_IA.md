@@ -120,7 +120,7 @@ Se não conseguir ler essas fontes, pare e me peça para autenticar o gh no seu 
 conversa.
 
 Faça:
-1. Adicione br.com.ebees.sentomaru:sdk:1.0.0-rc.1. Ele não está no Maven Central: sai de um repositório Maven
+1. Adicione br.com.ebees.sentomaru:sdk:1.0.0-rc.2. Ele não está no Maven Central: sai de um repositório Maven
    local gerado do código (./gradlew publishAllPublicationsToLocalRepoRepository em sdk/android, como no
    sdk/flutter/README.md). Se não houver um repositório combinado com o operador, pare e pergunte. minSdk 28 e
    permissão INTERNET.

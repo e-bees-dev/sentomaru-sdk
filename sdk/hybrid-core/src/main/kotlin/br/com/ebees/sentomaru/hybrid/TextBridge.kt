@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
  * whichever layer hosts them, not part of the public surface a binding calls.
  */
 internal object TextBridgeJson {
-    private val BYTE_ARGUMENTS = setOf("body")
+    private val BYTE_ARGUMENTS = setOf("body", "publicKey") // plan 44: updateMalwareList's key
 
     /** The arguments of one call, from a JSON object text (`{}` for none). Throws on anything that is not a JSON object:
      * the caller turns that into `InvalidRequest:PARAMS` before any native work starts. */
@@ -73,6 +73,14 @@ class SentomaruTextBridge @JvmOverloads constructor(
     sealed: SealedReader? = null,
 ) {
     private val core = SentomaruBridge(feed, sealed).also { it.context = context.applicationContext }
+
+    /**
+     * Plan 44: attaches the binding's Activity (Unity: the player's) to the shared screen marks, so `markScreen` reads its
+     * touches. Call again when another Activity comes to the front; [detachScreens] when it goes away.
+     */
+    fun attachScreens(activity: android.app.Activity) = ScreenMarks.shared.attach(activity)
+
+    fun detachScreens() = ScreenMarks.shared.detach()
 
     /**
      * [method] and [argsJson] exactly as contracts/sdk/hybrid-bridge-v1.json names them (`"{}"` for a method with no

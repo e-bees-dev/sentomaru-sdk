@@ -35,11 +35,22 @@ class SentomaruConfig @JvmOverloads constructor(val organization: String, val ap
      * permission. The SDK never asks for it. See [SentomaruLocationSharing] and the SDK location guide. Not part of
      * the installation identity.
      */
-    val locationSharing: SentomaruLocationSharing? = null) {
+    val locationSharing: SentomaruLocationSharing? = null,
+    /**
+     * Plano 43, lacuna 8: the wrapper this native SDK runs under (one of [WRAPPERS]: `flutter`, `react_native`, `unity`, `kmp`,
+     * `capacitor`, `cordova`), set by the wrapper itself, never by the app. It only changes the informational `sdkModes.sdk`
+     * to `sentomaru_android+<wrapper>`; null = the native SDK used directly. Not part of the installation identity.
+     */
+    val wrapper: String? = null) {
     val allowedHosts: Set<String> = allowedHosts.toSet()
     init {
+        require(wrapper == null || wrapper in WRAPPERS) { "Invalid wrapper" }
         require(!rotationGracePeriod.isNegative && !rotationGracePeriod.isZero) { "Invalid rotation grace period" }
         require(playIntegrityCloudProjectNumber == null || playIntegrityCloudProjectNumber > 0) { "Invalid cloud project number" }
+    }
+    companion object {
+        /** Plano 43, lacuna 8: the closed list of wrappers that may declare themselves in `sdkModes.sdk`. */
+        @JvmField val WRAPPERS: Set<String> = setOf("flutter", "react_native", "unity", "kmp", "capacitor", "cordova")
     }
     internal val identity: String = MessageDigest.getInstance("SHA-256")
         .digest("$organization\n$app\n$environment\n$enrollmentUrl".toByteArray()).joinToString("") { "%02x".format(it) }

@@ -102,4 +102,42 @@ public class UiShieldPolicyTest {
         assertNull(UiShieldPolicy.text(null));
         assertNull(UiShieldPolicy.parse("listed_only", MAIN, UiShieldPolicy.text(Integer.valueOf(1))));
     }
+
+    private static final class SecondaryRecorder implements UiShieldPolicy.SecondarySteps {
+        final List<String> calls = new ArrayList<>();
+        private final String failing;
+
+        SecondaryRecorder(String failing) { this.failing = failing; }
+
+        private void note(String name) {
+            if (name.equals(failing)) throw new SecurityException(name);
+            calls.add(name);
+        }
+
+        @Override public void secureFlag() { note("secure"); }
+        @Override public void filterObscuredTouches() { note("filter"); }
+        @Override public void accessibilityDataSensitive() { note("a11y"); }
+    }
+
+    private static List<String> secondary(UiShieldPolicy policy, int sdk, String failing) {
+        SecondaryRecorder r = new SecondaryRecorder(failing);
+        policy.applySecondary(sdk, r);
+        return r.calls;
+    }
+
+    /** G10-1: a dialog of a marked screen gets the calls its API level allows; below API 29 the windows cannot be listed. */
+    @Test public void aSecondaryWindowGetsSecureFilterAndSensitiveByApiLevel() {
+        UiShieldPolicy p = UiShieldPolicy.parse("listed_only", PAY, "true");
+        assertEquals(Arrays.asList("secure", "filter", "a11y"), secondary(p, 35, null));
+        assertEquals(Arrays.asList("secure", "filter"), secondary(p, 33, null));
+        assertEquals(Arrays.asList("secure", "filter"), secondary(p, 29, null));
+        assertTrue(secondary(p, 28, null).isEmpty());
+        assertEquals(29, UiShieldPolicy.SECONDARY_MIN_SDK);
+    }
+
+    @Test public void aRefusedCallOnASecondaryWindowNeverSkipsTheOthers() {
+        UiShieldPolicy p = UiShieldPolicy.parse("all_activities", "", "false");
+        assertEquals(Arrays.asList("filter", "a11y"), secondary(p, 35, "secure"));
+        assertEquals(Arrays.asList("secure", "a11y"), secondary(p, 35, "filter"));
+    }
 }

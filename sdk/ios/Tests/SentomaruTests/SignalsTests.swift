@@ -52,7 +52,7 @@ final class SignalsTests: XCTestCase {
             "debug_attached": .notDetected, "emulator_detected": .notDetected, "root_indicated": .notDetected,
             "app_signing_digest": .unsupported, "installer_source": .unknown, "os_version": .detected,
         ])
-        XCTAssertEqual(snapshot.catalogVersion, "1.21.0")
+        XCTAssertEqual(snapshot.catalogVersion, "1.22.0")
         XCTAssertTrue(snapshot.observations.allSatisfy { $0.version == "1.0.0" && $0.source == "client_observed" })
         XCTAssertEqual(try observation(snapshot, "debug_attached").detail, ["debugger_connected": "false"])
         XCTAssertEqual(try observation(snapshot, "emulator_detected").detail, ["matched_indicators": "none"])
@@ -93,7 +93,7 @@ final class SignalsTests: XCTestCase {
         XCTAssertFalse(text.contains("UIScreen") || text.contains("\"name\""))
     }
 
-    // MARK: - F-08/D-24 call_active (opt-in, catalog declaration pending)
+    // MARK: - F-08/D-24 call_active (opt-in, ios declared in catalog 1.22.0)
 
     func testCallActiveReadsCXCallObserverAndIsOptIn() throws {
         func active(_ value: Bool?) throws -> SignalObservation {
@@ -321,7 +321,7 @@ final class SignalsTests: XCTestCase {
             Self.environment(traced: .failure(Failed())), Self.environment(.simulator), Self.environment(.other),
         ]
         for environment in environments {
-            for o in Self.collector(environment).snapshot(rasp: true, appIntegrity: true, screen: true).observations {
+            for o in Self.collector(environment).snapshot(rasp: true, appIntegrity: true, screen: true, session: true).observations {
                 let entry = try XCTUnwrap(entries[o.capabilityId], o.capabilityId)
                 XCTAssertEqual(entry["source"] as? String, "client_observed", o.capabilityId)
                 XCTAssertEqual(entry["version"] as? String, o.version, o.capabilityId)
@@ -350,12 +350,12 @@ final class SignalsTests: XCTestCase {
         let package = try String(contentsOf: AppAttestVectorTests.repositoryRoot.appendingPathComponent("sdk/ios/Package.swift"),
                                  encoding: .utf8)
         XCTAssertTrue(package.contains(".iOS(.v15)"))
-        XCTAssertEqual(declared, ["debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared", "native_instrumentation", "binary_integrity", "jailbreak_artifacts", "dyld_injection"])
-        XCTAssertTrue(declared.isSubset(of: Set(SignalsCollector.defaultCapabilityIds + ["screen_shared"] + SignalsCollector.instrumentationCapabilityIds + SignalsCollector.binaryIntegrityCapabilityIds + SignalsCollector.iosRaspCapabilityIds))) // D-27: opt-in screen_shared; D-19: opt-in native_instrumentation; D-12c iOS: opt-in binary_integrity
+        XCTAssertEqual(declared, ["debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared", "native_instrumentation", "binary_integrity", "jailbreak_artifacts", "dyld_injection", "call_active"])
+        XCTAssertTrue(declared.isSubset(of: Set(SignalsCollector.defaultCapabilityIds + ["screen_shared"] + SignalsCollector.instrumentationCapabilityIds + SignalsCollector.binaryIntegrityCapabilityIds + SignalsCollector.iosRaspCapabilityIds + SignalsCollector.sessionCapabilityIds))) // D-27: opt-in screen_shared; D-19: opt-in native_instrumentation; D-12c iOS: opt-in binary_integrity; 1.22.0: opt-in call_active
         let screens = SignalsEnvironment.ScreenFacts(captured: false, screenCount: 1)
-        let devices = [Self.environment(screens: screens), Self.environment(traced: .success(true), paths: ["/var/jb"], screens: screens)]
+        let devices = [Self.environment(screens: screens, activeCall: false), Self.environment(traced: .success(true), paths: ["/var/jb"], screens: screens, activeCall: true)]
         for environment in devices {
-            for o in Self.collector(environment).snapshot(rasp: true, appIntegrity: true, screen: true).observations {
+            for o in Self.collector(environment).snapshot(rasp: true, appIntegrity: true, screen: true, session: true).observations {
                 let noValue = o.state == .unsupported || (o.state == .unknown && o.detail["reason"] == "not_applicable")
                 XCTAssertEqual(declared.contains(o.capabilityId), !noValue, "\(o.capabilityId) \(o.state)")
             }

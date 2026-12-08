@@ -109,6 +109,28 @@ Liberação do id de operação: admitido pela primeira vez e a resposta termina
 | `OperationRules`, mensagem ao usuário, heartbeat, fraude, web, offline, reatestação, chaves transacionais | **fora desta onda** (Q5; S6) |
 | Guard NestJS | não existe |
 
+## Métrica local de recusas
+
+Cada decisão chama o gancho de métrica uma vez com rótulos fechados: operação (da rota), resultado (`refused` ou o motivo de seguir), status e, **só na recusa**, o código da recusa (`code: null` quando segue). O código é um dos que o adaptador emite ou que o servidor documenta para a avaliação (`DECISION_CODES`); qualquer outro, inclusive um `reasonCode` de política, vira `other`. O evento nunca leva sujeito, tenant, token, caminho nem corpo, e uma falha no gancho nunca muda a decisão.
+
+**A contagem é local:** fica no processo do seu servidor, e nada é enviado ao Sentomaru.
+
+```js
+import { createSentomaru } from 'sentomaru-adapter';
+
+const refusals = new Map(); // ou um Counter do prom-client com os rótulos operation, status e code
+const sentomaru = createSentomaru({
+  // ...a configuração de "Uso"
+  onDecision: ({ operation, status, code }) => {
+    if (code === null) return;                 // seguiu: não é recusa
+    const key = `${operation}|${status}|${code}`;
+    refusals.set(key, (refusals.get(key) ?? 0) + 1);
+  },
+});
+```
+
+Uma alta de `proof-required` quer dizer chamadas que chegam **sem a assinatura do app** (sem `Signature`/`Signature-Input`): um script, um agente de IA ou outro cliente chamando a sua API sem passar pelo aplicativo. Junto com `proof-invalid` (assinatura que o Sentomaru recusou), é o primeiro sinal para investigar quem está chamando a rota.
+
 ## Testes
 
 ```bash

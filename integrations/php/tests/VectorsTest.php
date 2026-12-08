@@ -195,14 +195,46 @@ final class VectorsTest extends TestCase
         $this->assertSame(1, $calls);
     }
 
-    public function testDecisionMetricCarriesOnlyOperationOutcomeAndStatus(): void
+    public function testDecisionMetricCarriesOnlyOperationOutcomeStatusAndCode(): void
     {
         $seen = [];
         $config = self::config([], new RecordingLogger())->withOverridesUnvalidated(['onDecision' => function (array $e) use (&$seen): void {
             $seen[] = $e;
         }]);
         (new Pipeline($config, null))->decide(Fixtures::request(['proof' => 'none']), new Route('submit'), null);
-        $this->assertSame([['operation' => 'submit', 'outcome' => 'refused', 'status' => 503]], $seen);
+        $this->assertSame([['operation' => 'submit', 'outcome' => 'refused', 'status' => 503, 'code' => 'integrity-unavailable']], $seen);
+    }
+
+    public function testLocalRefusalMetricCountsByClosedCode(): void
+    {
+        $seen = [];
+        $config = self::config([], new RecordingLogger())->withOverridesUnvalidated(['onDecision' => function (array $e) use (&$seen): void {
+            $seen[] = $e;
+        }]);
+        $principal = ['sub' => 'u-secreto', 'tenant' => 't-secreto'];
+        $never = new FakeClient();
+        (new Pipeline($config, $never))->decide(Fixtures::request(['proof' => 'none']), new Route('submit'), $principal);
+        $this->assertSame([], $never->evaluations);
+        $allow = new FakeClient(['ok' => true, 'value' => ['proofStatus' => 'valid', 'policyStatus' => 'e', 'recommendedAction' => 'allow']]);
+        (new Pipeline($config, $allow))->decide(Fixtures::request(), new Route('submit'), $principal);
+        $unknown = new FakeClient(['ok' => false, 'status' => 403, 'code' => 'codigo-novo-do-servidor']);
+        (new Pipeline($config, $unknown))->decide(Fixtures::request(), new Route('submit'), $principal);
+        $deny = new FakeClient(['ok' => true, 'value' => ['proofStatus' => 'valid', 'policyStatus' => 'e', 'recommendedAction' => 'deny', 'reasonCodes' => ['u-secreto']]]);
+        (new Pipeline($config, $deny))->decide(Fixtures::request(), new Route('submit'), $principal);
+
+        $this->assertSame([
+            ['operation' => 'submit', 'outcome' => 'refused', 'status' => 401, 'code' => 'proof-required'],
+            ['operation' => 'submit', 'outcome' => 'verified', 'status' => 200, 'code' => null],
+            ['operation' => 'submit', 'outcome' => 'refused', 'status' => 403, 'code' => 'other'],
+            ['operation' => 'submit', 'outcome' => 'refused', 'status' => 403, 'code' => 'other'],
+        ], $seen);
+        $this->assertStringNotContainsString('secreto', (string) json_encode($seen));
+
+        $broken = self::config([], new RecordingLogger())->withOverridesUnvalidated(['onDecision' => function (array $e): void {
+            throw new \RuntimeException('metric');
+        }]);
+        $decision = (new Pipeline($broken, $never))->decide(Fixtures::request(['proof' => 'none']), new Route('submit'), $principal);
+        $this->assertSame([401, 'proof-required'], [$decision->statusCode, $decision->error['code'] ?? null]);
     }
 
     /** @param array<string, mixed> $v */

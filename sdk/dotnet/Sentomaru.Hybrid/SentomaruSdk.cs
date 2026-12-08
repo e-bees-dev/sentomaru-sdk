@@ -73,8 +73,17 @@ namespace Sentomaru.Hybrid
         public async Task ResetAsync(CancellationToken cancellationToken = default) => await Call("reset", cancellationToken).ConfigureAwait(false);
         public async Task<IReadOnlyList<object?>> CollectSignalsAsync(CancellationToken cancellationToken = default) => As<IReadOnlyList<object?>>(await Call("collectSignals", cancellationToken).ConfigureAwait(false), "collectSignals");
 
-        public async Task<IReadOnlyDictionary<string, object?>> CollectSignalsSnapshotAsync(bool? rasp = null, IReadOnlyList<string>? expectedSignerDigests = null, CancellationToken cancellationToken = default)
-            => As<IReadOnlyDictionary<string, object?>>(await Call("collectSignalsSnapshot", cancellationToken, (nameof(rasp), rasp), (nameof(expectedSignerDigests), expectedSignerDigests)).ConfigureAwait(false), "collectSignalsSnapshot");
+        /// <summary>The snapshot (the previous signature, unchanged for binary callers; the three plan 44 options go as null).</summary>
+        public Task<IReadOnlyDictionary<string, object?>> CollectSignalsSnapshotAsync(bool? rasp, IReadOnlyList<string>? expectedSignerDigests, CancellationToken cancellationToken)
+            => CollectSignalsSnapshotAsync(rasp, expectedSignerDigests, null, null, null, cancellationToken);
+
+        /// <summary>The snapshot. Plano 44: <paramref name="session"/> adds <c>location_mock</c> (Android) and <c>call_active</c>;
+        /// <paramref name="screen"/> adds <c>screen_capture</c> and <c>screen_shared</c> (on iOS <c>screen_capture</c> is UNSUPPORTED);
+        /// <paramref name="deviceThreat"/> adds the Android threat detectors (ignored on iOS). <c>null</c> = off.</summary>
+        public async Task<IReadOnlyDictionary<string, object?>> CollectSignalsSnapshotAsync(bool? rasp = null, IReadOnlyList<string>? expectedSignerDigests = null,
+            bool? session = null, bool? screen = null, DeviceThreatSignals? deviceThreat = null, CancellationToken cancellationToken = default)
+            => As<IReadOnlyDictionary<string, object?>>(await Call("collectSignalsSnapshot", cancellationToken, (nameof(rasp), rasp), (nameof(expectedSignerDigests), expectedSignerDigests),
+                (nameof(session), session), (nameof(screen), screen), (nameof(deviceThreat), deviceThreat?.ToArgument())).ConfigureAwait(false), "collectSignalsSnapshot");
 
         public async Task<string?> SessionIdAsync(CancellationToken cancellationToken = default) => AsStringOrNull(await Call("sessionId", cancellationToken).ConfigureAwait(false), "sessionId");
         /// <summary>Renews the session (the previous signature, unchanged for source and binary callers).</summary>
@@ -98,5 +107,21 @@ namespace Sentomaru.Hybrid
 
         public async Task<byte[]> SealedLoadAsync(string key, CancellationToken cancellationToken = default) => As<byte[]>(await Call("sealedLoad", cancellationToken, (nameof(key), key)).ConfigureAwait(false), "sealedLoad");
         public async Task<string> SealedStringAsync(string key, CancellationToken cancellationToken = default) => As<string>(await Call("sealedString", cancellationToken, (nameof(key), key)).ConfigureAwait(false), "sealedString");
+
+        /// <summary>Plano 44: marks the open screen (<paramref name="screen"/>: <c>[a-z_]{1,32}</c>). On Android its touches then feed
+        /// <c>overlay</c>, <c>injected_touch</c> and the BehaviorMonitor, and <paramref name="secure"/> (<c>null</c> = true) adds FLAG_SECURE.
+        /// iOS has none of these detectors: it checks the id and does nothing. A bad id is <c>ConfigurationError</c>.</summary>
+        public async Task MarkScreenAsync(string screen, bool? secure = null, CancellationToken cancellationToken = default)
+            => await Call("markScreen", cancellationToken, (nameof(screen), screen), (nameof(secure), secure)).ConfigureAwait(false);
+
+        /// <summary>Plano 44: removes the mark <see cref="MarkScreenAsync"/> set.</summary>
+        public async Task UnmarkScreenAsync(string screen, CancellationToken cancellationToken = default)
+            => await Call("unmarkScreen", cancellationToken, (nameof(screen), screen)).ConfigureAwait(false);
+
+        /// <summary>Plano 44: loads the signed malware list <c>known_malware</c> reads (Android; ignored on iOS). <paramref name="publicKey"/> is
+        /// the X.509 SubjectPublicKeyInfo of the list's signing key. An invalid, unsigned or older list is <c>ConfigurationError</c> and the
+        /// held one stays.</summary>
+        public async Task UpdateMalwareListAsync(string json, byte[] publicKey, CancellationToken cancellationToken = default)
+            => await Call("updateMalwareList", cancellationToken, (nameof(json), json), (nameof(publicKey), publicKey)).ConfigureAwait(false);
     }
 }

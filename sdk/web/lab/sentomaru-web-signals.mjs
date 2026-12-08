@@ -7,7 +7,7 @@
 // passive reads only; no storage, no network, no timer, no element, no dynamic code; a condition that cannot be read is `null`, never `false`.
 
 export const SCHEMA = 'sentomaru-web-signals/1';
-export const COLLECTOR_VERSION = '0.1.0';
+export const COLLECTOR_VERSION = '0.2.0';
 
 // Names of the browser's global automation artifacts, checked with the `in` operator (a passive presence check: no getter runs). The list is an initial,
 // UNMEASURED choice; the W-22 bench decides what stays.
@@ -50,7 +50,7 @@ function s3(scope) {
   return checked === 0 ? null : false;
 }
 
-/** S4: incoherence between the declared agent and other local values, from a closed list of pairs. null when no pair applies to this agent. */
+/** S4: incoherence between the declared agent and other local values, from a closed list of pairs (Windows, Macintosh, mobile and, since 0.2.0, Linux desktop). null when no pair applies to this agent. */
 function s4(navigator) {
   const userAgent = read(() => navigator?.userAgent);
   if (!isString(userAgent)) return null;
@@ -60,6 +60,8 @@ function s4(navigator) {
   if (userAgent.includes('Windows') && isString(platform)) verdicts.push(!platform.startsWith('Win'));
   if (userAgent.includes('Macintosh') && isString(platform)) verdicts.push(!platform.startsWith('Mac'));
   if (/Mobi|Android|iPhone/.test(userAgent) && typeof touchPoints === 'number') verdicts.push(touchPoints === 0);
+  // 0.2.0 (decision of 02/12/2026, plan 42 Q1): a Linux desktop agent (X11, not Android, not ChromeOS) against a platform that is not Linux.
+  if (/X11; (?:Ubuntu; |Fedora; )?Linux/.test(userAgent) && !/Android|CrOS/.test(userAgent) && isString(platform)) verdicts.push(!platform.startsWith('Linux'));
   return verdicts.length === 0 ? null : verdicts.some(Boolean);
 }
 

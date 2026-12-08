@@ -73,11 +73,14 @@ type ChallengeContext struct {
 	Principal   Principal
 }
 
-// DecisionEvent is the closed-label metric of a decision: operation, outcome and status, nothing else.
+// DecisionEvent is the closed-label metric of a decision: operation, outcome, status and refusal code, nothing else
+// (never subject, tenant, token, path or body). It stays in the consumer's process; nothing is sent to Sentomaru.
 type DecisionEvent struct {
 	Operation string
 	Outcome   string
 	Status    int
+	// Code is the refusal code, one of DecisionCodes or "other"; empty when the decision proceeds.
+	Code string
 }
 
 // Config is the adapter configuration. The zero value of every safety field is the safe one: production, enabled,

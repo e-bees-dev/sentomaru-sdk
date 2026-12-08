@@ -723,6 +723,7 @@ final class SentomaruFlutterBridgeTests: XCTestCase {
             (.cancelled, "Transaction:CANCELLED"), (.keyInvalidated, "Transaction:KEY_INVALIDATED"), (.lockedOut, "Transaction:LOCKED_OUT"),
             (.noUserAuthentication, "Transaction:NO_USER_AUTHENTICATION"), (.unavailable, "Transaction:UNAVAILABLE"),
             (.signingFailed, "Transaction:SIGNING_FAILED"), (.notEnrolled, "Transaction:NOT_ENROLLED"),
+            (.invalidSummary, "Transaction:INVALID_SUMMARY"), (.screenCaptured, "Transaction:SCREEN_CAPTURED"),
         ]
         for (error, code) in cases {
             txKeys.failure = error

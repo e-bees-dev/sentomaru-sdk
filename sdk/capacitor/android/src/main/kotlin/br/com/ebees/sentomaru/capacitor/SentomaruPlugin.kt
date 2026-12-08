@@ -4,6 +4,7 @@ import android.content.Context
 import br.com.ebees.sentomaru.hybrid.BridgeCall
 import br.com.ebees.sentomaru.hybrid.BridgeResult
 import br.com.ebees.sentomaru.hybrid.SealedReadError
+import br.com.ebees.sentomaru.hybrid.ScreenMarks
 import br.com.ebees.sentomaru.hybrid.SealedReader
 import br.com.ebees.sentomaru.hybrid.SentomaruBridge
 import br.com.ebees.sentomaru.sdk.sealed.SentomaruSealed
@@ -27,6 +28,13 @@ class SentomaruPlugin : Plugin() {
     override fun load() {
         val ctx = context.applicationContext
         core = SentomaruBridge({ null }, sealedReader(ctx)).also { it.context = ctx }
+        // Plan 44: `markScreen` reads the touches of the app's Activity (the WebView's).
+        (context as? android.app.Activity)?.let { ScreenMarks.shared.attach(it) } // the bridge context is the app's Activity
+    }
+
+    override fun handleOnResume() {
+        super.handleOnResume()
+        (context as? android.app.Activity)?.let { ScreenMarks.shared.attach(it) } // the bridge context is the app's Activity
     }
 
     @PluginMethod
@@ -53,6 +61,7 @@ class SentomaruPlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
+        ScreenMarks.shared.detach()
         core?.shutdown()
         super.handleOnDestroy()
     }

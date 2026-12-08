@@ -49,7 +49,7 @@ object ProfileFetch {
             val id = o.getValue("--id").takeIf(ID::matches) ?: throw ProtectException(ErrorCode.USAGE, "--id is not a protect profile id")
             val target = File(o.getValue("--out"))
 
-            CiCredential.present(env)
+            CiCredential.present(env, scope)
             val api = Registry.address(env["SENTOMARU_API"])
             val token = CiCredential.token(env, api, scope)
             val uri = api.resolve("${api.path.trimEnd('/')}/v1/${scope.organization}/${scope.app}/${scope.environment}/devsecops/profiles/$id")

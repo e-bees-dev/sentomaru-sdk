@@ -659,12 +659,15 @@ internal object EnrollmentBody {
  */
 internal object SdkModesJson {
     const val SDK = "sentomaru_android"
-    const val SDK_VERSION = "1.0.0-rc.1"
+    const val SDK_VERSION = "1.0.0-rc.2"
+
+    /** Plano 43, lacuna 8: `sentomaru_android`, or `sentomaru_android+<wrapper>` when a wrapper built the config. */
+    fun sdk(config: SentomaruConfig): String = config.wrapper?.let { "$SDK+$it" } ?: SDK
 
     fun encode(config: SentomaruConfig): String {
         val playIntegrity = if (config.playIntegrityCloudProjectNumber != null) "requested" else "not_configured"
         return ",\"sdkModes\":{\"enforce\":${config.declaredEnforce},\"installationResponse\":${config.declaredInstallationResponse}," +
-            "\"playIntegrity\":\"$playIntegrity\",\"sdk\":\"$SDK\",\"sdkVersion\":\"$SDK_VERSION\"}"
+            "\"playIntegrity\":\"$playIntegrity\",\"sdk\":\"${sdk(config)}\",\"sdkVersion\":\"$SDK_VERSION\"}"
     }
 }
 

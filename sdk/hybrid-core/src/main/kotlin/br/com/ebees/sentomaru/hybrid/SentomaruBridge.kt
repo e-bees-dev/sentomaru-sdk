@@ -33,6 +33,9 @@ interface BridgeResult {
     fun notImplemented()
 }
 
+/** Plan 44: the app's own lists for `deviceThreatDetectors`; package names stay in the app, never in a `detail`. */
+data class DeviceThreatOptions(val riskyAccessibilityPackages: List<String>, val knownInputMethodPackages: List<String>)
+
 /** D-15c: where the collectors of `collectSignalsSnapshot` get the events instance, only while the app listens. */
 fun interface SignalEventFeed {
     fun current(): SentomaruSignalEvents?
@@ -67,7 +70,12 @@ class SealedReadError(val code: String, message: String) : Exception(message)
  * and reply into [BridgeCall] and [BridgeResult]. Purely cryptographic background execution; strictly no biometric
  * prompts (Decision E4 / FLT-8).
  */
-class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: SealedReader? = null) {
+class SentomaruBridge(
+    private val feed: SignalEventFeed,
+    private val sealed: SealedReader? = null,
+    /** Plan 44: the marks `markScreen`/`unmarkScreen` set; the layer attaches its Activity to the same instance. */
+    private val screens: ScreenMarks = ScreenMarks.shared,
+) {
     /** The application context the layer attached; null while detached (`NoActivity`). */
     @Volatile var context: Context? = null
 
@@ -114,6 +122,9 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
             "sealedConfigure" -> handleSealedConfigure(call, result)
             "sealedLoad" -> handleSealedLoad(call, result)
             "sealedString" -> handleSealedString(call, result)
+            "markScreen", "unmarkScreen", "updateMalwareList" ->
+                ScreenMarks.screenCall(screens, call.method, { call.argument<Any>(it) })!!.fold(
+                    { replySuccess(result, null) }, { replyError(result, PluginConfig.ERROR_CODE, it.message, null) })
             else -> result.notImplemented()
         }
     }
@@ -139,7 +150,8 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
                     call.argument<Any>("environment"), call.argument<Any>("enrollmentUrl"),
                     call.argument<Any>("allowedHosts"), call.argument<Any>("rotationGracePeriodDays"),
                     call.argument<Any>("playIntegrityCloudProjectNumber"), call.argument<Any>("renewalUrl"),
-                    call.argument<Any>("declaredEnforce"), call.argument<Any>("declaredInstallationResponse"))
+                    call.argument<Any>("declaredEnforce"), call.argument<Any>("declaredInstallationResponse"),
+                    call.argument<Any>("sdkWrapper"))
                 val lock = securityLock
                 if (lock != null && !lock.allows(config)) {
                     replyError(result, PluginConfig.ERROR_CODE, "Invalid or missing Sentomaru configuration", null)
@@ -435,9 +447,19 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
         }
         val rasp = call.argument<Boolean>("rasp") ?: false
         val raw = call.argument<Any>("expectedSignerDigests")
+        // F-08 parity in the hybrids: optional `session` (absent = false), sent today only by the Flutter layer.
+        val session = call.argument<Boolean>("session") ?: false
+        // Plan 44 (Flutter parity): optional `screen` (absent = false) and `deviceThreat` (absent = not collected).
+        val screen = call.argument<Boolean>("screen") ?: false
+        val deviceThreat = try {
+            deviceThreatOptions(call.argument<Any>("deviceThreat"))
+        } catch (_: IllegalArgumentException) {
+            replyError(result, PluginConfig.ERROR_CODE, "Invalid deviceThreat", null) // the app's configuration
+            return
+        }
         executor.execute {
             val collector = try {
-                signalsCollector(rasp, expectedSignerDigests(raw))
+                signalsCollector(rasp, expectedSignerDigests(raw), session = session, deviceThreat = deviceThreat, screen = screen)
             } catch (_: IllegalArgumentException) {
                 // D-12e: a signer list the SDK refuses (not a SHA-256) is the app's configuration, never a signal state.
                 replyError(result, PluginConfig.ERROR_CODE, "Invalid expectedSignerDigests", null)
@@ -597,6 +619,16 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
          * without it there is still no deadline (review R: the six keep their 0.12.0 behaviour). Null keeps both paths
          * above exactly as they were. [env] and
          * [codeDigests] are the SDK defaults; tests pass doubles.
+         *
+         * F-08 parity: [session] adds `sessionDetectors()` (`location_mock`, `call_active`) after the others; with [rasp]
+         * the deadline gets [SignalsCollector.SESSION_BUDGET_MS] more, without it there is still no deadline.
+         *
+         * Plan 44 (Flutter parity): [deviceThreat] non-null adds `deviceThreatDetectors(...)` (`a11y_risk`, `overlay`,
+         * `ime_untrusted`, `synthetic_input`, `known_malware`) with the app's own lists, and [screen] adds
+         * `screenDetectors()` (`screen_capture`, `screen_shared`), both after the others; with [rasp] the deadline gets
+         * [SignalsCollector.DEVICE_THREAT_BUDGET_MS] and [SignalsCollector.SCREEN_BUDGET_MS] more, without it there is still
+         * no deadline. `overlay` and `screen_capture` count only what the marked screens fed (see the Flutter plugin's
+         * screen marks and `ScreenShield`).
          */
         /** D-15c: gives [collector] the bridge's events only while Dart listens (review R I-3: testable on the JVM). */
         fun feedEvents(collector: SignalsCollector, feed: SignalEventFeed) {
@@ -608,20 +640,47 @@ class SentomaruBridge(private val feed: SignalEventFeed, private val sealed: Sea
             expectedSignerDigests: List<String>? = null,
             env: PlatformEnvironment = AndroidPlatformEnvironment,
             codeDigests: CodeDigestCache = CodeDigestCache.shared,
+            session: Boolean = false,
+            deviceThreat: DeviceThreatOptions? = null,
+            screen: Boolean = false,
         ): SignalsCollector {
-            if (!rasp && expectedSignerDigests == null && env === AndroidPlatformEnvironment) return SignalsCollector()
+            if (!rasp && expectedSignerDigests == null && !session && deviceThreat == null && !screen &&
+                env === AndroidPlatformEnvironment
+            ) return SignalsCollector()
             val detectors = SignalsCollector.defaultDetectors(env = env) +
                 (if (rasp) SignalsCollector.raspDetectors(env = env) else emptyList()) +
                 (expectedSignerDigests?.let { SignalsCollector.appIntegrityDetectors(it, env = env, codeDigests = codeDigests) }
-                    ?: emptyList())
+                    ?: emptyList()) +
+                (if (session) SignalsCollector.sessionDetectors(env = env) else emptyList()) +
+                (deviceThreat?.let {
+                    SignalsCollector.deviceThreatDetectors(it.riskyAccessibilityPackages, it.knownInputMethodPackages, env = env)
+                } ?: emptyList()) +
+                (if (screen) SignalsCollector.screenDetectors(env = env) else emptyList())
             // Review R of the D-12e: no deadline without rasp, so opting in to the app integrity signals never turns the
             // six frozen ones into UNKNOWN timeout; the three bound themselves (code_integrity waits at most 15 ms).
             val deadline = when {
                 !rasp -> null
                 expectedSignerDigests != null -> SignalsCollector.RASP_DEADLINE_MS + SignalsCollector.APP_INTEGRITY_BUDGET_MS
                 else -> SignalsCollector.RASP_DEADLINE_MS
-            }
+            }?.let { if (session) it + SignalsCollector.SESSION_BUDGET_MS else it }
+                ?.let { if (deviceThreat != null) it + SignalsCollector.DEVICE_THREAT_BUDGET_MS else it }
+                ?.let { if (screen) it + SignalsCollector.SCREEN_BUDGET_MS else it }
             return SignalsCollector(detectors = detectors, deadlineMs = deadline)
+        }
+
+        /**
+         * Plan 44: the channel's `deviceThreat`: absent = null (not collected); a map whose two optional keys
+         * (`riskyAccessibilityPackages`, `knownInputMethodPackages`) are lists of strings, else refused.
+         */
+        fun deviceThreatOptions(raw: Any?): DeviceThreatOptions? {
+            if (raw == null) return null
+            val map = raw as? Map<*, *> ?: throw IllegalArgumentException("deviceThreat is not a map")
+            fun list(key: String): List<String> = when (val v = map[key]) {
+                null -> emptyList()
+                is List<*> -> v.map { it as? String ?: throw IllegalArgumentException("$key holds a value that is not text") }
+                else -> throw IllegalArgumentException("$key is not a list")
+            }
+            return DeviceThreatOptions(list("riskyAccessibilityPackages"), list("knownInputMethodPackages"))
         }
 
         /** D-12e: the channel's `expectedSignerDigests`: absent = null (not collected); a list of strings, else refused. */

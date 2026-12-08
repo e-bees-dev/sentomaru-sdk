@@ -9,7 +9,7 @@ import java.util.Base64
  * `bytes` reply (`sealedLoad`) goes out as Base64. Everything else is passed through unchanged.
  */
 internal object BridgeValues {
-    private val BYTE_ARGUMENTS = setOf("body")
+    private val BYTE_ARGUMENTS = setOf("body", "publicKey") // plan 44: updateMalwareList's key
 
     /** Arguments as the core expects them: Base64 `body` decoded, anything else as it came. */
     fun arguments(raw: Map<String, Any?>): Map<String, Any?> = raw.mapValues { (key, value) ->

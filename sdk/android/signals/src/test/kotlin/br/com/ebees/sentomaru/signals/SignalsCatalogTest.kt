@@ -53,7 +53,7 @@ class SignalsCatalogTest {
         assertEquals(virtual, SignalsCatalog.VIRTUAL_CAPABILITY_IDS)
         assertEquals(frozen + rasp + appIntegrity + deviceThreat + screen + session + instrumentation + injection + boot + virtual, SignalsCatalog.CAPABILITIES.map { it.capabilityId })
         assertEquals(28, SignalsCatalog.CAPABILITIES.size)
-        assertEquals("1.21.0", SignalsCatalog.VERSION)
+        assertEquals("1.22.0", SignalsCatalog.VERSION)
     }
 
     @Test
@@ -69,9 +69,9 @@ class SignalsCatalogTest {
             if (cap.capabilityId != "code_integrity")
                 assertTrue("Supported states must include DETECTED", cap.supportedStates.contains(SignalState.DETECTED))
         }
-        // Catalog 1.7.0: ios only where the iOS SDK (D-10e) collects a value; every entry keeps android and minSdk.
+        // Catalog 1.7.0: ios only where the iOS SDK (D-10e) collects a value; every entry keeps android and minSdk; 1.22.0 adds call_active (CXCallObserver).
         assertEquals(
-            listOf("debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared", "native_instrumentation"),
+            listOf("debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared", "call_active", "native_instrumentation"),
             SignalsCatalog.CAPABILITIES.filter { "ios" in it.supportedPlatforms }.map { it.capabilityId },
         )
         assertTrue(SignalsCatalog.CAPABILITIES.all { setOf("android", "ios").containsAll(it.supportedPlatforms) })

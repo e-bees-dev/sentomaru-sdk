@@ -127,12 +127,41 @@ test('B: o gancho de step_up recebe o contexto sem a requisição crua assinada 
   assert.equal(calls, 1);
 });
 
-test('B: a métrica de decisão leva só operação, resultado e status', async () => {
+test('B: a métrica de decisão leva só operação, resultado, status e código', async () => {
   const seen = [];
   const config = Object.freeze({ ...configFrom(), onDecision: (e) => seen.push(e) });
   await decide({ config, client: null, request: neutralRequest({ proof: 'none' }), principal: undefined }, { operation: 'submit' });
-  assert.deepEqual(seen, [{ operation: 'submit', outcome: 'refused', status: 503 }]);
-  assert.deepEqual(Object.keys(seen[0]).sort(), ['operation', 'outcome', 'status']);
+  assert.deepEqual(seen, [{ operation: 'submit', outcome: 'refused', status: 503, code: 'integrity-unavailable' }]);
+  assert.deepEqual(Object.keys(seen[0]).sort(), ['code', 'operation', 'outcome', 'status']);
+});
+
+test('B: métrica local de recusas: sem assinatura é proof-required, seguir não tem código, código desconhecido vira other', async () => {
+  const seen = [];
+  const config = Object.freeze({ ...configFrom(), onDecision: (e) => seen.push(e) });
+  const principal = { sub: 'u-secreto', tenant: 't-secreto' };
+  const answering = (result) => ({ async evaluate() { return result; } });
+  const neverCalled = { async evaluate() { throw new Error('não deveria avaliar sem prova'); } };
+
+  await decide({ config, client: neverCalled, request: neutralRequest({ proof: 'none' }), principal }, { operation: 'submit' });
+  await decide({ config, client: answering({ ok: true, value: { proofStatus: 'valid', policyStatus: 'e', recommendedAction: 'allow' } }),
+    request: neutralRequest(), principal }, { operation: 'submit' });
+  await decide({ config, client: answering({ ok: false, status: 403, code: 'codigo-novo-do-servidor' }), request: neutralRequest(), principal },
+    { operation: 'submit' });
+  await decide({ config, client: answering({ ok: true, value: { proofStatus: 'valid', policyStatus: 'e', recommendedAction: 'deny', reasonCodes: ['u-secreto'] } }),
+    request: neutralRequest(), principal }, { operation: 'submit' });
+
+  assert.deepEqual(seen, [
+    { operation: 'submit', outcome: 'refused', status: 401, code: 'proof-required' },
+    { operation: 'submit', outcome: 'verified', status: 200, code: null },
+    { operation: 'submit', outcome: 'refused', status: 403, code: 'other' },
+    { operation: 'submit', outcome: 'refused', status: 403, code: 'other' },
+  ]);
+  assert.ok(!JSON.stringify(seen).includes('secreto'));
+
+  const broken = Object.freeze({ ...configFrom(), onDecision: () => { throw new Error('metric'); } });
+  const decision = await decide({ config: broken, client: neverCalled, request: neutralRequest({ proof: 'none' }), principal }, { operation: 'submit' });
+  assert.equal(decision.statusCode, 401);
+  assert.equal(decision.error.code, 'proof-required');
 });
 
 test('C: configuração (partida recusada e nenhum caminho abre sozinho)', async (t) => {

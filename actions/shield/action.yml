@@ -17,8 +17,9 @@
 # job (plano 37 etapa 5, atrito A11): the key never travels between jobs.
 #
 # Credential: the CLI exchanges the job's GitHub OIDC token (audience `sentomaru`) for a short shield-builder credential
-# of the scope (POST /v1/auth/ci/token, provisional contract); SENTOMARU_BUILDER_TOKEN in the step env still wins, for
-# CIs without OIDC. Signing modes: `private` (default) returns the protected artifact UNSIGNED: sign it with your own
+# of the scope (POST /v1/auth/ci/token); SENTOMARU_BUILDER_TOKEN in the step env (a CI key) still wins, for CIs without
+# OIDC. First run (plano 41): the `pair` input carries the single-use code of Console > Shield > Conectar CI, and
+# `sentomaru ci login` (right after the CLI install) pairs the repository with the scope; the code is ignored afterwards. Signing modes: `private` (default) returns the protected artifact UNSIGNED: sign it with your own
 # step and register the final digest with `e-bees-dev/sentomaru-shield/declare` (this repository: actions/shield/declare);
 # `keystore` re-signs inside the job (key-alias input; the keystore as SENTOMARU_KEYSTORE_B64 in the step env, or a
 # file in the keystore input; passwords SENTOMARU_KEYSTORE_PASSWORD and SENTOMARU_KEY_PASSWORD in the step env) and
@@ -56,6 +57,13 @@ inputs:
     default: default
   shield-profile:
     description: Id of the Shield profile the build is declared against (default the protect profile id)
+    required: false
+    default: ""
+  pair:
+    description: >-
+      Single-use pairing code from Console > Shield > Conectar CI (XXXXX-XXXXX-XXXXX-XXXXX). Only the first run needs it:
+      it connects this repository to the scope through the job's OIDC token (`sentomaru ci login`), and keeping it
+      afterwards is harmless. Empty (default) skips the pairing.
     required: false
     default: ""
   api:
@@ -172,6 +180,7 @@ runs:
         BAO_TRANSIT_IN: ${{ inputs.openbao-transit }}
         BAO_CERT_IN: ${{ inputs.openbao-cert }}
         BAO_CACERT_IN: ${{ inputs.openbao-cacert }}
+        PAIR: ${{ inputs.pair }}
       run: |
         set -euo pipefail
         [[ "$SCOPE" =~ ^[a-z0-9_-]{2,32}/[a-z0-9_-]{2,32}/[a-z0-9_-]{2,32}$ ]] || { echo "::error::scope must be org/app/env"; exit 2; }
@@ -212,7 +221,15 @@ runs:
           [[ "$key" != file || -f "$KEYSTORE" ]] || { echo "::error::keystore not found: $KEYSTORE"; exit 2; }
           [[ -n "${SENTOMARU_KEYSTORE_PASSWORD:-}" ]] || { echo "::error::the keystore needs SENTOMARU_KEYSTORE_PASSWORD in the step env"; exit 2; }
         fi
-        if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" && -z "${SENTOMARU_BUILDER_TOKEN:-}" ]]; then
+        # Plano 41: a pairing code (pair input) is exchanged with the job's OIDC token by `sentomaru ci login`; a CI key is
+        # never paired. Only presence is tested here; the code is never printed.
+        if [[ -n "${PAIR:-}" ]]; then
+          [[ -z "${SENTOMARU_BUILDER_TOKEN:-}" ]] || { echo "::error::pair connects by OIDC: remove SENTOMARU_BUILDER_TOKEN from the step env, or the pair input"; exit 2; }
+          [[ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -n "${SENTOMARU_OIDC_TOKEN:-}" ]] \
+            || { echo "::error::pair needs the job's OIDC token: add 'permissions: id-token: write' to the job"; exit 2; }
+        fi
+        if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" && -z "${SENTOMARU_BUILDER_TOKEN:-}" && -z "${SENTOMARU_OIDC_TOKEN:-}" \
+          && ! -f "${SENTOMARU_CI_CREDENTIAL_FILE:-/nonexistent}" ]]; then
           echo "::error::no CI credential: add 'permissions: id-token: write' to the job (GitHub OIDC), or SENTOMARU_BUILDER_TOKEN to the step env"
           exit 2
         fi
@@ -284,6 +301,22 @@ runs:
         echo "launcher=$launcher" >> "$GITHUB_OUTPUT"
         # The declare action of the same job reuses this verified CLI instead of downloading it again.
         echo "SENTOMARU_SHIELD_CLI=$launcher" >> "$GITHUB_ENV"
+
+    - name: Connect the CI (pairing code, first run only)
+      id: ci-login
+      if: inputs.pair != ''
+      shell: bash
+      env:
+        LAUNCHER: ${{ steps.cli.outputs.launcher }}
+        SCOPE: ${{ inputs.scope }}
+        SENTOMARU_API: ${{ inputs.api }}
+        SENTOMARU_CI_PAIR: ${{ inputs.pair }}
+      run: |
+        set -euo pipefail
+        # The code goes by environment, never as an argument. The CLI exchanges the job's OIDC token with it, saves the
+        # short credential (0600, under RUNNER_TEMP) and adds its path to GITHUB_ENV for the next steps; it prints one
+        # line (platform, scope, paired or connected, expiry) and never the code, the OIDC token or the credential.
+        "$LAUNCHER" ci login --scope "$SCOPE"
 
     - name: Protect profile
       id: profile

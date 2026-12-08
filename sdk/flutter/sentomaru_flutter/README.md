@@ -212,13 +212,40 @@ que traz o `<queries>` dos gerenciadores de root), então o manifesto mesclado d
 
 ```kotlin
 // android/app/build.gradle.kts
-dependencies { implementation("br.com.ebees.sentomaru:signals-rasp:1.0.0-rc.1") }
+dependencies { implementation("br.com.ebees.sentomaru:signals-rasp:1.0.0-rc.2") }
 ```
 
 Sem ele a checagem não roda e `root_artifacts` nunca dá `NOT_DETECTED` (`UNKNOWN` com `partial=root_package`, ou
 `DETECTED` por outro indício). No iOS, desde 0.19.0, o snapshot vem do lado nativo (SDK Swift) com as seis
 capacidades do catálogo 1.0.0 observadas no iOS; `rasp: true` acrescenta os seis ids RASP como `UNSUPPORTED` (não há
 checagem iOS para eles). Até 0.18.0 o Dart respondia sem chamar o canal: sem `rasp`, snapshot vazio.
+
+## Detectores de ameaça e telas marcadas (Android, plano 44; não publicado)
+
+Opt-in, consultivo, só evidência para o servidor (`client_observed`, evadível). Nada aqui decide no app.
+
+```dart
+// Ao abrir a rota de pagamento:
+await client.markScreen('checkout');           // toques aos monitores; FLAG_SECURE (secure: true é o padrão)
+final snap = await client.collectSignalsSnapshot(
+  deviceThreat: DeviceThreatSignals(riskyAccessibilityPackages: const []),  // listas do app; vazias é o seguro
+  screen: true,
+  session: true,
+);
+// Ao fechar a rota:
+await client.unmarkScreen('checkout');
+```
+
+- `overlay` e `synthetic_input` contam só toques de tela marcada; a primeira marca liga o `BehaviorMonitor` (cadência,
+  `injectedInputDetected`, `accessibilityAutomationActive`). O plugin lê o toque por um `Window.Callback` que delega tudo ao
+  da Activity: o toque sempre chega ao Flutter.
+- `known_malware` lê a lista dada a `updateMalwareList(json, chaveX509)`; sem lista, `UNKNOWN` `no_reference`.
+- `screen_capture` precisa do `ScreenShield` do SDK instalado pelo host **antes** do `onCreate` da Activity, e das
+  permissões `DETECT_SCREEN_CAPTURE`/`DETECT_SCREEN_RECORDING` no manifesto do app:
+  `ScreenShieldHost.install(application, arrayOf(MainActivity::class.java.name), "marked")`.
+  O `ScreenShield` põe `FLAG_SECURE` na Activity inteira ao criá-la; num app Flutter (uma Activity para todas as rotas) o
+  host tira o flag logo depois do `super.onCreate` e deixa o `markScreen` pôr e tirar por rota, como a Loja Aurora faz.
+- No iOS os três métodos não fazem nada e `deviceThreat` é ignorado.
 
 ## Integridade do app e reatestação por opção (0.13.0)
 

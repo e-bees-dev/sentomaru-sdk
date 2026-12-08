@@ -98,7 +98,7 @@ void main() {
       expect(calls.map((c) => c.method), ['txKeyCommit', 'txKeyAbort']);
     });
 
-    test('every native code the Android plugin sends becomes its typed error, never a success', () async {
+    test('every native code the plugins send becomes its typed error, never a success', () async {
       const expected = {
         'Transaction:NOT_ENROLLED': SentomaruTransactionError.notEnrolled,
         'Transaction:KEY_INVALIDATED': SentomaruTransactionError.keyInvalidated,
@@ -107,6 +107,8 @@ void main() {
         'Transaction:NO_USER_AUTHENTICATION': SentomaruTransactionError.noUserAuthentication,
         'Transaction:UNAVAILABLE': SentomaruTransactionError.unavailable,
         'Transaction:SIGNING_FAILED': SentomaruTransactionError.signingFailed,
+        'Transaction:INVALID_SUMMARY': SentomaruTransactionError.invalidSummary,
+        'Transaction:SCREEN_CAPTURED': SentomaruTransactionError.screenCaptured,
         'NotInitialized': SentomaruTransactionError.notInitialized,
         'InvalidRequest:PARAMS': SentomaruTransactionError.invalidRequest,
         'ChannelError': SentomaruTransactionError.channelError,
@@ -184,5 +186,14 @@ void main() {
     await MethodChannelSentomaruFlutter().collectSignalsSnapshot(screen: true);
     expect(calls[0].arguments.containsKey('screen'), isFalse);
     expect(calls[1].arguments['screen'], isTrue);
+  });
+
+  test('collectSignalsSnapshot sends session only when asked', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    reply = (_) => {'collectedAt': '2026-11-04T10:00:00Z', 'durationMs': 1, 'observations': <Object?>[]};
+    await MethodChannelSentomaruFlutter().collectSignalsSnapshot();
+    await MethodChannelSentomaruFlutter().collectSignalsSnapshot(session: true);
+    expect(calls[0].arguments.containsKey('session'), isFalse);
+    expect(calls[1].arguments['session'], isTrue);
   });
 }

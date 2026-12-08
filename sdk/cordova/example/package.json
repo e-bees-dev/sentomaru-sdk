@@ -1,6 +1,6 @@
 {
   "name": "sentomaru-cordova-example",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "private": true,
   "description": "Laboratorio de eventos do Sentomaru no Cordova (app br.com.ebees.sentomaru.lab). Not published; not a product.",
   "scripts": {

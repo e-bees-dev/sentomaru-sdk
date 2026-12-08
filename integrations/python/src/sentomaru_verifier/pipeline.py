@@ -19,6 +19,14 @@ _KIND_TOKEN = re.compile(r"[a-z][a-z0-9_]{0,31}")
 _OPERATION = re.compile(r"[a-z0-9_-]{2,32}")
 _RESERVED = frozenset({"anonymous", "default"})
 _CREDENTIAL_CODES = frozenset({"workload-required", "workload-kind", "workload-scope"})
+# Códigos de recusa que a métrica de decisão aceita como rótulo: os que este pacote emite e os que o servidor Sentomaru documenta para a
+# avaliação. Qualquer outro (um reasonCode de política, um código novo do servidor) vira "other", para o rótulo continuar fechado.
+DECISION_CODES = frozenset({
+    "proof-required", "proof-invalid", "caller-context-missing", "body-limit", "forward-format", "integrity-unavailable", "integrity-error",
+    "invalid-response", "operation-replayed", "challenge-required", "policy-denied", "message-format", "evaluation-format", "signals-format",
+    "request-format", "route-format", "session-unavailable", "session-expired", "installation-suspended", "operation-context",
+    "authentication-required", "replay", "hardware-not-proven", "rate-limited", "internal-error", "store-unavailable",
+})
 
 
 @dataclass(frozen=True)
@@ -112,11 +120,19 @@ def _refuse(status, error, evaluation=None):
     return Decision("refuse", status_code=status, error=error, evaluation=evaluation)
 
 
+def decision_code(code):
+    """O código da recusa como rótulo fechado: conhecido, ou "other"."""
+    return code if isinstance(code, str) and code in DECISION_CODES else "other"
+
+
 def _record(config, operation, decision):
     if callable(config.on_decision):
         try:
-            outcome = decision.reason if decision.kind == "proceed" else "refused"
-            config.on_decision({"operation": operation, "outcome": outcome, "status": decision.status_code})
+            proceeds = decision.kind == "proceed"
+            outcome = decision.reason if proceeds else "refused"
+            # Só rótulos fechados: nunca sujeito, tenant, token, caminho ou corpo.
+            code = None if proceeds else decision_code((decision.error or {}).get("code"))
+            config.on_decision({"operation": operation, "outcome": outcome, "status": decision.status_code, "code": code})
         except Exception:  # noqa: BLE001 - métrica nunca muda a decisão
             pass
     return decision

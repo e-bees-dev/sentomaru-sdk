@@ -2,6 +2,8 @@ package br.com.ebees.sentomaru.verifier.spring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -265,7 +267,29 @@ class StarterMockMvcTest {
         var counter = meters.find("sentomaru.decisions").tag("operation", "submit").tag("outcome", "verified").tag("status", "200").counter();
         assertTrue(counter != null && counter.count() >= 1);
         meters.getMeters().forEach(m -> m.getId().getTags().forEach(t -> assertTrue(
-            Map.of("operation", 1, "outcome", 1, "status", 1).containsKey(t.getKey()), "rótulo fora do conjunto fechado: " + t.getKey())));
+            Map.of("operation", 1, "outcome", 1, "status", 1, "code", 1).containsKey(t.getKey()), "rótulo fora do conjunto fechado: " + t.getKey())));
+    }
+
+    @Test
+    void localRefusalCounterHasClosedCodeOnRefusalsOnly() throws Exception {
+        mvc.perform(post("/api/ops").contentType("application/json").content("{}").principal(user("user-1", "tenant-1")))
+            .andExpect(status().isUnauthorized());
+        var unsigned = meters.find("sentomaru.refusals").tag("operation", "submit").tag("status", "401").tag("code", "proof-required").counter();
+        assertTrue(unsigned != null && unsigned.count() >= 1);
+
+        SENTOMARU.handler = s -> FakeSentomaru.action("deny", ",\"reasonCodes\":[\"user-1-segredo\"]");
+        mvc.perform(signed("/api/ops", "{}".getBytes(StandardCharsets.UTF_8)).principal(user("user-1", "tenant-1")))
+            .andExpect(status().isForbidden());
+        var unknown = meters.find("sentomaru.refusals").tag("operation", "submit").tag("status", "403").tag("code", "other").counter();
+        assertTrue(unknown != null && unknown.count() >= 1);
+
+        SENTOMARU.reset();
+        mvc.perform(signed("/api/ops", "{}".getBytes(StandardCharsets.UTF_8)).principal(user("user-1", "tenant-1"))).andExpect(status().isOk());
+        meters.find("sentomaru.decisions").counters().forEach(c -> assertNull(c.getId().getTag("code"), "o contador de decisões não ganha rótulo"));
+        meters.find("sentomaru.refusals").counters().forEach(c -> {
+            assertNotEquals("200", c.getId().getTag("status"), "seguir não conta como recusa");
+            assertFalse(c.getId().getTag("code").contains("segredo"), "reasonCode desconhecido vira other");
+        });
     }
 
     // ---- repasse ----

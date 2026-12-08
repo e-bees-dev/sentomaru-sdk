@@ -109,10 +109,25 @@ internal class IosSentomaruClient(private val config: SentomaruConfig, private v
     }
 
     @Suppress("UNCHECKED_CAST")
-    override suspend fun collectSignalsSnapshot(rasp: Boolean, expectedSignerDigests: List<String>?): SignalsSnapshot {
+    /** Plano 44: iOS has no screen-mark detector; the id is checked as on Android and nothing else happens. */
+    override suspend fun markScreen(screen: String, secure: Boolean) {
+        if (!SCREEN_ID.matches(screen)) throw SentomaruException("ConfigurationError")
+    }
+
+    override suspend fun unmarkScreen(screen: String) {}
+
+    /** Plano 44: no `known_malware` on iOS; the list is not read. */
+    override suspend fun updateMalwareList(json: String, publicKey: ByteArray) {}
+
+    override suspend fun collectSignalsSnapshot(rasp: Boolean, expectedSignerDigests: List<String>?): SignalsSnapshot =
+        collectSignalsSnapshot(SnapshotOptions(rasp, expectedSignerDigests))
+
+    /** Plano 44: `session` and `screen` go to the iOS core; `deviceThreat` is Android-only (no such detectors on iOS) and is not sent. */
+    override suspend fun collectSignalsSnapshot(options: SnapshotOptions): SignalsSnapshot {
         ready()
-        val snap: br.com.ebees.sentomaru.kmp.bridge.SentomaruKmpSnapshot =
-            call { done -> bridge.collectSignalsSnapshotWithRasp(rasp, expectedSignerDigests) { v, e -> done(v, e) } } ?: throw SentomaruException("ChannelError")
+        val snap: br.com.ebees.sentomaru.kmp.bridge.SentomaruKmpSnapshot = call { done ->
+            bridge.collectSignalsSnapshotWithRasp(options.rasp, options.expectedSignerDigests, options.session, options.screen) { v, e -> done(v, e) }
+        } ?: throw SentomaruException("ChannelError")
         return SignalsSnapshot(snap.collectedAt(), snap.durationMs(), (snap.observations() as List<*>).map {
             it as br.com.ebees.sentomaru.kmp.bridge.SentomaruKmpSignal
             SignalObservation(it.capabilityId(), it.version(), it.state(), it.source(), it.observedAt(),

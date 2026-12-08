@@ -23,6 +23,8 @@ namespace Sentomaru.Unity
             using (var context = activity.Call<AndroidJavaObject>("getApplicationContext"))
             {
                 _bridge = new AndroidJavaObject(BridgeClass, context);
+                // Plan 44: markScreen reads the touches of the player's Activity (Unity has one).
+                _bridge.Call("attachScreens", activity);
             }
         }
 

@@ -78,6 +78,8 @@ class SentomaruConfig {
         },
         'declaredEnforce': declaredEnforce,
         'declaredInstallationResponse': declaredInstallationResponse,
+        // Plano 43, lacuna 8: the plugin names itself, so `sdkModes.sdk` reads `sentomaru_<native>+flutter`.
+        'sdkWrapper': 'flutter',
       };
 
   /// Throws [SentomaruException] with [SentomaruErrorCode.configurationError] when a required field is missing or

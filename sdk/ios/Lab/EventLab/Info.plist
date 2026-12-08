@@ -27,6 +27,7 @@
   </dict>
   <key>UILaunchScreen</key><dict/>
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
+  <key>NSFaceIDUsageDescription</key><string>Laboratório: confirmar a operação de teste com Face ID (plano 44 F4).</string>
   <key>NSLocalNetworkUsageDescription</key><string>Laboratório: falar com o backend de ensaio na rede local do Mac.</string>
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>

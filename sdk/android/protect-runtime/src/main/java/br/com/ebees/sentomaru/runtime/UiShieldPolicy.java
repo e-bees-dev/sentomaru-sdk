@@ -39,6 +39,22 @@ final class UiShieldPolicy {
     }
 
     /**
+     * G10-1: the calls a secondary window gets (a dialog, dialog fragment or bottom sheet opened by a marked screen). There is
+     * no public call that hides overlays for a window the app did not create through {@code Window}, so that step is not
+     * here: overlays are hidden by the marked screen's own window while it is visible. Recents do not apply to a dialog.
+     */
+    interface SecondarySteps {
+        void secureFlag();
+
+        void filterObscuredTouches();
+
+        void accessibilityDataSensitive();
+    }
+
+    /** G10-1: the platform lists the process's window roots only from API 29 ({@code WindowInspector}). */
+    static final int SECONDARY_MIN_SDK = 29;
+
+    /**
      * Reads the meta-data: {@code mode} is {@code listed_only} (then {@code activities} is a non-empty comma list of binary
      * class names) or {@code all_activities} (then it is empty); {@code hideOverlay} is {@code true} or {@code false}.
      * Anything else, a missing value included, is null: the shield stays off rather than guess.
@@ -102,6 +118,18 @@ final class UiShieldPolicy {
         safely(steps::secureFlag);
         if (sdkInt >= 33) safely(steps::recentsOff);
         if (hideOverlayWindows && sdkInt >= 31) safely(steps::hideOverlay);
+        safely(steps::filterObscuredTouches);
+        if (sdkInt >= 34) safely(steps::accessibilityDataSensitive);
+    }
+
+    /**
+     * G10-1: applies the shield to one secondary window of a marked screen. Whether the window belongs to a marked screen is
+     * decided by the caller (the window's context is that screen); below {@link #SECONDARY_MIN_SDK} nothing is done because
+     * the windows cannot be listed.
+     */
+    void applySecondary(int sdkInt, SecondarySteps steps) {
+        if (sdkInt < SECONDARY_MIN_SDK) return;
+        safely(steps::secureFlag);
         safely(steps::filterObscuredTouches);
         if (sdkInt >= 34) safely(steps::accessibilityDataSensitive);
     }

@@ -73,7 +73,7 @@ void main() {
     });
 
     test('catalogVersion from the catalog, collectedAt and observedAt in UTC, durationMs kept', () {
-      expect(wire['catalogVersion'], '1.21.0');
+      expect(wire['catalogVersion'], '1.22.0');
       expect(wire['collectedAt'], '2026-10-21T10:00:00.000Z');
       expect(wire['durationMs'], 12);
       for (final o in wire['observations'] as List) {
@@ -123,8 +123,6 @@ void main() {
     });
 
     test('the fifteen client fixtures the plugin can collect (D-12c included) fit in the 4 KiB header limit', () {
-      // The sixteen D-24, D-20, F-07/F-08, D-19 and D-12c iOS and iOS RASP ids are opt-in on the Android SDK and not collected by the plugin: all thirty client fixtures
-      // together do not fit in 4 KiB, so an app that turns on every detector chooses a subset for the header.
       final collected = {
         ...SentomaruSignalsCatalog.defaultCapabilityIds,
         ...SentomaruSignalsCatalog.raspCapabilityIds,
@@ -132,7 +130,41 @@ void main() {
       };
       final fifteen = SignalsSnapshot(collectedAt: snapshot.collectedAt, durationMs: 15,
           observations: [for (final o in observations) if (collected.contains(o.capabilityId)) o]);
-      expect(encodeSignalsHeader(fifteen.toJson()).length, lessThanOrEqualTo(4 * 1024));
+      expect(encodeSignalsHeader(fifteen.toJson()).length, lessThanOrEqualTo(maxSignalsHeaderLength));
+    });
+
+    test('threat signals subset (default + deviceThreat + screen + session) fits in 4 KiB; all six opt-in groups exceed it', () {
+      SignalsSnapshot subset(Iterable<String> ids) {
+        final keep = ids.toSet();
+        return SignalsSnapshot(
+          collectedAt: snapshot.collectedAt,
+          durationMs: 25,
+          observations: [for (final o in observations) if (keep.contains(o.capabilityId)) o],
+        );
+      }
+
+      final pilot = subset([
+        ...SentomaruSignalsCatalog.defaultCapabilityIds,
+        ...SentomaruSignalsCatalog.deviceThreatCapabilityIds,
+        ...SentomaruSignalsCatalog.screenCapabilityIds,
+        ...SentomaruSignalsCatalog.sessionCapabilityIds,
+      ]);
+      expect(encodeSignalsHeader(pilot.toJson()).length, lessThanOrEqualTo(maxSignalsHeaderLength));
+
+      final allSix = subset([
+        ...SentomaruSignalsCatalog.defaultCapabilityIds,
+        ...SentomaruSignalsCatalog.raspCapabilityIds,
+        ...SentomaruSignalsCatalog.appIntegrityCapabilityIds,
+        ...SentomaruSignalsCatalog.deviceThreatCapabilityIds,
+        ...SentomaruSignalsCatalog.screenCapabilityIds,
+        ...SentomaruSignalsCatalog.sessionCapabilityIds,
+      ]);
+      expect(
+        () => encodeSignalsHeader(allSix.toJson()),
+        throwsA(isA<SentomaruException>()
+            .having((e) => e.code, 'code', SentomaruErrorCode.invalidRequest)
+            .having((e) => e.details, 'details', 'HEADER_VALUE')),
+      );
     });
 
     test('every SignalState has the schema name', () {

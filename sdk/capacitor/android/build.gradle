@@ -27,7 +27,7 @@ apply plugin: 'com.android.library'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 // Same single source as the Flutter plugin (the vendor's test sdk registry check keeps them equal).
-def sentomaruSdkVersion = "1.0.0-rc.1"
+def sentomaruSdkVersion = "1.0.0-rc.2"
 def sentomaruSdkRepo = {
     def override = project.findProperty("sentomaru.sdkRepo") ?: System.getenv("SENTOMARU_SDK_REPO")
     def dir = override ? new File(override as String) : new File(projectDir, "../../android/build/repo")

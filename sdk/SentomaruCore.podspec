@@ -3,7 +3,7 @@
 # Source of truth stays the Package.swift next to the sources; this file only lists the same folder. No binary, no third-party pod.
 Pod::Spec.new do |s|
   s.name         = 'SentomaruCore'
-  s.version      = '1.0.0-rc.1'
+  s.version      = '1.0.0-rc.2'
   s.summary      = 'Sentomaru iOS: SentomaruCore.'
   s.homepage     = 'https://github.com/e-bees-dev/sentomaru-sdk'
   s.license      = { :type => 'Proprietary', :text => 'Proprietary. Copyright e-bees.' }

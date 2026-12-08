@@ -19,7 +19,7 @@ object PluginConfig {
 
     fun parse(organization: Any?, app: Any?, environment: Any?, enrollmentUrl: Any?, allowedHosts: Any?,
         rotationGracePeriodDays: Any?, playIntegrityCloudProjectNumber: Any? = null, renewalUrl: Any? = null,
-        declaredEnforce: Any? = null, declaredInstallationResponse: Any? = null): SentomaruConfig {
+        declaredEnforce: Any? = null, declaredInstallationResponse: Any? = null, sdkWrapper: Any? = null): SentomaruConfig {
         val hosts = (allowedHosts as? List<*>)?.map { it as? String ?: throw Invalid() }?.toSet()
         if (hosts.isNullOrEmpty()) throw Invalid()
         val graceDays = when (rotationGracePeriodDays) {
@@ -30,6 +30,12 @@ object PluginConfig {
         val cloudProject = when (playIntegrityCloudProjectNumber) {
             null -> null
             is Int, is Long -> (playIntegrityCloudProjectNumber as Number).toLong().takeIf { it > 0 } ?: throw Invalid()
+            else -> throw Invalid()
+        }
+        // Plano 43, lacuna 8: the wrapper layer names itself (closed list); absent = a native app, outside the list = Invalid.
+        val wrapper = when (sdkWrapper) {
+            null -> null
+            is String -> sdkWrapper.takeIf { it in SentomaruConfig.WRAPPERS } ?: throw Invalid()
             else -> throw Invalid()
         }
         return try {
@@ -46,6 +52,7 @@ object PluginConfig {
                 // truthfully "not enforcing", not "unknown").
                 declaredEnforce = bool(declaredEnforce),
                 declaredInstallationResponse = bool(declaredInstallationResponse),
+                wrapper = wrapper,
             )
         } catch (e: Invalid) {
             throw e

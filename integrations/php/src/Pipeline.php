@@ -15,6 +15,16 @@ final class Pipeline
     private const KIND_TOKEN = '/^[a-z][a-z0-9_]{0,31}\z/';
     private const RESERVED = ['anonymous', 'default'];
     private const CREDENTIAL_CODES = ['workload-required', 'workload-kind', 'workload-scope'];
+    /**
+     * Códigos de recusa que a métrica de decisão aceita como rótulo: os que este pacote emite e os que o servidor Sentomaru documenta para
+     * a avaliação. Qualquer outro (um reasonCode de política, um código novo do servidor) vira `other`, para o rótulo continuar fechado.
+     */
+    public const DECISION_CODES = [
+        'proof-required', 'proof-invalid', 'caller-context-missing', 'body-limit', 'forward-format', 'integrity-unavailable', 'integrity-error',
+        'invalid-response', 'operation-replayed', 'challenge-required', 'policy-denied', 'message-format', 'evaluation-format', 'signals-format',
+        'request-format', 'route-format', 'session-unavailable', 'session-expired', 'installation-suspended', 'operation-context',
+        'authentication-required', 'replay', 'hardware-not-proven', 'rate-limited', 'internal-error', 'store-unavailable',
+    ];
 
     public function __construct(
         private readonly Config $config,
@@ -65,14 +75,23 @@ final class Pipeline
         ];
     }
 
+    /** O código da recusa como rótulo fechado: conhecido, ou `other`. */
+    public static function decisionCode(mixed $code): string
+    {
+        return is_string($code) && in_array($code, self::DECISION_CODES, true) ? $code : 'other';
+    }
+
     private function record(string $operation, Decision $decision): Decision
     {
         if ($this->config->onDecision !== null) {
             try {
+                $proceeds = $decision->kind === 'proceed';
+                // Só rótulos fechados: nunca sujeito, tenant, token, caminho ou corpo.
                 ($this->config->onDecision)([
                     'operation' => $operation,
-                    'outcome' => $decision->kind === 'proceed' ? $decision->reason : 'refused',
+                    'outcome' => $proceeds ? $decision->reason : 'refused',
                     'status' => $decision->statusCode,
+                    'code' => $proceeds ? null : self::decisionCode($decision->error['code'] ?? null),
                 ]);
             } catch (\Throwable) {
                 // métrica nunca muda a decisão

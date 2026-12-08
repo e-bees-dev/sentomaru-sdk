@@ -36,6 +36,9 @@ class UnityJniContractTest {
         val method = Regex("""_bridge\.Call<string>\("([^"]+)"""").find(adapter)!!.groupValues[1]
         val call = bridge.getMethod(method, String::class.java, String::class.java, Long::class.javaPrimitiveType)
         assertEquals(String::class.java, call.returnType)
+        // Plan 44: `_bridge.Call("attachScreens", activity)` attaches the player's Activity to the screen marks.
+        val attach = Regex("""_bridge\.Call\("([^"]+)", activity\)""").find(adapter)!!.groupValues[1]
+        assertNotNull(bridge.getMethod(attach, android.app.Activity::class.java))
     }
 
     @Test fun theTextRepliesKeepTheTwoShapesTheCSharpReaderTells() {

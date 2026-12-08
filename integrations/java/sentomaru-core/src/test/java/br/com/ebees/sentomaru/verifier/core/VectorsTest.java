@@ -271,6 +271,88 @@ class VectorsTest {
         return tests.stream();
     }
 
+    // ---- métrica local de recusas ----
+
+    private static SentomaruClient answering(String json, int failStatus, String failCode) {
+        return new SentomaruClient() {
+            @Override
+            public ClientResult<EvaluationResponse> evaluate(EvaluationRequest request) {
+                if (json == null && failCode == null) {
+                    throw new AssertionError("sem prova o Sentomaru não é chamado");
+                }
+                if (json == null) {
+                    return ClientResult.failure(failStatus, failCode);
+                }
+                try {
+                    return ClientResult.success(Support.JSON.readValue(json, EvaluationResponse.class), 200);
+                } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+
+            @Override
+            public ClientResult<Enrollment.ChallengeResponse> issueChallenge(Enrollment.ChallengeRequest request) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public ClientResult<Enrollment.EnrollmentResponse> completeEnrollment(Enrollment.Envelope envelope) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public ClientResult<Enrollment.RenewalResponse> renewSession(Enrollment.Envelope envelope) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public ClientResult<Enrollment.ReattestationChallengeResponse> issueReattestationChallenge(Enrollment.Envelope envelope) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public ClientResult<Enrollment.ReattestationResponse> reattest(Enrollment.Envelope envelope) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public ClientResult<Boolean> releaseOperation(String installationId, String operationId) {
+                throw new UnsupportedOperationException();
+            }
+        };
+    }
+
+    @Test
+    void localRefusalMetricCountsByClosedCode() {
+        List<DecisionEvent> seen = new ArrayList<>();
+        SentomaruConfig config = builderFrom(null, new RecordingLogger()).build();
+        Map<String, String> claims = Map.of("sub", "u-secreto", "tenant", "t-secreto");
+        Route route = Route.of("submit");
+        java.util.function.Function<SentomaruClient, EvaluationPipeline> pipeline =
+            c -> new EvaluationPipeline(config, c, new Notices(), null, null, seen::add);
+
+        pipeline.apply(answering(null, 0, null)).decide(FakeRequest.neutral("none", 1), claims, route);
+        pipeline.apply(answering("{\"proofStatus\":\"valid\",\"policyStatus\":\"e\",\"recommendedAction\":\"allow\"}", 0, null))
+            .decide(FakeRequest.neutral("both", 1), claims, route);
+        pipeline.apply(answering(null, 403, "codigo-novo-do-servidor")).decide(FakeRequest.neutral("both", 1), claims, route);
+        pipeline.apply(answering("{\"proofStatus\":\"valid\",\"policyStatus\":\"e\",\"recommendedAction\":\"deny\",\"reasonCodes\":[\"u-secreto\"]}", 0, null))
+            .decide(FakeRequest.neutral("both", 1), claims, route);
+
+        assertEquals(List.of(
+            new DecisionEvent("submit", "refused", 401, "proof-required"),
+            new DecisionEvent("submit", "verified", 200, null),
+            new DecisionEvent("submit", "refused", 403, "other"),
+            new DecisionEvent("submit", "refused", 403, "other")), seen);
+        assertFalse(seen.toString().contains("secreto"));
+        assertNull(new DecisionEvent("submit", "verified", 200).code(), "o construtor antigo segue sem código");
+
+        Decision decision = new EvaluationPipeline(config, answering(null, 0, null), new Notices(), null, null, e -> {
+            throw new IllegalStateException("metric");
+        }).decide(FakeRequest.neutral("none", 1), claims, route);
+        assertEquals(401, decision.statusCode());
+        assertEquals("proof-required", decision.error().code());
+    }
+
     // ---- ligação de token (E-06) ----
 
     @Test

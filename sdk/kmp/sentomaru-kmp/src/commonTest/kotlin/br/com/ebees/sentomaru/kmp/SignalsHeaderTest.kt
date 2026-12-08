@@ -14,7 +14,7 @@ class SignalsHeaderTest {
     fun encodesFixedOrderCapitalStateSortedDetailAndMillisecondInstants() {
         val snap = SignalsSnapshot("2026-11-24T10:00:00.123456Z", 42, listOf(obs("a.b", "not_detected", mapOf("z" to "1", "a" to "2"))))
         assertEquals(
-            "{\"catalogVersion\":\"1.21.0\",\"collectedAt\":\"2026-11-24T10:00:00.123Z\",\"durationMs\":42,\"observations\":[" +
+            "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-11-24T10:00:00.123Z\",\"durationMs\":42,\"observations\":[" +
                 "{\"capabilityId\":\"a.b\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\"," +
                 "\"observedAt\":\"2026-11-24T10:00:00.500Z\",\"detail\":{\"a\":\"2\",\"z\":\"1\"}}]}",
             SignalsHeader.encode(snap),

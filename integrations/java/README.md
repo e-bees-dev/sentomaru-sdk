@@ -52,7 +52,7 @@ sentomaru:
 | `CallerResolver` (núcleo) | sujeito/tenant a partir das claims, se o seu JWT guarda isso em outros nomes (`sentomaru.subject-claims`, `tenant-claims` também servem) | claims `sub` e `tenant`/`tenant_id` |
 | `ChallengeHandler` (núcleo) | gancho de `step_up`; nunca chamado para `reattest`, para tipo desconhecido, nem com id de operação assinado | todo desafio é 401 |
 | `Relay.CallerAuthorizer` (núcleo) | decide se o chamador da sessão pode pedir o desafio de inscrição | o desafio responde 503 (falha fechada) |
-| `SentomaruDecisionListener` | métrica própria (o de Micrometer entra sozinho se há `MeterRegistry`) | contador `sentomaru.decisions` |
+| `SentomaruDecisionListener` | métrica própria (o de Micrometer entra sozinho se há `MeterRegistry`) | contadores `sentomaru.decisions` e, na recusa, `sentomaru.refusals` (ver "Métrica local de recusas") |
 
 ## Falha fechada (idêntica ao .NET; ver o desenho, seção 2.2)
 
@@ -107,6 +107,29 @@ Diferenças deliberadas (acordadas com o porte Node; registradas em `docs/sdk/de
 * **Leitura assíncrona** do corpo (`ReadListener`) não é suportada pelo wrapper.
 * **Proxy de balanceador que reescreve o host**: use `public-base-url`.
 * A hipótese de mercado (financeiro brasileiro) continua sem dado de cliente (desenho, risco R8).
+
+## Métrica local de recusas
+
+Cada decisão chama o gancho de métrica uma vez com rótulos fechados: operação (da rota), resultado (`refused` ou o motivo de seguir), status e, **só na recusa**, o código da recusa (`code()` é `null` quando segue). O código é um dos que o adaptador emite ou que o servidor documenta para a avaliação (`DecisionEvent.CODES`); qualquer outro, inclusive um `reasonCode` de política, vira `other`. O evento nunca leva sujeito, tenant, token, caminho nem corpo, e uma falha no gancho nunca muda a decisão.
+
+**A contagem é local:** fica no processo do seu servidor, e nada é enviado ao Sentomaru.
+
+Com Micrometer (há `MeterRegistry` e nenhum `SentomaruDecisionListener` próprio), o starter já conta: `sentomaru.decisions` (`operation`, `outcome`, `status`, como antes) e, a cada recusa, `sentomaru.refusals` (`operation`, `status`, `code`). São dois medidores porque o Prometheus exige o mesmo conjunto de rótulos em todas as séries de um nome. Para contar por conta própria:
+
+```java
+@Bean
+SentomaruDecisionListener recusasLocais(MeterRegistry registry) {
+    return e -> {
+        if (e.code() != null) { // null: a decisão seguiu
+            registry.counter("minha_api.recusas", "operation", e.operation(), "code", e.code()).increment();
+        }
+    };
+}
+```
+
+O construtor de três argumentos de `DecisionEvent` continua (código `null`).
+
+Uma alta de `proof-required` quer dizer chamadas que chegam **sem a assinatura do app** (sem `Signature`/`Signature-Input`): um script, um agente de IA ou outro cliente chamando a sua API sem passar pelo aplicativo. Junto com `proof-invalid` (assinatura que o Sentomaru recusou), é o primeiro sinal para investigar quem está chamando a rota.
 
 ## Testes
 

@@ -14,7 +14,7 @@ plugins {
 }
 
 // Same single source as the Flutter and React Native plugins (the vendor's sdk registry check keeps them equal).
-val sentomaruSdkVersion = "1.0.0-rc.1"
+val sentomaruSdkVersion = "1.0.0-rc.2"
 val sentomaruSdkRepo: File = run {
     val override = (findProperty("sentomaru.sdkRepo") as String?) ?: System.getenv("SENTOMARU_SDK_REPO")
     val dir = override?.let { File(it) } ?: File(projectDir, "../../android/build/repo")

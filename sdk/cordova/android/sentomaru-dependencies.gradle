@@ -7,7 +7,7 @@
 // the Sentomaru checkout is: there is no default. The app build names the repository with SENTOMARU_SDK_REPO (or
 // -Psentomaru.sdkRepo, the same names the Capacitor, React Native and Flutter modules accept), and an absent or empty repository
 // stops the build here, naming the fix, instead of the later "Could not find br.com.ebees.sentomaru:core" (K2).
-def sentomaruSdkVersion = "1.0.0-rc.1"
+def sentomaruSdkVersion = "1.0.0-rc.2"
 def sentomaruSdkRepo = {
     def override = rootProject.findProperty("sentomaru.sdkRepo") ?: System.getenv("SENTOMARU_SDK_REPO")
     def fix = "Build it first: cd <Sentomaru>/sdk/android && ./gradlew publishAllPublicationsToLocalRepoRepository, then run the build with " +

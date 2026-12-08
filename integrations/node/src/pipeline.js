@@ -7,6 +7,22 @@ const KIND_TOKEN = /^[a-z][a-z0-9_]{0,31}$/;
 const OPERATION = /^[a-z0-9_-]{2,32}$/;
 const RESERVED = new Set(['anonymous', 'default']);
 const CREDENTIAL_CODES = new Set(['workload-required', 'workload-kind', 'workload-scope']);
+/**
+ * Códigos de recusa que a métrica de decisão aceita como rótulo: os que este pacote emite e os que o servidor Sentomaru documenta para
+ * a avaliação. Qualquer outro (um `reasonCode` de política, um código novo do servidor) vira `other`, para o rótulo continuar fechado.
+ */
+export const DECISION_CODES = Object.freeze([
+  'proof-required', 'proof-invalid', 'caller-context-missing', 'body-limit', 'forward-format', 'integrity-unavailable', 'integrity-error',
+  'invalid-response', 'operation-replayed', 'challenge-required', 'policy-denied', 'message-format', 'evaluation-format', 'signals-format',
+  'request-format', 'route-format', 'session-unavailable', 'session-expired', 'installation-suspended', 'operation-context',
+  'authentication-required', 'replay', 'hardware-not-proven', 'rate-limited', 'internal-error', 'store-unavailable',
+]);
+const KNOWN_DECISION_CODES = new Set(DECISION_CODES);
+
+/** O código da recusa como rótulo fechado: conhecido, ou `other`. */
+export function decisionCode(code) {
+  return typeof code === 'string' && KNOWN_DECISION_CODES.has(code) ? code : 'other';
+}
 
 /** O tipo de desafio como o servidor mandou, se for um token de tipo (minúsculas, dígitos e '_'); senão null. Nunca derruba um tipo bem formado. */
 export function rawChallengeKind(value) {
@@ -66,8 +82,11 @@ export function createNotices() {
 function record(config, operation, decision) {
   if (typeof config.onDecision !== 'function') return decision;
   try {
-    const outcome = decision.kind === 'proceed' ? decision.reason : 'refused';
-    config.onDecision({ operation, outcome, status: decision.statusCode });
+    const proceeds = decision.kind === 'proceed';
+    const outcome = proceeds ? decision.reason : 'refused';
+    // Só rótulos fechados: nunca sujeito, tenant, token, caminho ou corpo.
+    const code = proceeds ? null : decisionCode(decision.error?.code);
+    config.onDecision({ operation, outcome, status: decision.statusCode, code });
   } catch { /* métrica nunca muda a decisão */ }
   return decision;
 }

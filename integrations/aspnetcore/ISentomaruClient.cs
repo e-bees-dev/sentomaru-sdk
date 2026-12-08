@@ -123,6 +123,15 @@ public interface ISentomaruClient
         Task.FromResult(SentomaruClientResult<FraudEvaluationResponseDto>.Failure(501, "not-implemented"));
 
     /// <summary>
+    /// 4.30.0 (#587): <c>POST fraud/outcomes</c> with the scoped workload credential. Submits up to 500 fraud outcome labels
+    /// (<c>confirmed_fraud</c>, <c>confirmed_legit</c>, <c>unknown</c>) referencing stored evaluations by <c>evaluationId</c>
+    /// or <c>transactionId</c>. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<FraudOutcomeBatchResponseDto>> RecordFraudOutcomesAsync(FraudOutcomeBatchRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<FraudOutcomeBatchResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
     /// 4.16.0 (WS-F): <c>POST web/evaluations</c> with the scoped workload credential: the backend declares the state of web signals it observed and the
     /// scope's active <c>channel: web</c> policy answers, ALWAYS advisory (shadow). Build the body with <see cref="SentomaruWeb.TryBuild"/>. 400
     /// web-evaluation-format, 413 web-evaluation-too-large, 503 store-unavailable. Needs a Sentomaru with migration 0126. Default: not supported.
@@ -170,6 +179,27 @@ public interface ISentomaruClient
     Task<SentomaruClientResult<WebSessionProofResponseDto>> CheckWebSessionProofAsync(WebSessionProofRequestDto request,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(SentomaruClientResult<WebSessionProofResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>4.27.0 (ExampleBackend#1791): <c>POST web/passkey-challenges</c>: a single-use WebAuthn challenge (5 min) for a registered passkey session. Default: not supported.</summary>
+    Task<SentomaruClientResult<WebPasskeyChallengeResponseDto>> IssueWebPasskeyChallengeAsync(string sessionRef,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebPasskeyChallengeResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// 4.27.0 (ExampleBackend#1791): <c>POST web/passkey-proofs</c>: Sentomaru checks the WebAuthn assertion and spends the challenge. Advisory; carries <c>userVerified</c>.
+    /// An answer without <c>advisory: true</c> and a valid state is 502 invalid-response. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebPasskeyProofResponseDto>> CheckWebPasskeyProofAsync(WebPasskeyProofRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebPasskeyProofResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// 4.27.0 (W-12, ExampleBackend#1791): <c>POST web/reauth-checks</c>: asks whether the session's passkey passed a UV-verified assertion within <paramref name="maxAgeSeconds"/>.
+    /// Advisory (<c>satisfied</c> or <c>required</c>); needs migration 0200. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebReauthCheckResponseDto>> CheckWebReauthStepAsync(string sessionRef, int maxAgeSeconds,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebReauthCheckResponseDto>.Failure(501, "not-implemented"));
 
     /// <summary>
     /// 4.13.0 (fase E): <c>POST consumer/heartbeat</c> with the scoped workload credential: what the consumer says it turned on. Informational; the 204 carries

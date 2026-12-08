@@ -5,7 +5,7 @@ export { MAX_BODY_BYTES, FORWARDED_HEADERS, SIGNALS_HEADER, buildForwardedMessag
 export { readRawBody, acquireRawBody, captureRawBody } from './body.js';
 export { computeTokenBinding, tokenBindingForPrincipal } from './binding.js';
 export { createClient, parseRetryAfter } from './client.js';
-export { decide, CHALLENGE_KINDS, rawChallengeKind, isUsableCaller } from './pipeline.js';
+export { decide, CHALLENGE_KINDS, rawChallengeKind, isUsableCaller, DECISION_CODES, decisionCode } from './pipeline.js';
 export { createRelay, answer } from './relay.js';
 export { protect, relay } from './express.js';
 export { protectHook } from './fastify.js';

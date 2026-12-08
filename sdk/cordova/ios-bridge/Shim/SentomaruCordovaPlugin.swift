@@ -89,4 +89,8 @@ public class SentomaruCordovaPlugin: CDVPlugin {
     @objc(sealedConfigure:) func sealedConfigure(_ command: CDVInvokedUrlCommand) { dispatch("sealedConfigure", command) }
     @objc(sealedLoad:) func sealedLoad(_ command: CDVInvokedUrlCommand) { dispatch("sealedLoad", command) }
     @objc(sealedString:) func sealedString(_ command: CDVInvokedUrlCommand) { dispatch("sealedString", command) }
+    // Plano 44: accepted and ignored by the iOS core (no screen-mark or known-malware detector on iOS).
+    @objc(markScreen:) func markScreen(_ command: CDVInvokedUrlCommand) { dispatch("markScreen", command) }
+    @objc(unmarkScreen:) func unmarkScreen(_ command: CDVInvokedUrlCommand) { dispatch("unmarkScreen", command) }
+    @objc(updateMalwareList:) func updateMalwareList(_ command: CDVInvokedUrlCommand) { dispatch("updateMalwareList", command) }
 }

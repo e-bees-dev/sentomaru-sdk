@@ -73,7 +73,7 @@ plugins {
 }
 kotlin {
     android { namespace = "com.exemplo.shared"; compileSdk = 36; minSdk = 28 }
-    sourceSets { commonMain.dependencies { api("br.com.ebees.sentomaru:kmp:1.0.0-rc.1") } }
+    sourceSets { commonMain.dependencies { api("br.com.ebees.sentomaru:kmp:1.0.0-rc.2") } }
 }
 ```
 
@@ -184,7 +184,7 @@ kotlin {
     listOf(iosArm64(), iosSimulatorArm64()).forEach { it.binaries.framework { baseName = "Shared"; isStatic = true } }
     sourceSets {
         commonMain.dependencies {
-            api("br.com.ebees.sentomaru:kmp:1.0.0-rc.1")
+            api("br.com.ebees.sentomaru:kmp:1.0.0-rc.2")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
         }
     }

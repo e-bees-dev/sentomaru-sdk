@@ -3,11 +3,13 @@ package br.com.ebees.sentomaru.reactnative
 import br.com.ebees.sentomaru.hybrid.BridgeCall
 import br.com.ebees.sentomaru.hybrid.BridgeResult
 import br.com.ebees.sentomaru.hybrid.SealedReadError
+import br.com.ebees.sentomaru.hybrid.ScreenMarks
 import br.com.ebees.sentomaru.hybrid.SealedReader
 import br.com.ebees.sentomaru.hybrid.SentomaruBridge
 import br.com.ebees.sentomaru.sdk.sealed.SentomaruSealed
 import br.com.ebees.sentomaru.sdk.sealed.SentomaruSealedException
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMethod
@@ -26,8 +28,15 @@ import java.io.FileNotFoundException
  * `src/NativeSentomaru.ts`), the classic module otherwise (the hand-written `NativeSentomaruSpec` of `src/oldarch`).
  */
 @ReactModule(name = SentomaruModule.NAME)
-class SentomaruModule(context: ReactApplicationContext) : NativeSentomaruSpec(context) {
+class SentomaruModule(context: ReactApplicationContext) : NativeSentomaruSpec(context), LifecycleEventListener {
     private val core = SentomaruBridge({ null }, sealedReader(context.applicationContext)).also { it.context = context.applicationContext }
+
+    // Plan 44: `markScreen` reads the touches of the app's Activity; the host resumes it (called at once if already resumed).
+    init { context.addLifecycleEventListener(this) }
+
+    override fun onHostResume() { reactApplicationContext.currentActivity?.let { ScreenMarks.shared.attach(it) } }
+    override fun onHostPause() = Unit
+    override fun onHostDestroy() = ScreenMarks.shared.detach()
 
     override fun getName(): String = NAME
 
@@ -49,6 +58,8 @@ class SentomaruModule(context: ReactApplicationContext) : NativeSentomaruSpec(co
     }
 
     override fun invalidate() {
+        reactApplicationContext.removeLifecycleEventListener(this)
+        ScreenMarks.shared.detach()
         core.shutdown()
         super.invalidate()
     }

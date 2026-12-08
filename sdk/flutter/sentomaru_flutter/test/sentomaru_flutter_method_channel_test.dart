@@ -57,6 +57,8 @@ void main() {
       // D-F1: unlike playIntegrityCloudProjectNumber, always sent — false is itself the declaration, not an absence.
       expect(receivedArgs!['declaredEnforce'], false);
       expect(receivedArgs!['declaredInstallationResponse'], false);
+      // Plano 43, lacuna 8: the plugin names itself (`sdkModes.sdk` = `sentomaru_<native>+flutter`), never the app.
+      expect(receivedArgs!['sdkWrapper'], 'flutter');
     });
 
     test('initialize sends the app self-declaration when configured (D-F1)', () async {

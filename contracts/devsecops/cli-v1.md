@@ -28,6 +28,7 @@ sentomaru protect --version [--json]
 sentomaru protect controls [--json]   # controles desta versão: id, versão, etapa, ordem
 sentomaru verify receipt|audit-export [opções do verificador]   # conferência de terceiro do Trust (abaixo)
 sentomaru scope plan|apply|check --manifest <sentomaru-scope.yaml> [--api <url>] [--policy <policy.json>] [--expect <módulo,…>] [--allow-unknown] [--json] [--admin-token-stdin]   # onboarding de escopo (seção "sentomaru scope")
+sentomaru ci login --scope <org>/<app>/<env> [--pair <código>]   # conecta o CI e salva a credencial curta (seção "sentomaru ci login")
 sentomaru policy study (--scope <org>/<app>/<env> --operations <op,op,...> --sensitive-operations <op,op,...> |
                          --manifest <sentomaru-scope.yaml>)
                   [--presence-operations <op,op,...>] [--location-sensitive-operations <op,op,...>]
@@ -843,10 +844,16 @@ no `onActivityStarted`, depois do `onCreate` e antes do primeiro quadro, não de
 `onActivityStarted` deixa a tela exposta.
 
 **O que `ui-shield` NÃO afirma:** `FLAG_SECURE` não impede câmera externa, hook, leitura de memória nem um dispositivo
-com root; não prova que o app é seguro; só afeta as telas marcadas. **Limite (G10-1):** as chamadas valem para a **janela da
-`Activity`** listada. `Dialog`, `DialogFragment`, bottom sheet e `PopupWindow` abrem janelas próprias sem `FLAG_SECURE`, filtro de
-toque nem `setHideOverlayWindows`: um PIN digitado num diálogo de uma tela protegida continua capturável, e o app precisa pôr
-`FLAG_SECURE` nessa janela por conta própria. A CLI não enxerga nem altera essas janelas. Não é o `ScreenShield` do D-20 (que também mede captura):
+com root; não prova que o app é seguro; só afeta as telas marcadas. **Limite (G10-1), reduzido em 02/12/2026 (plano 44, F1):** as chamadas de tela valem para a **janela da `Activity`**
+listada. A partir da API 29, quando uma tela marcada perde o foco (o que acontece quando um diálogo focável aparece), o runtime
+lista as raízes de janela do processo (`WindowInspector`) e, em cada janela cujo contexto é essa tela (`Dialog`,
+`DialogFragment`, bottom sheet), põe `FLAG_SECURE`, o filtro de toque sob sobreposição e (API 34) a marca de dado sensível.
+Continua fora: `PopupWindow` que não toma foco; o primeiro quadro do diálogo, desenhado antes das marcas; `setHideOverlayWindows`
+na janela do diálogo (não há chamada pública); e tudo abaixo da API 29, onde o app precisa pôr `FLAG_SECURE` nessas janelas por
+conta própria. **Não medido em aparelho.** A CLI continua sem enxergar nem alterar essas janelas: quem age é o runtime.
+Para o que fica fora, o app marca a janela com `ScreenShield.protect(dialog | window | popup)` do módulo `signals`
+(03/12/2026; antes do `show()` no diálogo, logo depois no popup); cada marca devolvida diz o que foi aplicado.
+Não é o `ScreenShield` do D-20 (que também mede captura):
 este só protege, e não envia sinal.
 
 ### Limites conhecidos (v1)
@@ -1017,11 +1024,55 @@ sentomaru profile fetch --scope ORG/APP/ENV --id ID --out FILE
   mesmo id e o mesmo escopo, gravado sem mudança. O servidor guarda o perfil desde a migração 0276 (`protect-profile-store-v1.md`)
   e anuncia o SHA-256 dos bytes em `Sentomaru-Profile-Sha256`; com o cabeçalho presente e diferente, é `profile-format`. Sem a
   migração ou sem o perfil, 404 vira `profile-format`. O id segue a regra única com o Shield, `^[a-z0-9][a-z0-9_-]{1,63}$`.
-- **Credencial (vale também para a execução real de `protect`):** `SENTOMARU_BUILDER_TOKEN`; sem ele, com
-  `ACTIONS_ID_TOKEN_REQUEST_URL` e `ACTIONS_ID_TOKEN_REQUEST_TOKEN` (GitHub Actions com `id-token: write`), o token OIDC
-  da audiência `sentomaru` trocado em `POST /v1/auth/ci/token` (`{"token", "scope"}` → `{"token", "expiresAt"}`).
-  **Contrato da troca provisório** (servidor de outro lote, migração 0273). Recusa da troca é `credential-missing`;
-  `workload-scope` é `scope-mismatch`; 5xx e 429 são `registry-unavailable`.
+- **Credencial (vale também para a execução real de `protect`; plano 41):** as fontes, nesta ordem, são estas:
+  1. `SENTOMARU_BUILDER_TOKEN`: a chave de CI do escopo (plano 41, C2) ou a credencial `shield-builder` longa;
+  2. a credencial salva por `sentomaru ci login` (seção abaixo), se for do mesmo escopo e ainda valer pelo menos 2 minutos;
+  3. o token OIDC da plataforma, trocado em `POST /v1/auth/ci/token` por uma credencial curta do escopo. O token OIDC vem
+     de `SENTOMARU_OIDC_TOKEN` quando definido (GitLab `id_tokens`, CircleCI `circleci run oidc get`, plugin OIDC do
+     Jenkins); senão, do runner: GitHub Actions (`ACTIONS_ID_TOKEN_REQUEST_URL` e `ACTIONS_ID_TOKEN_REQUEST_TOKEN`,
+     `id-token: write`, audiência `sentomaru`), Azure DevOps (`SYSTEM_OIDCREQUESTURI`, `SYSTEM_ACCESSTOKEN` e
+     `SENTOMARU_AZURE_SERVICE_CONNECTION_ID`) ou Bitbucket (`BITBUCKET_STEP_OIDC_TOKEN`, passo com `oidc: true`). GitLab,
+     CircleCI e Jenkins não têm endpoint no runner: sem `SENTOMARU_OIDC_TOKEN` nem a chave de CI, a recusa
+     `credential-missing` cita as duas variáveis.
+
+  Sem nenhuma fonte, `credential-missing` antes de qualquer acesso à rede. Troca:
+  `{"token", "scope", "pairingCode"?}` → `{"token", "expiresAt", "platform", "paired"}`. Recusas: `workload-scope` e
+  `ci-trust-not-found` são `scope-mismatch` (o pipeline não está conectado ao escopo); `ci-pairing-invalid` (código
+  desconhecido, vencido, já usado por outra identidade, de outra plataforma ou de outro escopo) e as demais 4xx
+  (`ci-token-format`, `ci-token-invalid`, `ci-token-replayed`) são `credential-missing`; `ci-issuer-off` (plataforma
+  desligada no servidor) e `ci-oidc-off` (todas desligadas) são `entitlement-denied`; 5xx e 429 são
+  `registry-unavailable`. O endereço de um runner (`ACTIONS_ID_TOKEN_REQUEST_URL`, `SYSTEM_OIDCREQUESTURI`) tem de ser
+  https, sem credencial na URL (http só em loopback, para testes).
+
+## `sentomaru ci login` (plano 41, acréscimo; não é parte de `protect`)
+
+```text
+sentomaru ci login --scope ORG/APP/ENV [--pair CÓDIGO]      # o código, de preferência, em SENTOMARU_CI_PAIR
+```
+
+O mesmo primeiro passo em qualquer CI. Detecta a plataforma pelas variáveis do runner, nesta ordem: `GITHUB_ACTIONS=true`
+(ou `ACTIONS_ID_TOKEN_REQUEST_URL`) → `github`; `GITLAB_CI=true` → `gitlab`; `TF_BUILD=True` → `azure-devops`;
+`BITBUCKET_BUILD_NUMBER` → `bitbucket`; `CIRCLECI=true` → `circleci`; `JENKINS_URL` → `jenkins`; senão `other`. Pega o
+token OIDC pelas fontes do item 3 acima, troca-o com o código de pareamento (quando houver) e grava a credencial curta
+para os comandos seguintes do job. Endereço em `SENTOMARU_API`, como nos outros comandos.
+
+- **Código de pareamento:** de uso único, mostrado uma vez em Console › Shield › Conectar CI, só necessário no primeiro
+  run (mantê-lo no pipeline depois é inofensivo: o servidor o ignora quando a conexão já existe). Vem de `--pair` ou de
+  `SENTOMARU_CI_PAIR`; prefira a variável, porque o argumento aparece na lista de processos. A CLI normaliza (maiúsculas,
+  sem `-` nem espaços) e exige 20 caracteres de base32 de Crockford (`0-9A-HJKMNP-TV-Z`); fora disso é `usage`, sem
+  nenhum acesso à rede. O código vai no corpo da troca (`pairingCode`) só quando foi dado.
+- **Chave de CI:** com `SENTOMARU_BUILDER_TOKEN` definido não há troca nem arquivo: a CLI reconhece a chave e imprime
+  `connected`; um código de pareamento (argumento ou variável) junto com a chave é `usage`, porque chave não se pareia.
+- **Arquivo da credencial:** `SENTOMARU_CI_CREDENTIAL_FILE`; senão `sentomaru-ci-credential.json` em `RUNNER_TEMP`,
+  `AGENT_TEMPDIRECTORY`, `TMPDIR` ou `/tmp` (o primeiro definido). JSON `{"scope", "token", "expiresAt"}`, modo 0600
+  (só o dono), escrito num arquivo novo do mesmo diretório e renomeado sobre o destino; um link simbólico no destino é
+  recusado (`output-unwritable`). Na leitura, um link simbólico, um arquivo de outro dono ou aberto a grupo ou outros,
+  de outro escopo ou com menos de 2 minutos de validade é ignorado e a próxima fonte é tentada. No GitHub Actions,
+  `ci login` acrescenta `SENTOMARU_CI_CREDENTIAL_FILE=<caminho>` a `$GITHUB_ENV`.
+- **Saída:** uma linha no stdout, `sentomaru ci login: <plataforma> <escopo> paired|connected, expires <ISO-8601>`
+  (`paired` quando esta chamada criou a conexão). O token OIDC, o código e a credencial nunca vão ao stdout, ao stderr
+  nem a arquivo além do da credencial. Erros no formato de `register` (`{"code", "detail"}` no stderr), com os códigos
+  da troca acima; uma resposta sem `expiresAt` é `credential-missing` (sem validade não há o que salvar).
 
 ## Erros e códigos de saída (estáveis)
 

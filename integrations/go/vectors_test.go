@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -275,14 +276,14 @@ func TestB_StepUpHookIsCalledOnceWithContext(t *testing.T) {
 	}
 }
 
-func TestB_MetricCarriesOnlyOperationOutcomeStatus(t *testing.T) {
+func TestB_MetricCarriesOnlyOperationOutcomeStatusCode(t *testing.T) {
 	var seen []DecisionEvent
 	cfg := baseConfig(t)
 	cfg.OnDecision = func(e DecisionEvent) { seen = append(seen, e) }
 	spec := newRequestSpec()
 	spec.proof = "none"
 	engineFor(t, cfg, nil).decide(context.Background(), spec.build(), Route{Operation: "submit"}, nil)
-	if len(seen) != 1 || seen[0] != (DecisionEvent{Operation: "submit", Outcome: "refused", Status: 503}) {
+	if len(seen) != 1 || seen[0] != (DecisionEvent{Operation: "submit", Outcome: "refused", Status: 503, Code: "integrity-unavailable"}) {
 		t.Fatalf("%+v", seen)
 	}
 	// a panicking metric never changes the decision
@@ -458,5 +459,53 @@ func TestTokenBindingVectors(t *testing.T) {
 		if !ok || got != v["expect"] {
 			t.Fatalf("got %q esperava %v", got, v["expect"])
 		}
+	}
+}
+
+func TestB_LocalRefusalMetricCountsByClosedCode(t *testing.T) {
+	var seen []DecisionEvent
+	cfg := baseConfig(t)
+	cfg.OnDecision = func(e DecisionEvent) { seen = append(seen, e) }
+	principal := Principal{"sub": "u-secreto", "tenant": "t-secreto"}
+	answering := func(r Result[*Evaluation]) *fakeClient {
+		return &fakeClient{evaluate: func(EvaluationRequest) Result[*Evaluation] { return r }}
+	}
+
+	never := &fakeClient{}
+	spec := newRequestSpec()
+	spec.proof = "none"
+	engineFor(t, cfg, never).decide(context.Background(), spec.build(), Route{Operation: "submit"}, principal)
+	if len(never.calls) != 0 {
+		t.Fatal("sem prova o Sentomaru não é chamado")
+	}
+	engineFor(t, cfg, allowClient()).decide(context.Background(), newRequestSpec().build(), Route{Operation: "submit"}, principal)
+	engineFor(t, cfg, answering(Result[*Evaluation]{Status: 403, Code: "codigo-novo-do-servidor"})).
+		decide(context.Background(), newRequestSpec().build(), Route{Operation: "submit"}, principal)
+	deny := &Evaluation{ProofStatus: "valid", PolicyStatus: "evaluated", RecommendedAction: "deny", ReasonCodes: []string{"u-secreto"}}
+	engineFor(t, cfg, answering(okResult(deny, 200))).
+		decide(context.Background(), newRequestSpec().build(), Route{Operation: "submit"}, principal)
+
+	want := []DecisionEvent{
+		{Operation: "submit", Outcome: "refused", Status: 401, Code: "proof-required"},
+		{Operation: "submit", Outcome: "verified", Status: 200, Code: ""},
+		{Operation: "submit", Outcome: "refused", Status: 403, Code: "other"},
+		{Operation: "submit", Outcome: "refused", Status: 403, Code: "other"},
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("%+v", seen)
+	}
+	for i := range want {
+		if seen[i] != want[i] {
+			t.Fatalf("evento %d: %+v, esperava %+v", i, seen[i], want[i])
+		}
+	}
+	if strings.Contains(fmt.Sprintf("%+v", seen), "secreto") {
+		t.Fatal("a métrica não leva sujeito, tenant nem reasonCode desconhecido")
+	}
+
+	cfg.OnDecision = func(DecisionEvent) { panic("metric") }
+	d := engineFor(t, cfg, never).decide(context.Background(), spec.build(), Route{Operation: "submit"}, principal)
+	if d.Proceed || d.StatusCode != 401 || d.Error == nil || d.Error.Code != "proof-required" {
+		t.Fatalf("a métrica não muda a decisão: %+v", d)
 	}
 }

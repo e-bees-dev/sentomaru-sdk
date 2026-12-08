@@ -132,4 +132,106 @@ public static class SentomaruServiceCollectionExtensions
         services.Configure<SentomaruWebObservationOptions>(configuration.GetSection(sectionName));
         return services.AddSentomaruWebObservation();
     }
+
+    /// <summary>
+    /// 4.28.0 (#587): registers multi-site web routing (<see cref="ISentomaruSiteRouter"/>), fail-open web policy evaluation
+    /// (<see cref="ISentomaruWebPolicyEvaluator"/>) and browser CSP report relay (<see cref="ISentomaruCspReportRelay"/>),
+    /// eliminating per-host HTTP client, rate-limiting and origin-routing boilerplate in multi-origin backends.
+    /// Register a custom <see cref="ISentomaruTelemetrySink"/> before or after to wire Prometheus/OpenTelemetry counters.
+    /// </summary>
+    public static IServiceCollection AddSentomaruWebSites(
+        this IServiceCollection services,
+        Action<SentomaruWebSitesOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var optionsBuilder = services.AddOptions<SentomaruWebSitesOptions>();
+        if (configure is not null) optionsBuilder.Configure(configure);
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ISentomaruTelemetrySink, NullSentomaruTelemetrySink>();
+        var httpBuilder = services.AddHttpClient(SentomaruSiteRouter.HttpClientName, (sp, client) =>
+        {
+            var opts = sp.GetRequiredService<IOptionsMonitor<SentomaruWebSitesOptions>>().CurrentValue;
+            if (opts.BaseAddress is not null) client.BaseAddress = opts.BaseAddress;
+            var longestMs = Math.Max(opts.PolicyTimeoutMilliseconds, opts.CspRelayTimeoutMilliseconds);
+            client.Timeout = TimeSpan.FromMilliseconds(Math.Clamp(longestMs, 100, 30_000) + 1000);
+        });
+        services.TryAddSingleton(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptionsMonitor<SentomaruWebSitesOptions>>().CurrentValue.CircuitBreaker;
+            return new SentomaruCircuitBreaker(opts, sp.GetRequiredService<TimeProvider>());
+        });
+        httpBuilder.AddHttpMessageHandler(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptionsMonitor<SentomaruWebSitesOptions>>().CurrentValue.CircuitBreaker;
+            return opts.Enabled
+                ? (DelegatingHandler)new SentomaruCircuitBreakerHandler(sp.GetRequiredService<SentomaruCircuitBreaker>())
+                : new PassThroughDelegatingHandler();
+        });
+        services.TryAddSingleton<ISentomaruSiteRouter, SentomaruSiteRouter>();
+        services.TryAddSingleton<ISentomaruWebPolicyEvaluator, SentomaruWebPolicyEvaluator>();
+        services.TryAddSingleton<ISentomaruCspReportRelay, SentomaruCspReportRelay>();
+        services.TryAddSingleton<ISentomaruWebSessionGuard, SentomaruWebSessionGuard>();
+        services.TryAddSingleton<ISentomaruWebLoginFraudReporter, SentomaruWebLoginFraudReporter>();
+        services.TryAddSingleton<ISentomaruPasskeyWitness, SentomaruPasskeyWitness>();
+        return services;
+    }
+
+    private sealed class PassThroughDelegatingHandler : DelegatingHandler { }
+
+    /// <summary>4.28.0 (#587): same as above, configured from an <see cref="IConfiguration"/> section (default <c>Sentomaru:WebSites</c>).</summary>
+    public static IServiceCollection AddSentomaruWebSites(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        string sectionName = SentomaruWebSitesOptions.DefaultSectionName)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        services.Configure<SentomaruWebSitesOptions>(configuration.GetSection(sectionName));
+        return services.AddSentomaruWebSites();
+    }
+
+    /// <summary>
+    /// 4.30.0 (#587): registers the built-in in-memory <see cref="ISentomaruSessionBindingStore"/> for
+    /// <see cref="SentomaruRequireIntegrityAttribute"/> and <see cref="SentomaruRequireIntegrityEndpointFilter"/>.
+    /// Register your own <see cref="ISentomaruSessionBindingStore"/> before calling this to use Redis/SQL instead.
+    /// </summary>
+    public static IServiceCollection AddSentomaruSessionBinding(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ISentomaruSessionBindingStore, SentomaruMemorySessionBindingStore>();
+        return services;
+    }
+
+    /// <summary>
+    /// 4.30.0 (#587): registers <typeparamref name="TStore"/> as <see cref="ISentomaruFraudOutcomeStore"/> and adds
+    /// <see cref="SentomaruFraudOutcomeDispatcher"/> as a hosted background service (opt-in via <c>Enabled = true</c>).
+    /// </summary>
+    public static IServiceCollection AddSentomaruFraudOutcomeDispatcher<TStore>(
+        this IServiceCollection services,
+        Action<SentomaruFraudOutcomeDispatcherOptions>? configure = null)
+        where TStore : class, ISentomaruFraudOutcomeStore
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var optionsBuilder = services.AddOptions<SentomaruFraudOutcomeDispatcherOptions>();
+        if (configure is not null) optionsBuilder.Configure(configure);
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ISentomaruTelemetrySink, NullSentomaruTelemetrySink>();
+        services.TryAddSingleton<ISentomaruFraudOutcomeStore, TStore>();
+        services.TryAddSingleton<SentomaruFraudOutcomeDispatcher>();
+        services.AddHostedService(sp => sp.GetRequiredService<SentomaruFraudOutcomeDispatcher>());
+        return services;
+    }
+
+    /// <summary>4.30.0 (#587): same as above, configured from an <see cref="IConfiguration"/> section (default <c>Sentomaru:FraudOutcomeDispatcher</c>).</summary>
+    public static IServiceCollection AddSentomaruFraudOutcomeDispatcher<TStore>(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        string sectionName = SentomaruFraudOutcomeDispatcherOptions.DefaultSectionName)
+        where TStore : class, ISentomaruFraudOutcomeStore
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        services.Configure<SentomaruFraudOutcomeDispatcherOptions>(configuration.GetSection(sectionName));
+        return services.AddSentomaruFraudOutcomeDispatcher<TStore>();
+    }
 }

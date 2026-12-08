@@ -1,7 +1,7 @@
 {
   "package": "com.ebees.sentomaru.unity",
   "contract": "hybrid-bridge-v1",
-  "androidSdk": "1.0.0-rc.1",
+  "androidSdk": "1.0.0-rc.2",
   "iosSdk": "ios-hybrid-core-text-bridge-1",
   "unityMinimum": "2022.3",
   "csharp": "9.0 / netstandard2.1"

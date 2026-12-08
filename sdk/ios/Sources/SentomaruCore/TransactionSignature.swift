@@ -11,11 +11,16 @@ import Foundation
 /// v2 (F1, contract section 2a) adds the signer's clock: `sentomaru-tx-v2`, nonce, `issuedAt` (Unix seconds UTC, 10 decimal
 /// digits), operation id, body digest. The server accepts it only within 5 minutes of its own clock and remembers the nonce for
 /// 11 minutes; v1 has no clock and a 25 h nonce memory.
-public enum TransactionSignatureVersion: Sendable { case v1, v2 }
+///
+/// v3 (plan 44 F4, contract section 2c) adds the hash of the summary the SDK showed (`TransactionSummary`): `sentomaru-tx-v3`,
+/// nonce, `issuedAt`, operation id, body digest, summary hash; the header carries the summary hash (never the summary).
+public enum TransactionSignatureVersion: Sendable { case v1, v2, v3 }
 
 public enum TransactionSignature {
     public static let version = "sentomaru-tx-v1"
     public static let version2 = "sentomaru-tx-v2"
+    public static let version3 = "sentomaru-tx-v3"
+    public static let summaryHashBytes = 32
     public static let nonceBytes = 16
     public static let signatureBytes = 64
 
@@ -28,6 +33,19 @@ public enum TransactionSignature {
     public static func message(nonce: Data, issuedAt: Int, operationId: String, body: Data) -> Data {
         Data((version2 + "\n" + base64URL(nonce) + "\n" + String(issuedAt) + "\n" + operationId + "\n"
               + base64URL(Data(SHA256.hash(data: body)))).utf8)
+    }
+
+    /// v3 signed bytes: the v2 lines under the v3 label, then the summary hash (base64url, no padding).
+    public static func message(nonce: Data, issuedAt: Int, operationId: String, body: Data, summaryHash: Data) -> Data {
+        Data((version3 + "\n" + base64URL(nonce) + "\n" + String(issuedAt) + "\n" + operationId + "\n"
+              + base64URL(Data(SHA256.hash(data: body))) + "\n" + base64URL(summaryHash)).utf8)
+    }
+
+    /// `sentomaru-tx-v3.<nonce>.<issuedAt>.<summaryHash>.<signature>`.
+    public static func headerValue(nonce: Data, issuedAt: Int, summaryHash: Data, signature: Data) -> String {
+        precondition(nonce.count == nonceBytes && signature.count == signatureBytes && summaryHash.count == summaryHashBytes
+                     && isValidIssuedAt(issuedAt), "tx signature sizes")
+        return version3 + "." + base64URL(nonce) + "." + String(issuedAt) + "." + base64URL(summaryHash) + "." + base64URL(signature)
     }
 
     public static func isValidIssuedAt(_ seconds: Int) -> Bool { seconds >= 1_000_000_000 && seconds <= 9_999_999_999 }
@@ -45,7 +63,8 @@ public enum TransactionSignature {
     }
 
     /// The exact shapes the server accepts: `\Asentomaru-tx-v1\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{86}\z` or
-    /// `\Asentomaru-tx-v2\.[A-Za-z0-9_-]{22}\.[0-9]{10}\.[A-Za-z0-9_-]{86}\z`.
+    /// `\Asentomaru-tx-v2\.[A-Za-z0-9_-]{22}\.[0-9]{10}\.[A-Za-z0-9_-]{86}\z` or
+    /// `\Asentomaru-tx-v3\.[A-Za-z0-9_-]{22}\.[0-9]{10}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{86}\z`.
     public static func isHeaderValue(_ value: String) -> Bool {
         let parts = value.utf8.split(separator: 0x2E, omittingEmptySubsequences: false)
         let name = parts.first.map { String(decoding: $0, as: UTF8.self) }
@@ -55,6 +74,11 @@ public enum TransactionSignature {
         if parts.count == 4, name == version2 {
             return parts[1].count == 22 && parts[2].count == 10 && parts[3].count == 86 && parts[1].allSatisfy(isURLSafe)
                 && parts[2].allSatisfy { $0 >= 0x30 && $0 <= 0x39 } && parts[3].allSatisfy(isURLSafe)
+        }
+        if parts.count == 5, name == version3 {
+            return parts[1].count == 22 && parts[2].count == 10 && parts[3].count == 43 && parts[4].count == 86
+                && parts[1].allSatisfy(isURLSafe) && parts[2].allSatisfy { $0 >= 0x30 && $0 <= 0x39 }
+                && parts[3].allSatisfy(isURLSafe) && parts[4].allSatisfy(isURLSafe)
         }
         return false
     }

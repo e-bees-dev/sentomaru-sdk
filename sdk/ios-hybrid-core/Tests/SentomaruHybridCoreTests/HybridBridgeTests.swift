@@ -227,6 +227,26 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         }
     }
 
+    // Plano 44: iOS has no overlay, injected-touch or known-malware detector. The core checks the screen id as Android does
+    // and answers success without doing anything; it works before `initialize` (no client is needed).
+    func testScreenMarksAndTheMalwareListAreAcceptedAndIgnored() async {
+        let b = bridge()
+        var reply = await call(b, "markScreen", ["screen": "checkout"])
+        XCTAssertEqual(reply.kind, .success)
+        reply = await call(b, "markScreen", ["screen": "checkout", "secure": false])
+        XCTAssertEqual(reply.kind, .success)
+        for bad: [String: Any] in [[:], ["screen": "Checkout!"], ["screen": String(repeating: "a", count: 33)], ["screen": 1]] {
+            reply = await call(b, "markScreen", bad)
+            XCTAssertEqual(reply, .failure("ConfigurationError"), "\(bad)")
+        }
+        reply = await call(b, "markScreen", ["screen": "checkout", "secure": "yes"])
+        XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
+        reply = await call(b, "unmarkScreen", ["screen": "checkout"])
+        XCTAssertEqual(reply.kind, .success)
+        reply = await call(b, "updateMalwareList", ["json": "{}", "publicKey": "AP8Q"])
+        XCTAssertEqual(reply.kind, .success)
+    }
+
     func testInitializeRefusesWhatAndroidRefuses() async {
         let b = bridge()
         for broken: (String, Any?) in [("organization", nil), ("organization", "  "), ("allowedHosts", [String]()),
@@ -651,6 +671,29 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         }
         reply = await call(b, "collectSignalsSnapshot", ["rasp": NSNumber(value: true)])
         XCTAssertEqual(reply.kind, .success)
+
+        // F-08 parity: optional `session` adds call_active last; anything but a bool is refused.
+        reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "session": true])
+        map = try XCTUnwrap(reply.value as? [String: Any])
+        let withSession = try XCTUnwrap(map["observations"] as? [[String: Any]])
+        XCTAssertEqual(withSession.count, 7)
+        XCTAssertEqual(withSession.last?["capabilityId"] as? String, "call_active")
+        reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "session": NSNumber(value: 1)])
+        XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
+
+        // Plano 44: optional `screen` adds screen_capture (UNSUPPORTED on iOS) and screen_shared before `session`'s
+        // call_active; `deviceThreat` (Android-only detectors) is ignored here; a `screen` that is not a bool is refused.
+        reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": true, "session": true,
+                                                         "deviceThreat": ["riskyAccessibilityPackages": ["com.example.tool"]]])
+        map = try XCTUnwrap(reply.value as? [String: Any])
+        let withScreen = try XCTUnwrap(map["observations"] as? [[String: Any]])
+        XCTAssertEqual(withScreen.count, 9)
+        XCTAssertEqual(withScreen.suffix(3).map { $0["capabilityId"] as? String }, ["screen_capture", "screen_shared", "call_active"])
+        XCTAssertEqual(withScreen[6]["state"] as? String, "unsupported")
+        reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": NSNull()])
+        XCTAssertEqual(((reply.value as? [String: Any])?["observations"] as? [Any])?.count, 6)
+        reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": "yes"])
+        XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
     }
 
     func testDetachDropsReplies() async throws {

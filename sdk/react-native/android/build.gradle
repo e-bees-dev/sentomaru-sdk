@@ -29,7 +29,7 @@ apply plugin: 'com.android.library'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 // Same single source as the Flutter plugin (the vendor's test sdk registry check keeps them equal).
-def sentomaruSdkVersion = "1.0.0-rc.1"
+def sentomaruSdkVersion = "1.0.0-rc.2"
 
 // The module reads two things that live next to it in the repository: the Maven repository built from sdk/android, and the bridge core
 // (sdk/hybrid-core). Both paths are taken from the REAL location of this folder (a link made by `npm i <checkout>/sdk/react-native`

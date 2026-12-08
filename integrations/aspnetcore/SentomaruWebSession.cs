@@ -23,6 +23,14 @@ public sealed record WebSessionKeyRequestDto
     [JsonPropertyName("publicKey")]
     public required string PublicKey { get; init; }
 
+    /// <summary>4.27.0: COSE algorithm for <c>keyOrigin = "passkey"</c> (-7 ES256 or -257 RS256); omitted for <c>webcrypto</c>.</summary>
+    [JsonPropertyName("coseAlgorithm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CoseAlgorithm { get; init; }
+
+    /// <summary>4.27.0: initial authenticator signature counter for <c>keyOrigin = "passkey"</c>; omitted for <c>webcrypto</c>.</summary>
+    [JsonPropertyName("signCount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? SignCount { get; init; }
+
     [JsonPropertyName("subjectRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SubjectRef { get; init; }
 }
@@ -102,6 +110,83 @@ public sealed record WebSessionProofResponseDto
     /// <summary>True only for <c>verified</c> with outcome <c>matched</c>.</summary>
     [JsonIgnore]
     public bool Matched => State == "verified" && Outcome == "matched";
+}
+
+/// <summary>4.27.0 (ExampleBackend#1791): answer of <c>POST web/passkey-challenges</c>: a single-use 32-byte WebAuthn challenge (base64url without padding).</summary>
+public sealed record WebPasskeyChallengeResponseDto
+{
+    [JsonPropertyName("challenge")]
+    public string? Challenge { get; init; }
+
+    [JsonPropertyName("expiresInSeconds")]
+    public int ExpiresInSeconds { get; init; }
+}
+
+/// <summary>
+/// 4.27.0 (ExampleBackend#1791, contracts/web/web-passkey-proof-v1.md): body of <c>POST web/passkey-proofs</c>. The backend forwards the relying party id,
+/// exact allowed origins (1 to 4) and the WebAuthn assertion bytes (base64 or base64url) returned by <c>navigator.credentials.get()</c>.
+/// </summary>
+public sealed record WebPasskeyProofRequestDto
+{
+    [JsonPropertyName("sessionRef")]
+    public required string SessionRef { get; init; }
+
+    [JsonPropertyName("rpId")]
+    public required string RpId { get; init; }
+
+    [JsonPropertyName("origins")]
+    public required IReadOnlyList<string> Origins { get; init; }
+
+    [JsonPropertyName("requireUserVerification")]
+    public bool RequireUserVerification { get; init; }
+
+    [JsonPropertyName("clientDataJson"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ClientDataJson { get; init; }
+
+    [JsonPropertyName("authenticatorData"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AuthenticatorData { get; init; }
+
+    [JsonPropertyName("signature"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Signature { get; init; }
+}
+
+/// <summary>4.27.0: answer of <c>POST web/passkey-proofs</c>. ALWAYS advisory; carries <see cref="UserVerified"/> from the authenticator UV flag.</summary>
+public sealed record WebPasskeyProofResponseDto
+{
+    [JsonPropertyName("advisory")]
+    public bool Advisory { get; init; }
+
+    [JsonPropertyName("userVerified")]
+    public bool UserVerified { get; init; }
+
+    [JsonPropertyName("state")]
+    public string? State { get; init; }
+
+    [JsonPropertyName("outcome")]
+    public string? Outcome { get; init; }
+
+    [JsonPropertyName("signals")]
+    public IReadOnlyList<WebSignalDto> Signals { get; init; } = [];
+
+    /// <summary>True only for <c>verified</c> with outcome <c>matched</c>.</summary>
+    [JsonIgnore]
+    public bool Matched => State == "verified" && Outcome == "matched";
+}
+
+/// <summary>4.27.0 (W-12, contracts/web/web-reauth-step-v1.md): answer of <c>POST web/reauth-checks</c>. ALWAYS advisory (<c>satisfied</c> or <c>required</c>).</summary>
+public sealed record WebReauthCheckResponseDto
+{
+    [JsonPropertyName("advisory")]
+    public bool Advisory { get; init; }
+
+    [JsonPropertyName("state")]
+    public string? State { get; init; }
+
+    [JsonPropertyName("ageSeconds")]
+    public long? AgeSeconds { get; init; }
+
+    [JsonIgnore]
+    public bool Satisfied => State == "satisfied";
 }
 
 /// <summary>4.25.0: helpers to build the session-proof body from the request the backend received and to carry its signals into the fraud evaluation.</summary>

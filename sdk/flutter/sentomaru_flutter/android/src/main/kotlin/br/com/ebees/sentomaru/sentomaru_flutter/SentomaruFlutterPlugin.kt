@@ -5,11 +5,14 @@ import android.os.Looper
 import br.com.ebees.sentomaru.core.SentomaruError
 import br.com.ebees.sentomaru.hybrid.BridgeCall
 import br.com.ebees.sentomaru.hybrid.BridgeResult
+import br.com.ebees.sentomaru.hybrid.DeviceThreatOptions
+import br.com.ebees.sentomaru.hybrid.ScreenMarks
 import br.com.ebees.sentomaru.hybrid.SentomaruBridge
 import br.com.ebees.sentomaru.sdk.ReattestationOutcome
 import br.com.ebees.sentomaru.sdk.SentomaruClient
 import br.com.ebees.sentomaru.signals.AndroidPlatformEnvironment
 import br.com.ebees.sentomaru.signals.CodeDigestCache
+import br.com.ebees.sentomaru.signals.MalwareListStore
 import br.com.ebees.sentomaru.signals.PlatformEnvironment
 import br.com.ebees.sentomaru.signals.SentomaruServerResponseEvent
 import br.com.ebees.sentomaru.signals.SentomaruSignalEvent
@@ -57,10 +60,19 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
     @Volatile internal var transaction: SentomaruFlutterTransaction? = null
     @Volatile private var activity: java.lang.ref.WeakReference<FragmentActivity>? = null
 
-    override fun onAttachedToActivity(binding: ActivityPluginBinding) { activity = java.lang.ref.WeakReference(binding.activity as? FragmentActivity) }
+    /**
+     * Plan 44: the screens Dart marks (touch monitors, `FLAG_SECURE`), on the attached Activity. The bridge core's
+     * [ScreenMarks], the same rules the hybrid layers use; one instance per plugin, as before.
+     */
+    internal val screens = ScreenMarks()
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        activity = java.lang.ref.WeakReference(binding.activity as? FragmentActivity)
+        screens.attach(binding.activity)
+    }
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = onAttachedToActivity(binding)
-    override fun onDetachedFromActivityForConfigChanges() { activity = null }
-    override fun onDetachedFromActivity() { activity = null }
+    override fun onDetachedFromActivityForConfigChanges() { activity = null; screens.detach() }
+    override fun onDetachedFromActivity() { activity = null; screens.detach() }
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         core.context = flutterPluginBinding.applicationContext
@@ -102,6 +114,9 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         offline?.takeIf { it.handles(call.method) }?.let { return it.onMethodCall(call, result) }
         transaction?.takeIf { it.handles(call.method) }?.let { return it.onMethodCall(call, result) }
         if (call.method == "scaffoldInfo") return result.success("sentomaru_flutter:0.0.1")
+        screenCall(screens, call.method, { call.argument<Any>(it) })?.let { reply ->
+            return reply.fold({ result.success(it) }, { result.error("ConfigurationError", it.message, null) })
+        }
         core.onMethodCall(FlutterCall(call), FlutterResult(result))
     }
 
@@ -118,6 +133,18 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
 
     /** The helpers of the bridge core under the names this plugin and its tests always had. */
     internal companion object {
+        /**
+         * Plan 44: `markScreen` (`screen`, `secure`), `unmarkScreen` (`screen`) and `updateMalwareList` (`json`,
+         * `publicKey`: X.509 SubjectPublicKeyInfo bytes). Null = not one of these methods. A refused argument or list is
+         * a failure with a fixed message (the app's configuration), never a signal state.
+         */
+        fun screenCall(
+            screens: ScreenMarks,
+            method: String,
+            arg: (String) -> Any?,
+            store: MalwareListStore = MalwareListStore.shared,
+        ): kotlin.Result<Any?>? = ScreenMarks.screenCall(screens, method, arg, store)
+
         /** D-15c: the EventChannel of [SentomaruSignalEvent]s and [SentomaruServerResponseEvent]s. */
         const val EVENT_CHANNEL = "sentomaru_flutter/signal_events"
         const val NOT_CONFIGURED = SentomaruBridge.NOT_CONFIGURED
@@ -130,7 +157,11 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
             expectedSignerDigests: List<String>? = null,
             env: PlatformEnvironment = AndroidPlatformEnvironment,
             codeDigests: CodeDigestCache = CodeDigestCache.shared,
-        ) = SentomaruBridge.signalsCollector(rasp, expectedSignerDigests, env, codeDigests)
+            session: Boolean = false,
+            deviceThreat: DeviceThreatOptions? = null,
+            screen: Boolean = false,
+        ) = SentomaruBridge.signalsCollector(rasp, expectedSignerDigests, env, codeDigests, session, deviceThreat, screen)
+        fun deviceThreatOptions(raw: Any?) = SentomaruBridge.deviceThreatOptions(raw)
         fun expectedSignerDigests(raw: Any?) = SentomaruBridge.expectedSignerDigests(raw)
         fun reattestationReplyOrError(run: () -> ReattestationOutcome) = SentomaruBridge.reattestationReplyOrError(run)
         fun reattestationReply(outcome: ReattestationOutcome) = SentomaruBridge.reattestationReply(outcome)

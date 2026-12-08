@@ -4,7 +4,7 @@ import { createSentomaru } from './bridge.ts';
 import { type CapacitorSentomaruPlugin, fromPlugin } from './native.ts';
 
 /** Fails closed at first use: on the web (no native plugin) Capacitor rejects with "not implemented" and the facade says ChannelError. */
-export const Sentomaru = createSentomaru(fromPlugin(registerPlugin<CapacitorSentomaruPlugin>('Sentomaru')));
+export const Sentomaru = createSentomaru(fromPlugin(registerPlugin<CapacitorSentomaruPlugin>('Sentomaru')), 'capacitor');
 
 export { createSentomaru } from './bridge.ts';
 export * from './types.ts';

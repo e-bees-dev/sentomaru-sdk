@@ -12,7 +12,7 @@ import java.util.Base64
  * fractional one stays a Double (the core refuses it where it wants an integer).
  */
 internal object BridgeValues {
-    private val BYTE_ARGUMENTS = setOf("body")
+    private val BYTE_ARGUMENTS = setOf("body", "publicKey") // plan 44: updateMalwareList's key
 
     /** The `args` object of a call as the core expects it; null or absent is empty. */
     fun arguments(raw: JSONObject?): Map<String, Any?> {

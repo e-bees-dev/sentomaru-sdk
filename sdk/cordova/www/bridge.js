@@ -20,7 +20,8 @@ const toBase64 = (bytes) => {
 };
 const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
-function createSentomaru(native) {
+// Plano 43, lacuna 8: `sdkWrapper` is the layer's own name (set by sentomaru.js, never by the app); absent = not declared.
+function createSentomaru(native, sdkWrapper) {
   async function call(method, args = {}) {
     try {
       return await native.call(method, args);
@@ -35,6 +36,7 @@ function createSentomaru(native) {
       playIntegrityCloudProjectNumber: o.playIntegrityCloudProjectNumber, renewalUrl: o.renewalUrl,
       reattestationChallengeUrl: o.reattestationChallengeUrl, reattestationSubmitUrl: o.reattestationSubmitUrl,
       reattestationMinIntervalSeconds: o.reattestationMinIntervalSeconds,
+      sdkWrapper,
     }),
     state: () => call('state'),
     reenrollmentReason: () => call('reenrollmentReason'),
@@ -46,7 +48,9 @@ function createSentomaru(native) {
     }),
     reset: () => call('reset'),
     collectSignals: () => call('collectSignals'),
-    collectSignalsSnapshot: (o = {}) => call('collectSignalsSnapshot', { rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests }),
+    collectSignalsSnapshot: (o = {}) => call('collectSignalsSnapshot', {
+      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests, session: o.session, screen: o.screen, deviceThreat: o.deviceThreat,
+    }),
     sessionId: () => call('sessionId'),
     renewSession: (expectedSessionId) => call('renewSession', { expectedSessionId }),
     reattestationDue: () => call('reattestationDue'),
@@ -55,6 +59,11 @@ function createSentomaru(native) {
     sealedConfigure: (o = {}) => call('sealedConfigure', { allowPlainFallback: o.allowPlainFallback, plainStringsKey: o.plainStringsKey }),
     sealedLoad: async (key) => fromBase64(await call('sealedLoad', { key })),
     sealedString: (key) => call('sealedString', { key }),
+    // Plano 44: Android marks the open screen (touches feed overlay, injected_touch and the BehaviorMonitor; `secure` absent = true
+    // adds FLAG_SECURE) and loads the signed list `known_malware` reads. iOS has none of these detectors: it checks the id and does nothing.
+    markScreen: (screen, secure) => call('markScreen', { screen, secure }),
+    unmarkScreen: (screen) => call('unmarkScreen', { screen }),
+    updateMalwareList: (json, publicKey) => call('updateMalwareList', { json, publicKey: toBase64(publicKey) }),
   };
 }
 

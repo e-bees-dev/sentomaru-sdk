@@ -207,14 +207,16 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
             guard let rasp = Self.flag(args["rasp"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
             let appIntegrity = !(args["expectedSignerDigests"] == nil || args["expectedSignerDigests"] is NSNull)
             guard let screen = Self.flag(args["screen"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
+            // F-08 parity: `session` adds `call_active` (CXCallObserver, catalog 1.22.0); absent = false.
+            guard let session = Self.flag(args["session"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
             if screen {
                 // D-27: `UIScreen` is read on the main thread only (off it the two screen ids are UNKNOWN/partial). The
                 // collection has a 135 ms deadline, so the main thread is held that long at most.
                 Task { @MainActor in
-                    send(.success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, screen: true))))
+                    send(.success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, screen: true, session: session))))
                 }
             } else {
-                collect(send) { .success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity))) }
+                collect(send) { .success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, session: session))) }
             }
         case "txKeyCreate", "txKeyCommit", "txKeyAbort", "txSign", "txIsEnrolled", "txDiscard":
             transaction(method, args, send)
@@ -330,6 +332,8 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
         case .noUserAuthentication: return "NO_USER_AUTHENTICATION"
         case .unavailable: return "UNAVAILABLE"
         case .signingFailed: return "SIGNING_FAILED"
+        case .invalidSummary: return "INVALID_SUMMARY"
+        case .screenCaptured: return "SCREEN_CAPTURED"
         }
     }
 
@@ -412,12 +416,20 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
             default: throw Invalid()
             }
         }
+        // Plano 43, lacuna 8: the wrapper layer names itself; absent = native, outside the closed list = ConfigurationError.
+        let wrapper: String?
+        switch args["sdkWrapper"] {
+        case nil, is NSNull: wrapper = nil
+        case let name as String: wrapper = name
+        default: throw Invalid()
+        }
         do {
             return try SentomaruConfig(organization: text("organization"), app: text("app"), environment: text("environment"),
                                        allowedHosts: hosts, enrollmentUrl: text("enrollmentUrl"),
                                        rotationGracePeriod: TimeInterval(graceDays) * 24 * 3600, renewalUrl: renewalUrl,
                                        declaredEnforce: try bool("declaredEnforce"),
-                                       declaredInstallationResponse: try bool("declaredInstallationResponse"))
+                                       declaredInstallationResponse: try bool("declaredInstallationResponse"),
+                                       wrapper: wrapper)
         } catch is Invalid {
             throw Invalid()
         } catch {

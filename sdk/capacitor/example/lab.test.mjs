@@ -407,7 +407,7 @@ test('o laboratorio nao monta o cabecalho: o facade monta e o valor vai em optio
   await core.createLab({ sdk: t.sdk, http: fakeHttp().http, config: CONFIG, sink: () => {} }).press('policy');
   const withSignals = t.calls.filter((c) => c.name === 'sign' && c.arg.optional && c.arg.optional['x-sentomaru-signals']);
   assert.ok(withSignals.length > 0);
-  for (const c of withSignals) assert.match(c.arg.optional['x-sentomaru-signals'], /^\{"catalogVersion":"1\.21\.0","collectedAt":"/);
+  for (const c of withSignals) assert.match(c.arg.optional['x-sentomaru-signals'], /^\{"catalogVersion":"1\.22\.0","collectedAt":"/);
   const bare = fakeSdk();
   delete bare.sdk.signalsHeader;
   const lines = [];
@@ -670,7 +670,7 @@ test('iOS do plugin: package.json aponta ios-bridge, o podspec tem o nome que o 
   }
 });
 
-// -------- versao: o lab anda junto com os plugins (1.0.0-rc.1) ------------------------------------------------------------------------
+// -------- versao: o lab anda junto com os plugins (1.0.0-rc.2) ------------------------------------------------------------------------
 test('os labs e os plugins hibridos tem a mesma versao; o que so aceita numero usa a base sem o sufixo rc', () => {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const version = JSON.parse(read('../package.json')).version;
@@ -695,6 +695,8 @@ test('o lab so chama metodos do contrato hybrid-bridge-v1 e a lista dos que ele 
   assert.deepEqual([...used].filter((n) => !names.includes(n)), [], 'o lab chama algo que o contrato nao tem');
   // sealed* e reattestIfDue ganharam botoes de "Utilitarios" (decisao do dono, 26/11), fora de E01-E15. `reattest` e chamado pelo evento E15 (fora da tabela de botoes).
   const fromEvents = ['reattest'];
+  // Plano 44: a marca de tela e a lista de malware entraram no contrato em 03/12; o lab ainda nao tem botao para elas (sem aparelho neste lote).
+  fromEvents.push('markScreen', 'unmarkScreen', 'updateMalwareList');
   assert.deepEqual(names.filter((n) => !used.has(n) && !fromEvents.includes(n)), [], 'metodo do contrato sem botao');
 });
 

@@ -46,6 +46,9 @@ public class AndroidNativeSentomaruTests
         ["strongBox"] = true, ["requiresHardware"] = false, ["method"] = "POST", ["targetUri"] = "https://api.example.test/x", ["operation"] = "op",
         ["body"] = new byte[] { 1, 2, 3 }, ["optional"] = new Dictionary<string, string> { ["a"] = "b" }, ["rasp"] = true,
         ["expectedSignerDigests"] = new List<string> { new string('a', 64) }, ["allowPlainFallback"] = false, ["plainStringsKey"] = "k", ["key"] = "asset", ["expectedSessionId"] = "sess-1",
+        ["secure"] = false, ["json"] = "{}", ["publicKey"] = new byte[] { 0, 255, 16 },
+        ["session"] = true, ["screen"] = true,
+        ["deviceThreat"] = new Dictionary<string, object?> { ["riskyAccessibilityPackages"] = new[] { "com.example.tool" }, ["knownInputMethodPackages"] = new[] { "com.example.ime" } },
     };
 
     private static Dictionary<string, object?> ArgsFor(Method m) => m.Args.ToDictionary(a => a, a => Sample[a]);
@@ -83,6 +86,22 @@ public class AndroidNativeSentomaruTests
             var keys = parsed.EnumerateObject().Select(p => p.Name).OrderBy(k => k, StringComparer.Ordinal);
             Assert.Equal(m.Args.OrderBy(a => a, StringComparer.Ordinal), keys);
         }
+    }
+
+    // Plano 44: deviceThreat crosses the text channel as the nested map the Android core decodes (SentomaruBridge.deviceThreatOptions).
+    [Fact]
+    public async Task DeviceThreatCrossesAsANestedJsonMapOfStringLists()
+    {
+        string? sentArgsJson = null;
+        var native = new AndroidNativeSentomaru((method, argsJson, timeoutMs) => { sentArgsJson = argsJson; return """{"value":{}}"""; });
+        await new SentomaruSdk(native).CollectSignalsSnapshotAsync(session: true, screen: false,
+            deviceThreat: new DeviceThreatSignals(new[] { "com.example.tool" }, Array.Empty<string>()));
+        var parsed = JsonDocument.Parse(sentArgsJson!).RootElement;
+        Assert.True(parsed.GetProperty("session").GetBoolean());
+        Assert.False(parsed.GetProperty("screen").GetBoolean());
+        var threat = parsed.GetProperty("deviceThreat");
+        Assert.Equal("com.example.tool", threat.GetProperty("riskyAccessibilityPackages")[0].GetString());
+        Assert.Equal(0, threat.GetProperty("knownInputMethodPackages").GetArrayLength());
     }
 
     [Fact]

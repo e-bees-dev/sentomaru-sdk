@@ -250,7 +250,10 @@ public final class EvaluationPipeline {
     private Decision record(String operation, Decision decision) {
         if (onDecision != null) {
             try {
-                onDecision.accept(new DecisionEvent(operation, decision.proceeds() ? decision.reason().value() : "refused", decision.statusCode()));
+                boolean proceeds = decision.proceeds();
+                // Só rótulos fechados: nunca sujeito, tenant, token, caminho ou corpo.
+                String code = proceeds ? null : DecisionEvent.closedCode(decision.error() == null ? null : decision.error().code());
+                onDecision.accept(new DecisionEvent(operation, proceeds ? decision.reason().value() : "refused", decision.statusCode(), code));
             } catch (RuntimeException ignored) {
                 // Métrica nunca muda a decisão.
             }

@@ -77,4 +77,11 @@ public final class SentomaruReactNativeModule: NSObject {
     public func sealedLoad(_ options: NSDictionary?, resolver: @escaping Resolve, rejecter: @escaping Reject) { dispatch("sealedLoad", options, resolver, rejecter) }
     @objc(sealedString:resolver:rejecter:)
     public func sealedString(_ options: NSDictionary?, resolver: @escaping Resolve, rejecter: @escaping Reject) { dispatch("sealedString", options, resolver, rejecter) }
+    // Plano 44: accepted and ignored by the iOS core (no screen-mark or known-malware detector on iOS).
+    @objc(markScreen:resolver:rejecter:)
+    public func markScreen(_ options: NSDictionary?, resolver: @escaping Resolve, rejecter: @escaping Reject) { dispatch("markScreen", options, resolver, rejecter) }
+    @objc(unmarkScreen:resolver:rejecter:)
+    public func unmarkScreen(_ options: NSDictionary?, resolver: @escaping Resolve, rejecter: @escaping Reject) { dispatch("unmarkScreen", options, resolver, rejecter) }
+    @objc(updateMalwareList:resolver:rejecter:)
+    public func updateMalwareList(_ options: NSDictionary?, resolver: @escaping Resolve, rejecter: @escaping Reject) { dispatch("updateMalwareList", options, resolver, rejecter) }
 }

@@ -36,7 +36,8 @@ public struct BridgeReply: @unchecked Sendable, Equatable {
 /// of `sdk/ios`, the iOS twin of the Android `sdk/hybrid-core` (`SentomaruBridge.kt`). One instance per native module;
 /// each platform's own plugin class (not part of this package) only decodes its framework's call into a method name
 /// and a `[String: Any]` map and forwards it to `handle`, then encodes the `BridgeReply` back. `scaffoldInfo` is
-/// Flutter-only (contract `flutterOnly`) and not implemented here.
+/// Flutter-only (contract `flutterOnly`) and not implemented here. `markScreen`, `unmarkScreen` and `updateMalwareList`
+/// (plano 44) are accepted and ignored: iOS has none of the detectors they feed.
 ///
 /// - `initialize`: `SentomaruClient.live(config:)` (Secure Enclave keys, data protection Keychain
 ///   `ThisDeviceOnly`, `DCAppAttestService`) and `SentomaruTransport` (allowlist, no redirect). `playIntegrityCloudProjectNumber`
@@ -223,11 +224,35 @@ public final class SentomaruHybridBridge: @unchecked Sendable {
         case "collectSignals":
             let signals = self.signals
             collect(send) { .success(Self.observationsReply(signals.snapshot().observations)) }
+        case "markScreen":
+            // Plano 44: iOS has none of the detectors a screen mark feeds (overlay, injected_touch); the id is checked as
+            // Android checks it, so an app gets the same refusal on both systems, and nothing else happens.
+            guard let id = args["screen"] as? String, id.range(of: "^[a-z_]{1,32}$", options: .regularExpression) != nil else {
+                return send(.failure(Self.configurationError))
+            }
+            guard Self.flag(args["secure"]) != nil else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
+            send(.success(nil))
+        case "unmarkScreen", "updateMalwareList":
+            // Plano 44: no iOS counterpart (no screen marks, no known_malware detector): accepted and ignored.
+            send(.success(nil))
         case "collectSignalsSnapshot":
             let signals = self.signals
             guard let rasp = Self.flag(args["rasp"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
             let appIntegrity = !(args["expectedSignerDigests"] == nil || args["expectedSignerDigests"] is NSNull)
-            collect(send) { .success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity))) }
+            // F-08 parity in the hybrids: optional `session` (absent = false) adds `call_active` (CXCallObserver).
+            guard let session = Self.flag(args["session"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
+            // Plano 44: optional `screen` (absent = false) adds screen_capture (UNSUPPORTED) and screen_shared. The
+            // Android-only `deviceThreat` is not read: iOS has none of those detectors.
+            guard let screen = Self.flag(args["screen"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
+            if screen {
+                // As the Flutter bridge (D-27): `UIScreen` is read on the main thread only (off it the two screen ids are
+                // UNKNOWN/partial). The collection has a 135 ms deadline, so the main thread is held that long at most.
+                Task { @MainActor in
+                    send(.success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, screen: true, session: session))))
+                }
+            } else {
+                collect(send) { .success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, session: session))) }
+            }
         default:
             // reattestationDue/reattestIfDue/reattest, sealedConfigure/sealedLoad/sealedString: no iOS SDK equivalent.
             send(.notImplemented)
@@ -325,12 +350,20 @@ public final class SentomaruHybridBridge: @unchecked Sendable {
             default: throw Invalid()
             }
         }
+        // Plano 43, lacuna 8: the wrapper layer names itself; absent = native, outside the closed list = ConfigurationError.
+        let wrapper: String?
+        switch args["sdkWrapper"] {
+        case nil, is NSNull: wrapper = nil
+        case let name as String: wrapper = name
+        default: throw Invalid()
+        }
         do {
             return try SentomaruConfig(organization: text("organization"), app: text("app"), environment: text("environment"),
                                        allowedHosts: hosts, enrollmentUrl: text("enrollmentUrl"),
                                        rotationGracePeriod: TimeInterval(graceDays) * 24 * 3600, renewalUrl: renewalUrl,
                                        declaredEnforce: try bool("declaredEnforce"),
-                                       declaredInstallationResponse: try bool("declaredInstallationResponse"))
+                                       declaredInstallationResponse: try bool("declaredInstallationResponse"),
+                                       wrapper: wrapper)
         } catch is Invalid {
             throw Invalid()
         } catch {

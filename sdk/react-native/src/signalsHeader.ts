@@ -7,7 +7,7 @@ import { SentomaruError, type SignalsSnapshot, type SnapshotOptions } from './ty
 
 export const SIGNALS_HEADER_NAME = 'x-sentomaru-signals';
 export const SIGNALS_HEADER_MAX = 4096;
-export const SIGNALS_CATALOG_VERSION = '1.21.0';
+export const SIGNALS_CATALOG_VERSION = '1.22.0';
 
 const WIRE_STATES: Record<string, string> = {
   detected: 'DETECTED',

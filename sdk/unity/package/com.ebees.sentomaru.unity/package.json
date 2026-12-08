@@ -1,7 +1,7 @@
 {
   "name": "com.ebees.sentomaru.unity",
   "displayName": "Sentomaru",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "unity": "2022.3",
   "description": "Sentomaru SDK for Unity (Android and iOS). A C# facade over the hybrid-bridge-v1 contract: initialize, enroll, sign, signals. Private distribution.",
   "documentationUrl": "Documentation~/index.md",

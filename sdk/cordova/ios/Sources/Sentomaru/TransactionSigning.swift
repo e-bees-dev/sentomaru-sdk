@@ -13,6 +13,11 @@ public enum TransactionError: Error, Equatable, Sendable {
     case noUserAuthentication // no passcode or no enrolled biometry on the device
     case unavailable          // no Secure Enclave
     case signingFailed
+    /// Plan 44 F4: a summary field is out of its format (the Sentomaru transaction-summary contract); nothing was shown or signed.
+    case invalidSummary
+    /// Plan 44 F4, RECOVERABLE: the screen was being recorded, mirrored or shared while the confirmation was open; nothing was
+    /// signed and no nonce was spent. Ask the person to stop the capture and try again.
+    case screenCaptured
 }
 
 /// Platform port for the transaction key (Android `TransactionKeySigner`): a P-256 key whose every use needs the person to
@@ -166,9 +171,9 @@ public struct TransactionSigner: Sendable {
 
     /// The header value. Shows the system prompt; cancelling is `TransactionError.cancelled` (recoverable, nothing spent).
     public func sign(operationId: String, body: Data, reason: String = TransactionSigner.defaultReason) async throws -> String {
-        guard operationId.utf8.count >= 16, operationId.utf8.count <= 64,
-              operationId.utf8.allSatisfy({ ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x61 && $0 <= 0x7A) || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x2D })
-        else { throw SentomaruError.invalidRequest(.HEADER_VALUE) }
+        guard Self.isOperationId(operationId) else { throw SentomaruError.invalidRequest(.HEADER_VALUE) }
+        // v3 needs a summary the person saw: only confirmAndSign makes it.
+        guard version != .v3 else { throw TransactionError.invalidSummary }
         let nonce = self.nonce()
         let issuedAt = now()
         // A clock before 2001 would not fit the 10 digits of v2: refuse to sign rather than send a header the server cannot read.
@@ -182,6 +187,35 @@ public struct TransactionSigner: Sendable {
         return version == .v1
             ? TransactionSignature.headerValue(nonce: nonce, signature: signature)
             : TransactionSignature.headerValue(nonce: nonce, issuedAt: issuedAt, signature: signature)
+    }
+
+    /// Plan 44 F4: shows `summary` on the SDK's own confirmation screen (`confirmation`), and only after the person confirms
+    /// there, signs a v3 header over the body AND the hash of the summary that was shown (Face ID or Touch ID through the
+    /// transaction key). The server rebuilds the summary from the body and refuses a body that says something else
+    /// (`401 tx-summary-mismatch`). Throws `invalidSummary` before showing anything, `cancelled` or `screenCaptured` (both
+    /// recoverable, nothing spent) from the screen, and the key errors of `sign`. The summary is never stored or sent.
+    public func confirmAndSign(operationId: String, body: Data, summary: TransactionSummary, confirmation: TransactionConfirming,
+                               reason: String = TransactionSigner.defaultReason) async throws -> String {
+        guard Self.isOperationId(operationId) else { throw SentomaruError.invalidRequest(.HEADER_VALUE) }
+        guard let shown = summary.normalized(), let summaryHash = shown.hash() else { throw TransactionError.invalidSummary }
+        switch await confirmation.confirm(shown) {
+        case .confirmed: break
+        case .cancelled: throw TransactionError.cancelled
+        case .screenCaptured: throw TransactionError.screenCaptured
+        }
+        let nonce = self.nonce()
+        let issuedAt = now()
+        guard TransactionSignature.isValidIssuedAt(issuedAt) else { throw TransactionError.signingFailed }
+        let message = TransactionSignature.message(nonce: nonce, issuedAt: issuedAt, operationId: operationId, body: body, summaryHash: summaryHash)
+        let (keys, alias) = (self.keys, self.alias)
+        let signature = try await Task.detached { try keys.sign(alias, message, reason: reason) }.value
+        guard signature.count == TransactionSignature.signatureBytes else { throw TransactionError.signingFailed }
+        return TransactionSignature.headerValue(nonce: nonce, issuedAt: issuedAt, summaryHash: summaryHash, signature: signature)
+    }
+
+    static func isOperationId(_ value: String) -> Bool {
+        value.utf8.count >= 16 && value.utf8.count <= 64 &&
+            value.utf8.allSatisfy { ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x61 && $0 <= 0x7A) || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x2D }
     }
 
     public func discard() {

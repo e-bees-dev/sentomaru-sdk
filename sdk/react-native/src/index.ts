@@ -13,7 +13,7 @@ export const Sentomaru = createSentomaru({
     if (!native) return Promise.reject({ code: 'NotInitialized', message: 'Sentomaru native module is not linked' });
     return native.call(method, args);
   },
-});
+}, 'react_native');
 
 export { createSentomaru } from './bridge.ts';
 export * from './types.ts';

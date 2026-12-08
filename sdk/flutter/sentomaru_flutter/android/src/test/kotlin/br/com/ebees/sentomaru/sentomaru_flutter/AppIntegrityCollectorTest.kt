@@ -77,6 +77,17 @@ class AppIntegrityCollectorTest {
         assertEquals(deadline, all.deadlineMs)
     }
 
+    @Test fun sessionAddsTheTwoSessionIdsLastAndTheirBudgetOnlyWithRasp() {
+        val only = SentomaruFlutterPlugin.signalsCollector(rasp = false, expectedSignerDigests = null, session = true)
+        assertEquals(SignalsCatalog.DEFAULT_CAPABILITY_IDS + SignalsCatalog.SESSION_CAPABILITY_IDS, only.detectors.map { it.capabilityId })
+        assertNull(only.deadlineMs) // the six frozen ones never get a deadline without rasp
+        val all = SentomaruFlutterPlugin.signalsCollector(rasp = true, expectedSignerDigests = emptyList(), session = true)
+        assertEquals(SignalsCatalog.DEFAULT_CAPABILITY_IDS + SignalsCatalog.RASP_CAPABILITY_IDS +
+            SignalsCatalog.APP_INTEGRITY_CAPABILITY_IDS + SignalsCatalog.SESSION_CAPABILITY_IDS, all.detectors.map { it.capabilityId })
+        assertEquals(SignalsCollector.RASP_DEADLINE_MS + SignalsCollector.APP_INTEGRITY_BUDGET_MS + SignalsCollector.SESSION_BUDGET_MS,
+            all.deadlineMs)
+    }
+
     @Test fun theChannelListIsReadStrictly() {
         assertNull(SentomaruFlutterPlugin.expectedSignerDigests(null))
         assertEquals(listOf(digest), SentomaruFlutterPlugin.expectedSignerDigests(listOf(digest)))

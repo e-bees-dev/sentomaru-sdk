@@ -36,7 +36,55 @@ interface SentomaruClient {
      * (the digests are never read), so the app-signer mismatch can only be provoked on Android. Client-observed and evadable, never a verdict.
      */
     suspend fun collectSignalsSnapshot(rasp: Boolean = false, expectedSignerDigests: List<String>? = null): SignalsSnapshot
+
+    /**
+     * Plano 44: the snapshot with the threat detectors as well (`hybrid-bridge-v1` `collectSignalsSnapshot` with `session`, `screen` and
+     * `deviceThreat`). The default body is the two-argument call, so an implementation outside this module that does not override it collects
+     * without the three; both clients of this module override it. See [SnapshotOptions].
+     */
+    suspend fun collectSignalsSnapshot(options: SnapshotOptions): SignalsSnapshot =
+        collectSignalsSnapshot(options.rasp, options.expectedSignerDigests)
+
+    /**
+     * Plano 44 (`hybrid-bridge-v1` `markScreen`): marks the open screen ([screen]: `[a-z_]{1,32}`, else `ConfigurationError`). On Android its
+     * touches then feed `overlay`, `injected_touch` and the BehaviorMonitor, and [secure] adds FLAG_SECURE; the app attaches its Activity with
+     * `attachSentomaruScreens` (Android only). iOS has none of these detectors: the id is checked and nothing else happens. The default body
+     * does nothing, so an implementation outside this module keeps compiling; both clients of this module override it.
+     */
+    suspend fun markScreen(screen: String, secure: Boolean = true) {}
+
+    /** Plano 44: removes the mark [markScreen] set. */
+    suspend fun unmarkScreen(screen: String) {}
+
+    /**
+     * Plano 44: loads the signed malware list `known_malware` reads (Android; ignored on iOS). [publicKey] is the X.509 SubjectPublicKeyInfo of
+     * the list's signing key. An invalid, unsigned or older list is `ConfigurationError` and the held one stays.
+     */
+    suspend fun updateMalwareList(json: String, publicKey: ByteArray) {}
 }
+
+/** Plano 44: the only screen-id shape that may reach a log, the same on every layer. */
+internal val SCREEN_ID = Regex("^[a-z_]{1,32}$")
+
+/**
+ * Plano 44: the options of [SentomaruClient.collectSignalsSnapshot]. [session] adds `location_mock` (Android) and `call_active` (Android and iOS);
+ * [screen] adds `screen_capture` and `screen_shared` (on iOS `screen_capture` comes back `unsupported`; on Android it counts only with the SDK's
+ * `ScreenShield` installed by the host); [deviceThreat] adds the Android threat detectors (`a11y_risk`, `overlay`, `ime_untrusted`,
+ * `synthetic_input`, `known_malware`) and is ignored on iOS, which has none of them. Client-observed and evadable, never a verdict.
+ */
+data class SnapshotOptions(
+    val rasp: Boolean = false,
+    val expectedSignerDigests: List<String>? = null,
+    val session: Boolean = false,
+    val screen: Boolean = false,
+    val deviceThreat: DeviceThreatSignals? = null,
+)
+
+/** Plano 44: the app's own package lists for the Android threat detectors. Package names stay in the app, never in a `detail`. */
+data class DeviceThreatSignals(
+    val riskyAccessibilityPackages: List<String> = emptyList(),
+    val knownInputMethodPackages: List<String> = emptyList(),
+)
 
 /** Android: the application Context. iOS (K3): an empty object. */
 expect class PlatformContext

@@ -27,7 +27,8 @@ const fromBase64 = (text: string): Uint8Array => {
   return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 };
 
-export function createSentomaru(native: NativeSentomaru) {
+/** Plano 43, lacuna 8: `sdkWrapper` is the layer's own name (set by its `index.ts`, never by the app); absent = not declared. */
+export function createSentomaru(native: NativeSentomaru, sdkWrapper?: 'react_native' | 'capacitor') {
   async function call<T>(method: string, args: Record<string, unknown> = {}): Promise<T> {
     try {
       return (await native.call(method, args)) as T;
@@ -43,6 +44,7 @@ export function createSentomaru(native: NativeSentomaru) {
       playIntegrityCloudProjectNumber: o.playIntegrityCloudProjectNumber, renewalUrl: o.renewalUrl,
       reattestationChallengeUrl: o.reattestationChallengeUrl, reattestationSubmitUrl: o.reattestationSubmitUrl,
       reattestationMinIntervalSeconds: o.reattestationMinIntervalSeconds,
+      sdkWrapper,
     }),
     state: () => call<string>('state'),
     reenrollmentReason: () => call<string | null>('reenrollmentReason'),
@@ -55,7 +57,7 @@ export function createSentomaru(native: NativeSentomaru) {
     reset: () => call<void>('reset'),
     collectSignals: () => call<SignalObservation[]>('collectSignals'),
     collectSignalsSnapshot: (o: SnapshotOptions = {}) => call<SignalsSnapshot>('collectSignalsSnapshot', {
-      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests,
+      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests, session: o.session, screen: o.screen, deviceThreat: o.deviceThreat,
     }),
     sessionId: () => call<string | null>('sessionId'),
     renewSession: (expectedSessionId?: string) => call<string>('renewSession', { expectedSessionId }),
@@ -67,6 +69,11 @@ export function createSentomaru(native: NativeSentomaru) {
     }),
     sealedLoad: async (key: string) => fromBase64(await call<string>('sealedLoad', { key })),
     sealedString: (key: string) => call<string>('sealedString', { key }),
+    // Plano 44: Android marks the open screen (touches feed overlay, injected_touch and the BehaviorMonitor; `secure` absent = true
+    // adds FLAG_SECURE) and loads the signed list `known_malware` reads. iOS has none of these detectors: it checks the id and does nothing.
+    markScreen: (screen: string, secure?: boolean) => call<void>('markScreen', { screen, secure }),
+    unmarkScreen: (screen: string) => call<void>('unmarkScreen', { screen }),
+    updateMalwareList: (json: string, publicKey: Uint8Array) => call<void>('updateMalwareList', { json, publicKey: toBase64(publicKey) }),
   };
 }
 
