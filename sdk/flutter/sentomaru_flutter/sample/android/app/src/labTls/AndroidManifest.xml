@@ -3,5 +3,8 @@
      repeats INTERNET. The release variant never reads this file. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Prova #507 (geofencing): só o APK de laboratório declara; o SDK nunca declara nem pede. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <application android:networkSecurityConfig="@xml/sentomaru_lab_network_security_config"/>
 </manifest>

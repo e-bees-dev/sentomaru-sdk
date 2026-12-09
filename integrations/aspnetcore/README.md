@@ -52,6 +52,281 @@ do `HttpClient` também para a inscrição. Os dois têm teto de 5 min, conferid
 
 `DeviceAssuranceLevel.Observe` (antigo `DeviceTrustLevel.Observe`/`RuntimeTrust`) é **só telemetria e não oferece proteção**: a action sempre roda; se houver prova ela é avaliada e o veredito vai para o log. Nunca é padrão (`ZeroTrust` é); declare-o explicitamente só em operações conscientemente desprotegidas. `Enabled: false` desliga a verificação: em `Development` com aviso; fora dele só com `DisabledAcknowledged: true` (log Error), caso contrário o host não sobe e, se a validação for contornada, o filtro responde 503.
 
+## Alerta do disjuntor (`OnOpened`, Plano 46 / W-B15, #607)
+
+`SentomaruCircuitBreakerOptions.OnOpened` é chamado quando o disjuntor abre, com o instante da abertura. **O SDK não envia alerta a ITSM nenhum:** o destino é do host. Ligue o callback ao alerta que o host já usa, por exemplo uma métrica que o seu alertador lê. Mantenha o callback rápido e sem exceção: ele roda dentro da chamada que abriu o disjuntor. Sem callback, o disjuntor funciona igual e só não avisa.
+
+```csharp
+var opened = new Meter("Meu.Host").CreateCounter<long>("sentomaru_breaker_opened");
+builder.Services.AddSentomaruWebSites(o =>
+{
+    o.CircuitBreaker.Enabled = true;
+    o.CircuitBreaker.OnOpened = _ => opened.Add(1);
+});
+```
+
+## Próxima versão (número na montagem do lote): verificador do recibo de presença fora do servidor (Plano 46 / W-B03, #636; só acréscimos)
+
+O recibo de presença (`WebPresenceReceiptDto`, schema `sentomaru-web-presence-receipt/2`) passa a ser conferido no backend do consumidor, só com a chave pública publicada do Trust:
+
+```csharp
+// PEM de /.well-known/sentomaru-trust-keys/keys/{receipt.KeyId}.pub, buscado uma vez e fixado (pinned) na configuração
+bool ok = SentomaruWebPresence.VerifyReceipt(receipt, publishedPem)
+    && SentomaruWebPresence.ReceiptMatches(receipt, "acme/web/prd", subjectRef, "document_sign", operationId, digest)
+    && DateTimeOffset.FromUnixTimeSeconds(receipt.VerifiedAt) > DateTimeOffset.UtcNow.AddMinutes(-5);   // janela sua
+```
+
+- `VerifyReceipt(receipt, string pem)`, `VerifyReceipt(receipt, ReadOnlySpan<byte> spki)` e `VerifyReceipt(receipt, Func<string, string?> publishedPem)` (catálogo por nome: só a chave do `keyId` do próprio recibo conta). ECDSA P-256 SHA-256, assinatura IEEE P1363; qualquer outra coisa é `false`, nunca exceção.
+- `ReceiptMessage(receipt)`: os bytes assinados (doze linhas separadas por LF), null quando um membro sai do formato.
+- O verificador não lê o relógio nem sabe qual operação você esperava: a janela de `VerifiedAt` e `ReceiptMatches` são do consumidor.
+- Vetores compartilhados com o verificador do servidor: `contracts/web/web-presence-receipt-vectors-v1.json` (`WebPresenceReceiptVectorsTests`).
+
+## 4.44.1: prazo da política web vencido conta como `timeout` (correção)
+
+O avaliador da política web e o cliente armam o mesmo prazo por chamada. Com o pool de threads disputado, o do cliente podia
+disparar primeiro e a avaliação voltava como `http_error` (503). Agora, se o prazo do avaliador já passou, o resultado é
+`timeout`, com o mesmo `FailClosedTriggered` de antes. Nada mais muda.
+
+## 4.44.0: `challengeKind: "app_update"` (só acréscimo)
+Quando o veredito é `challenge`, sem tipo próprio, e os motivos trazem `APP_BUILD_OUTDATED` (regra `appBuild` da política), a resposta continua 401 `challenge-required` e passa a levar `challengeKind: "app_update"`. SDK anterior trata como desafio genérico. No `deny` nada muda: o código já é o primeiro motivo.
+
+## 4.43.0: prazo próprio das chamadas do guarda de sessão web (só acréscimos)
+
+ExampleBackend#1837 (w191). O cliente de cada site usa `PolicyTimeoutMilliseconds` como prazo de toda chamada, então a conferência da prova de sessão
+(`SentomaruWebSessionGuard.VerifyProofAsync`) era cortada no prazo da política mesmo quando o token de quem chamou aceitava esperar mais.
+
+- **`SentomaruWebSitesOptions.SessionGuardTimeoutMilliseconds`** (`int?`, padrão `null`; 100 a 30000): prazo das quatro chamadas do guarda
+  (`web/session-keys` POST e DELETE, `web/session-nonces`, `web/session-proofs`), por chamada (um `CancellationTokenSource` ligado ao token de
+  quem chamou). O `HttpClient.Timeout` do cliente do site passa a cobrir o maior prazo mais 1 s, então nunca corta antes.
+- As chamadas da política web (`web/evaluations`) continuam em `PolicyTimeoutMilliseconds`; o token de quem chamou continua cancelando antes.
+- O estouro do prazo dá o mesmo resultado e a mesma métrica de antes (`ExceptionType` `TimeoutException`, `proof_error` no
+  `OnWebSessionProof`). `null` mantém exatamente o comportamento da 4.42.0. O ExampleBackend usa política 1000 ms e prova 1500 ms.
+- **Prova:** `WebSessionGuardTimeoutTests` (null corta em 1000; 1500 deixa passar uma prova de 1200 ms e corta em 1500; a política segue
+  cortando em 1000; nonce também; o token de quem chamou cancela antes).
+
+## 4.42.0: ASN da borda na avaliação web (só acréscimos)
+
+Plano 46 / W-B12 (w191). Contrato `contracts/web/web-evaluation-v2.md`, adendo `asn`.
+
+- **`SentomaruEdgeWebSignalOptions.SendAsn`** (padrão `false`): com a borda confiável (o mesmo `X-Sentomaru-Edge-Auth` e provedor de `AddSentomaruEdgeWebSignals`), `EvaluateWithEdgeSignalsAsync` manda o `X-Sentomaru-Edge-ASN` como membro `asn` da avaliação (1 a 4294967295; `AS` na frente é aceito; ausente, repetido ou fora do formato não vai). A lista `DatacenterAsns` não entra nisso: o servidor compara com a lista dele.
+- Só vai para site com `AcceptEnforce` (contrato v2). O cliente (`EvaluateWebAsync`) tira o membro de toda chamada v1 e de valor fora do intervalo. Ligue só para escopo cujo servidor tem `SENTOMARU_WEB_ASN_MATCH` ligada, fora de produção; outro servidor recusa o corpo inteiro (400 `web-evaluation-format`) e a avaliação cai no fail-open.
+- A resposta traz `AsnDatacenter` (`Declared`, `ServerMatched`, `ListVersion`): `ServerMatched` é o ASN declarado encontrado na lista do servidor, **nunca verificação** da rede do visitante; só observe, não muda a recomendação.
+- `ISentomaruWebPolicyEvaluator.EvaluateAsync(origin, operation, signals, asn, ct)`: sobrecarga nova com implementação padrão que ignora o ASN (implementações próprias continuam compilando). `SentomaruEdgeSignals.ReadAsn(headers, options)` lê o valor.
+- **Prova:** `WebEvaluationAsnAdapterTests`, sobre os casos neutros `webEvaluationAsn` de `contracts/sdk/web-anti-ato-vectors-v1.json` (os mesmos do porte Node), e o corpo montado lido pelo parser do servidor.
+
+## 4.41.0: desafio, registro e supressão do DBSC (só acréscimos)
+
+Plano 46 / W-B04 (#603, #631). Contrato `contracts/web/web-dbsc-v1.md`. Até a 4.40.0 o adaptador só tinha a renovação; o consumidor que quisesse registrar uma sessão DBSC chamava as outras rotas por HTTP cru.
+
+- **`IssueWebDbscChallengeAsync(sessionRef)`**: `POST web/dbsc/challenges`. Devolve `WebDbscChallengeResponseDto` (`Challenge`, `ExpiresAt`; uso único, 5 minutos, no máximo 4 pendentes por sessão). O consumidor põe o desafio no `Secure-Session-Registration` (login) ou no `Secure-Session-Challenge` (renovação sem prova).
+- **`RegisterWebDbscSessionAsync(WebDbscRegistrationRequestDto)`**: `POST web/dbsc/registrations`, com `SessionRef`, `Jwt` (o JWT de registro que o navegador mandou, com a chave pública) e `Audience` (a URL em que o backend o recebeu). O estado volta `registered`, `same` ou `refused`, com `Reason` fechado.
+- **`DeleteWebDbscSessionAsync(sessionRef)`**: `DELETE web/dbsc/sessions/{sessionRef}` (logout ou supressão). `true` quando apagou; `404 web-session-key-unknown` quando não havia sessão.
+- Uma resposta fora do contrato vira `502 invalid-response`. Com `SENTOMARU_WEB_DBSC_ENABLED` desligada, as três respondem `404 web-dbsc-off`. A implementação padrão da interface responde `501 not-implemented`.
+- **Prova:** `WebDbscTests.The_adapter_runs_challenge_registration_refresh_and_delete_against_the_real_routes` roda o adaptador contra as rotas reais, com tokens assinados no teste. O teste faz desafio, registro, renovação `verified`, a mesma renovação de novo (`unknown-challenge`, com `WEB_DBSC_BINDING_DOWNGRADE` `DETECTED`) e a supressão. `WebSessionAdapterTests` confere os corpos contra os leitores estritos do servidor. A prova em navegador real ainda não foi feita.
+
+## 4.40.0: ExampleBackend#1837, segunda rodada (só acréscimos)
+
+Os três pedidos da conferência do ExampleBackend com a 4.39.0. Os padrões mantêm o comportamento da 4.39.0.
+
+1. **Janela própria da prova de sessão.** `SessionProofMaxPerMinutePerSite`:
+   - `null` (padrão): a prova usa o `MaxPerMinutePerSite`, como na 4.39.0.
+   - `0`: desliga a janela por minuto da prova. Fica só o `MaxConcurrentPerSite`, se configurado.
+   - Valor positivo: janela própria da prova.
+
+   O valor é lido quando o limitador do site é criado. A política e o login continuam no `MaxPerMinutePerSite`.
+2. **Exceção distinguível.**
+   - `WebSessionGuardOutcome.ExceptionType` traz o nome do tipo da exceção (por exemplo `HttpRequestException`), sem mensagem nem pilha. Vale em registro, remoção, nonce e prova, e é `null` quando houve resposta.
+   - Com `SessionGuardExceptionOutcome = true`, o `Outcome` dessas chamadas passa a `exception`. Sem a opção, fica o da 4.39.0: `store-unavailable` ou `internal-error`, quando o cliente HTTP capturou a exceção, e `error`, quando ela escapou na guarda.
+   - Uma resposta sem corpo ou com corpo ilegível **não** é exceção.
+   - O mesmo nome sai em `SentomaruClientResult.ExceptionType` para as rotas de sessão web.
+   - Assim o host pode gravar o aviso no nível dele (por exemplo `LogWarning` só com o tipo), e o SDK continua em `LogDebug`.
+3. **`keyOrigin` no registro da chave.** O servidor **exige** o campo: `POST …/web/session-keys` sem `keyOrigin` é recusado com 400 (`WebSessionRouteInput.ParseKey`). Ausência e `"webcrypto"` **não** são tratadas do mesmo jeito. O `RegisterKeyAsync` manda `"webcrypto"` por padrão, que é o valor certo para a chave do `@ebees/sentomaru-web`, e a passkey manda `"passkey"`. Nada muda no SDK; um teste fixa os dois lados.
+
+**Compatibilidade.** Só acréscimos: duas propriedades de opção, uma propriedade `init` no `WebSessionGuardOutcome` e outra no `SentomaruClientResult`. Os padrões repetem a 4.39.0.
+
+## 4.39.0: ExampleBackend#1837 (acréscimos; ajustes de privacidade do cliente HTTP ligados)
+
+### ExampleBackend#1837
+
+O que faltava para o ExampleBackend trocar o código próprio de prova de sessão, de fraude de login e PIX web e de passkey pelo do SDK sem mudar o
+comportamento em produção. Tudo é opcional e o padrão é o comportamento da 4.38.0, menos os ajustes de privacidade do cliente HTTP (item 4),
+que vêm ligados.
+
+1. **Prova de sessão (`ISentomaruWebSessionGuard`).**
+   - `SessionProofPolicySignals` escolhe o que vai à política web:
+     - `All` (padrão): todos os sinais, como antes;
+     - `Contract`: só `WEB_SESSION_KEY_MISSING`, `WEB_COOKIE_REPLAY_NO_PROOF` e `WEB_SESSION_KEY_NEW_FOR_ACCOUNT`, e só em `DETECTED`,
+       `NOT_DETECTED` ou `UNKNOWN`;
+     - `None`: nada; o host lê `WebSessionGuardOutcome.Signals` e decide.
+   - `WebSessionGuardOutcome.Signals` traz sempre o que a checagem devolveu, sem filtro.
+   - Com `All`, um único estado fora do catálogo faz o avaliador de política pular a avaliação inteira, porque o servidor recusaria o corpo.
+     Já era assim; `Contract` evita.
+   - `MaxConcurrentPerSite` (0 = desligado, o padrão) limita as chamadas em voo por site, ao lado de `MaxPerMinutePerSite`. A chamada acima
+     do limite é descartada (`dropped`), nunca enfileirada.
+2. **Fraude de login e PIX web (`ISentomaruWebLoginFraudReporter`).**
+   - `ReportLoginAsync(SentomaruWebLoginReport)` e `ObserveLogin(SentomaruWebLoginReport)` aceitam `IpAddress` e `ClientUserAgent`, que
+     passam pela mesma validação de `SentomaruFraud.WithSessionSignals`:
+     - endereço que não é IPv4 ou IPv6 literal sai fora;
+     - user agent com caractere de controle sai fora;
+     - user agent acima de 512 caracteres é cortado no limite.
+
+     A avaliação nunca se perde num 400 por isso. Sem os dois campos, o corpo é idêntico ao da forma posicional (teste).
+   - `LoginFraudTimeoutMilliseconds` (0 = desligado, o padrão) dá prazo próprio a cada relato, também ao `ObserveLogin`, que roda sem token
+     do chamador. Passado o prazo, o resultado é `timeout`.
+   - `FraudOperationGates` por site: uma operação listada (por exemplo `"pix_payment": true`) liga ou desliga pelo próprio valor, seja qual
+     for o `LoginFraudEnabled`. A não listada segue o `LoginFraudEnabled`, como antes.
+   - `MaxConcurrentPerSite` vale também aqui, com limitador próprio.
+3. **Passkey (`ISentomaruPasskeyWitness`).** `RemoveCredentialEverywhereAsync(credentialRef, rpId)` remove a credencial quando não há origem.
+   - Alcança todos os sites com `PasskeyEnabled` cujo rpId confere: o `RpId` configurado no site ou, sem ele, o host de uma das origens
+     ou um sufixo registrável dele. Com `rpId` nulo, alcança todos os sites com `PasskeyEnabled`.
+   - Faz uma chamada por escopo do Sentomaru.
+   - O resultado é `removed`, `partial`, o primeiro código de erro ou `disabled` (nenhum site).
+4. **Privacidade do cliente `Sentomaru.AspNetCore.WebSites` (ligado por padrão).**
+   - O log padrão do `IHttpClientFactory` sai desse cliente. Ele gravava o endereço, e em `DELETE web/session-keys/{sessionRef}` o endereço
+     leva a referência da sessão.
+   - Redirecionamento não é seguido (`AllowAutoRedirect = false`): a credencial de workload não vai a outro endereço.
+   - A resposta é limitada por `MaxResponseBytes` (1 MiB por padrão, de 4 KiB a 16 MiB); acima disso a chamada falha e cada componente
+     segue aberto (fail-open).
+
+**Compatibilidade.**
+- Só acréscimos na API pública: membros novos de interface têm implementação padrão, e os membros novos dos registros são propriedades
+  `init`.
+- Quem implementa `ISentomaruWebLoginFraudReporter` por conta própria recebe a forma nova encaminhada à antiga, sem `IpAddress` e
+  `ClientUserAgent`. Quem implementa `ISentomaruPasskeyWitness` recebe `501 not-implemented` na remoção por rpId. Quem implementa
+  `ISentomaruSiteRouter` recebe lista vazia em `ResolveAll`.
+- O que muda sem opção é o item 4:
+  - quem dependia do log do `IHttpClientFactory` para esse nome pode religá-lo com
+    `services.AddHttpClient("Sentomaru.AspNetCore.WebSites").AddDefaultLogger()`, sabendo que ele grava a referência da sessão;
+  - quem troca o handler primário desse nome precisa manter `AllowAutoRedirect = false`.
+
+## 4.38.0: repasse do Web Bot Auth e guardrail de LLM/MCP com chamador real (acréscimos e mudanças de comportamento)
+
+Duas entradas nesta versão: `SentomaruWeb.WithBotAuth` (W-B16, #609, opt-in) e o middleware do guardrail de LLM/MCP (`AddSentomaruLlmGuardrails`, `UseSentomaruLlmGuardrails`, `WithSentomaruLlmGuardrails`; achado 15).
+
+### Repasse do Web Bot Auth (RFC 9421) na avaliação web (só acréscimo, opt-in)
+
+Plano 46 / W-B16 (#609). `SentomaruWeb.WithBotAuth(request, agentRequest)` põe em `WebEvaluationRequestDto.BotAuth` o `Host` (em minúsculas) e os cabeçalhos `Signature-Agent`, `Signature-Input` e `Signature` da requisição do agente, para o **servidor** conferir a assinatura. Cabeçalho ausente, repetido ou fora do formato e tamanho que o servidor aceita: o pedido volta igual, sem `botAuth`. `Signature-Input` vai até 512 caracteres (#634: a assinatura do rascunho com `nonce` de 64 bytes passa de 256), `Signature-Agent` até 256 e `Signature` até 600. Sem chamar o método nada muda (o membro sai omitido).
+
+- **Só em laboratório ou HML, com o interruptor do servidor ligado.** O servidor só aceita `botAuth` com `SENTOMARU_WEB_BOT_AUTH=true` e diretório de chaves configurado, e **nunca** em escopo de produção. Fora disso ele recusa o corpo inteiro (`400 web-evaluation-format`) e a avaliação se perde: chame o método só para esses escopos.
+- **Agente verificado é agente, nunca humano.** O resultado volta como `WEB_BOT_AUTH_VERIFIED` (`DETECTED` ou `NOT_DETECTED`), só observe; a resposta continua consultiva.
+- O adaptador não verifica assinatura nem guarda nada do agente.
+
+### Guardrail de LLM/MCP com chamador real
+
+Plano 46, achado 15 / W-B16. O `SentomaruLlmGuardrailEngine` (4.32.0) não tinha chamador. Agora tem registro, middleware e marca por rota:
+
+```csharp
+builder.Services.AddSentomaruLlmGuardrails(builder.Configuration.GetSection("Sentomaru:LlmGuardrails"));
+var app = builder.Build();
+app.UseSentomaruLlmGuardrails();                      // antes dos endpoints; o roteamento do WebApplication já vem antes
+app.MapPost("/copiloto", (PedidoDto p) => ...).WithSentomaruLlmGuardrails();
+app.MapPost("/mcp", ...).WithSentomaruLlmGuardrails(SentomaruLlmGuardrailKind.McpToolCall);
+```
+
+- **Antes do model binding:** o middleware lê o corpo (JSON em qualquer profundidade, ou `text/plain`), marca e mascara. Com
+  `RewriteBody` (padrão), o handler recebe o corpo **já mascarado**: o dado pessoal não chega ao código que chama o LLM. O resultado
+  fica em `HttpContext.Items[SentomaruLlmGuardrailMiddleware.ResultItem]`.
+- **`Enforce = false` (padrão): observa.** Mascara e marca, nunca bloqueia. Com `Enforce = true` recusa:
+  - 422 `llm-guardrail-blocked` em injeção suspeita, em ferramenta MCP fora de `AllowedMcpTools`, em JSON inválido ou fundo demais;
+  - 413 `llm-guardrail-body-limit` acima de `MaxBodyBytes` (64 KiB por padrão, no máximo 1 MiB);
+  - 415 `llm-guardrail-content-type` em tipo de conteúdo que não é JSON nem texto.
+
+  A recusa leva só os códigos, nunca o texto. O log também leva só os códigos.
+- **MCP:** em JSON-RPC `tools/call`, confere o nome contra a lista e percorre os `arguments` inteiros (objetos, listas, números),
+  devolvendo ao handler o pedido com os argumentos mascarados. Os outros métodos passam sem mudança.
+- **Novos na API:** `InspectJson(JsonElement)`, `EvaluateMcpToolCall(string, JsonElement, …)` (a forma com `Dictionary<string,string>`
+  continua) e `LooksLikeInjection`. Padrões de injeção em português do Brasil, além dos de inglês.
+- **Mascaramento conservador, como antes:** todo número no formato de CPF ou de CNPJ é mascarado, porque um documento real digitado
+  errado continua sendo dado pessoal. O dígito verificador só classifica o achado: `pii_cpf_redacted` (válido) ou
+  `pii_cpf_shape_redacted` (só o formato), e o mesmo para CNPJ. CPF, CNPJ e cartão enviados como número JSON também são mascarados.
+  O formato pega também outros números de 11 ou 14 dígitos (um celular sem pontuação, por exemplo): é o custo do lado conservador.
+
+**Limites, sem rodeio:** é lista de padrões, não modelo nem detector. Não pega injeção reescrita, indireta (num documento ou página
+que o LLM lê), codificada, partida em campos ou em outro idioma. Só mascara CPF, CNPJ, e-mail e cartão; nome, endereço, telefone e
+dado pessoal em texto livre passam. Resultado limpo quer dizer "nenhum padrão da lista", nunca "seguro". Não é sinal do Sentomaru e
+não entra no Nível de Garantia.
+
+**Casos compartilhados (W-B17):** o comportamento do motor está em `contracts/sdk/llm-guardrail-vectors-v1.json` (entradas, veredito,
+achados e texto mascarado, gerados executando este motor). `SentomaruLlmGuardrailTests` lê o arquivo, e os portes Node
+(`integrations/node`) e Python (`integrations/python`) leem o mesmo; mudar o motor sem regenerar os casos falha os três.
+
+### Presença transacional web (Plano 46 / W-B03, #626; só acréscimos)
+
+O adaptador só repassa; quem verifica a cerimônia WebAuthn e assina o recibo é o servidor. As rotas do servidor estão atrás de uma flag desligada (`404 web-presence-off`).
+
+```csharp
+var regChallenge = await client.CreatePresenceRegistrationChallengeAsync(subjectRef, ct);       // POST …/web/presence-credentials/challenges
+// a página roda createPresenceCredential (@ebees/sentomaru-web/presence) e devolve rpId, credentialId, clientDataJson, attestationObject
+var registered = await client.RegisterPresenceCredentialAsync(new WebPresenceRegistrationRequestDto
+{ SubjectRef = subjectRef, RpId = "shop.example.test", Origins = ["https://shop.example.test"], /* membros da página */ }, ct);   // 422: AttestationReason = slug
+
+var digest = SentomaruWebPresence.PayloadDigest(bytesQueSeraoExecutados);
+var challenge = await client.CreatePresenceChallengeAsync(subjectRef, "document_sign", operationId, digest, ct);
+// a página roda getPresenceAssertion com binding e devolve credentialId, clientDataJson, authenticatorData, signature
+var presence = SentomaruWebPresence.TryBuildAssertion(subjectRef, operationId, digest, challenge.Value!.Nonce, credentialId, ["https://shop.example.test"],
+    clientDataJson, authenticatorData, signature);                                               // null: a rota recusaria; nada é enviado
+var result = await client.EvaluateWebAsync(SentomaruWeb.TryBuild("document_sign", signals)!.WithPresence(presence!), ct);
+// result.Value.Presence: State (verified, missing, refused, unknown), Outcome, UserVerified e Receipt (schema sentomaru-web-presence-receipt/2)
+```
+
+- Métodos novos em `ISentomaruClient` com padrão `501 not-implemented`: `CreatePresenceRegistrationChallengeAsync`, `RegisterPresenceCredentialAsync`, `GetPresenceCredentialStatusAsync`, `RevokePresenceCredentialsAsync`, `CreatePresenceChallengeAsync`.
+- `WebEvaluationRequestDto.Presence` (omitido quando nulo): a chamada com presença vai como contrato v2 (`Sentomaru-Web-Contract: 2`), o único que leva o membro, e pode receber a resposta de step-up imposta. `WebEvaluationResponseDto.Presence` traz o recibo.
+- O recibo (`WebPresenceReceiptDto`) é assinado pela chave de recibo do Trust (`keyId`, chave pública em `/.well-known/sentomaru-trust-keys/keys/{keyId}.pub`); o servidor já o conferiu com essa chave antes de entregar. Desde o #636 o pacote o verifica offline (`SentomaruWebPresence.VerifyReceipt`, seção acima); a mensagem assinada está em `contracts/web/web-presence-v1.md` seção 6.1.
+- Corpo fora do formato das rotas (referências, resumo, nonce, base64url, origens `https://host[:porta]` distintas, 1 a 4): `400 web-presence-format` sem envio. Resposta fora do contrato: `502 invalid-response`.
+- Testes: `WebPresenceAdapterTests` (contra as rotas reais em processo, com o registro e a asserção feitos pelo SDK web sobre autenticador em software). Navegador e autenticador reais não rodaram.
+
+### Limite de contexto, senha vazada e `FailClosed` (muda comportamento; Sentomaru#622, #623)
+
+- `[SentomaruRateLimit]` e `RequireSentomaruRateLimit` precisam de `services.AddSentomaruContextRateLimiter(...)` (ou de um `ISentomaruContextRateLimiter` seu). Sem registro a requisição **falha** (500); antes ela passava sem limite. O modo padrão só observa.
+- Chamador sem `sub` e sem `sid` (um `/login`) é contado pelo endereço de origem (`Connection.RemoteIpAddress`; IPv6 por /64), não num balde único. Atrás de proxy, configure o `ForwardedHeaders` do ASP.NET, senão todos têm o endereço do proxy.
+- `AddSentomaruLeakedPasswordChecker` cria um cliente da `IHttpClientFactory` por consulta, relê as opções (`IOptionsMonitor`), completa a barra final de `RangeEndpointBase`, envia `User-Agent` e guarda a resposta de cada prefixo de 5 caracteres em memória (`CacheTtl`, padrão 5 min, no máximo 256 prefixos; zero desliga). Nem a senha nem o hash dela são guardados.
+- `VerifyProofAsync` numa operação `FailClosed` também pede step-up quando a consulta é descartada ou falha.
+- Numa operação `FailClosed`, os resultados `dropped` e `not_built` da política web agora pedem step-up (`RequiresStepUp`).
+
+## 4.37.0: prova da borda nos cabeçalhos `X-Sentomaru-Edge-*` (muda o comportamento de quem ligou `TrustEdgeHeaders`)
+
+Plano 46 / W-B14 (#608/#609). Duas mudanças na leitura dos cabeçalhos dos conectores de `integrations/edge/*`:
+
+- **Caminho do Fraud (`FraudEvaluationRequestDto.WithEdgeSignals`, `SentomaruEdgeSignalsOptions`): o interruptor sozinho não é mais confiança.** Além de `TrustEdgeHeaders = true` e do provedor em `TrustedProviders`, o pedido precisa trazer **exatamente um** `X-Sentomaru-Edge-Auth` igual (comparação em tempo fixo) a `SharedSecret`, o mesmo segredo configurado no conector da borda (16 a 512 caracteres ASCII visíveis, sem espaço). Com o interruptor ligado e sem segredo válido **nada é lido** (fecha). Na 4.35.0 bastava o interruptor: quem alcançasse a origem sem passar pela borda forjava os cabeçalhos. `SentomaruEdgeSignalsOptions.Validate()` devolve os erros de configuração para quem liga a seção `Sentomaru:EdgeSignals` e quer recusar a partida. Guarde o segredo em cofre, nunca em arquivo.
+- **Nomes dos provedores:** os que os conectores carimbam, `cloudflare`, `aws-cloudfront`, `fastly-compute`, `envoy` e `nginx`. A documentação da 4.35.0 dizia `cloudfront` e `fastly`, que nunca casavam com o carimbo; continuam aceitos como apelidos.
+- **Caminho da avaliação web (novo, `SentomaruEdgeWebSignalOptions`, `AddSentomaruEdgeWebSignals`, `EvaluateWithEdgeSignalsAsync`):** a mesma prova por segredo; declara só os sinais observe-only `WEB_ASN_DATACENTER_OR_TOR`, `WEB_JA4_AUTOMATION` e `WEB_AUTOMATION_HINT`, e a declaração do próprio consumidor prevalece. Vetores compartilhados: `contracts/web/edge-signals-vectors-v1.json`.
+
+**Atualizando de 4.35.0:** quem tinha `TrustEdgeHeaders = true` passa a não ler nada até configurar `SharedSecret` no adaptador e o mesmo valor no conector (`SENTOMARU_EDGE_SECRET`; ver `integrations/edge/README.md`). O porte Node (`edgeWebSignals`, opção `sharedSecret`) segue o mesmo comportamento.
+
+## 4.36.0: renovação DBSC e seus dois sinais (só acréscimos)
+
+Plano 46 / W-B04 (#603), contrato `contracts/web/web-dbsc-v1.md` (seção «Sinais») e contrato de Fraud v1.3.
+
+- **`ISentomaruClient.RefreshWebDbscSessionAsync(WebDbscRefreshRequestDto)`**: `POST web/dbsc/refreshes` com a credencial de workload do escopo. O backend repassa o JWT de renovação que o navegador mandou (`SessionRef`, `Jwt`, `Audience`) e, se quiser, `NetworkChanged`: só o booleano da própria comparação do endereço ou ASN desta requisição com o da sessão, **nunca o endereço**. Sem ele, o sinal de sequestro volta `UNKNOWN`. Implementação padrão da interface: `501 not-implemented`. A resposta (`WebDbscRefreshResponseDto`) é consultiva: `state` (`verified` ou `refused`), `reason` e `signals`.
+- **`signals`** vem vazio enquanto o servidor não ligar `SENTOMARU_WEB_DBSC_SIGNALS_ENABLED` (desligada por padrão). Com `SENTOMARU_WEB_DBSC_ENABLED` desligada (o padrão), a rota responde `404 web-dbsc-off` antes de tudo.
+- **`FraudEvaluationRequestDto.WithDbscRefresh(resposta)`** copia os dois sinais para os membros novos `webSignals.dbscBindingDowngrade` e `webSignals.dbscSessionHijack` (Fraud v1.3): `DETECTED` vira `true`, `NOT_DETECTED` vira `false`, `UNKNOWN` ou ausente fica de fora (nunca `false`). Uma resposta sem sinais devolve o pedido sem mudança. `WithWebSignals` ganhou os dois parâmetros opcionais.
+- **`SentomaruWebSession.DbscSignals(resposta)`** devolve os pares para `SentomaruWeb.TryBuild` (avaliação web).
+- **Só observação:** `WEB_DBSC_BINDING_DOWNGRADE` e `WEB_DBSC_SESSION_HIJACK` têm peso `0` no Fraud e não entram em regra imposta da política web (o canal web nunca nega). Um servidor anterior à v1.3 ignora os dois membros de `webSignals`; um servidor sem a rota responde 404.
+**Registro por DI (sem pacote novo, mesma 4.36.0).** O cliente DBSC é o próprio `ISentomaruClient`: nada além de `AddSentomaruClient`. Num backend .NET que atende um front Angular, a rota de renovação do consumidor recebe o JWT do navegador e repassa:
+
+```csharp
+// Program.cs: o escopo web (organização, app, ambiente e credencial de workload do site)
+builder.Services.AddSentomaruClient("web", o => builder.Configuration.GetSection("Sentomaru:Sites:web").Bind(o));
+
+// a rota de renovação DBSC do consumidor (refresh_url das instruções de sessão)
+app.MapPost("/auth/dbsc/refresh", async ([FromKeyedServices("web")] ISentomaruClient sentomaru, HttpContext http, CancellationToken ct) =>
+{
+    var jwt = http.Request.Headers["Secure-Session-Response"].ToString();   // o nome do cabeçalho é do navegador; confira na versão em uso
+    var sessionRef = /* a referência opaca da sessão, guardada pelo consumidor */;
+    var networkChanged = /* comparação própria de endereço ou ASN com o da sessão: só o booleano, ou null */;
+    var refresh = await sentomaru.RefreshWebDbscSessionAsync(new WebDbscRefreshRequestDto
+        { SessionRef = sessionRef, Jwt = jwt, Audience = "https://loja.example.test/auth/dbsc/refresh", NetworkChanged = networkChanged }, ct);
+    // consultivo: o consumidor decide o cookie curto; os sinais seguem para as avaliações
+    var fraud = new FraudEvaluationRequestDto { DeviceId = sessionRef }.WithDbscRefresh(refresh.Value);
+    var web = SentomaruWeb.TryBuild("login", SentomaruWebSession.DbscSignals(refresh.Value));
+    /* … EvaluateFraudAsync(fraud) e a avaliação web, como nas outras rotas … */
+});
+```
+
+Com um único escopo, `AddSentomaruClient(configuração)` e `ISentomaruClient` sem chave fazem o mesmo. O teste `NamedSentomaruClientTests.The_dbsc_refresh_client_resolves_from_di_in_the_single_and_the_named_scope` resolve os dois registros e confere caminho, credencial e o repasse a Fraud.
+
+- **O que não está provado:** nenhum navegador real (Chrome 146+ ou Edge) rodou o fluxo contra este código. O cabeçalho `Secure-Session-Registration`, as instruções de sessão e o cookie curto são do backend do consumidor e não estão neste pacote.
+
 ## 4.22.0 — repasse do lugar declarado (só acréscimo)
 
 - `x-sentomaru-location` entra nos cabeçalhos repassados (`SentomaruExtractor.ForwardedHeaders`). O servidor o lê só para `conditions.geo`
@@ -318,6 +593,8 @@ var fraud = await client.EvaluateFraudAsync(request, ct);
 - **Corpo sem nulos.** `subjectId`, `transactionId`, `deviceSignals`, `sessionSignals`, `context` e `webSignals` saem omitidos enquanto nulos (antes da 4.23.0 os quatro primeiros saíam como `null`; o servidor lê os dois do mesmo jeito).
 - **`WebDeviceId` é opcional e é declaração, não aparelho.** `"web-" + hex minúsculo(SHA-256(UTF-8("{tenant}|{user}|{classe}")))[..32]`, 36 caracteres. É **por usuário** de propósito: uma classe compartilhada somaria pessoas diferentes na regra de velocidade. **Quem chama escolhe a classe**: família do navegador e sistema operacional, minúsculas, com hífen, **sem versão** (`chrome-windows`, `safari-ios`); com versão, cada atualização do navegador parece uma instalação nova. O adaptador não lê o `User-Agent`. Parte vazia ou com `|` é recusada (`ArgumentException`). Trocar de navegador na mesma conta aparece como instalação nova (`ACCOUNT_NEW_INSTALLATION`).
 - **Só com servidor que conhece `webSignals` (W-10).** Um Sentomaru anterior recusa o membro.
+- **Anti-ATO (4.35.0, Plano 46 / W-B11 + W-B12, #608, ExampleBackend#1819).** `WithAntiAtoSignals(leakedCredentialHit, ja4Automation, ja4Fingerprint, asnDatacenterOrTor, cdpAutomation)` declara os fatos que o backend observou; `WithLeakedCredentialCheck(resultado)` usa o resultado de `ISentomaruLeakedPasswordChecker` e só declara quando a consulta terminou (`Checked`): desligada, estourada ou com erro não declara nada, nunca "não vazou". Só o booleano vai no corpo; a senha, o hash e a contagem não. Um `ja4Fingerprint` fora do formato JA4 (36 caracteres) é descartado antes do envio. No servidor (contrato do Fraud v1.2) viram `WEB_LEAKED_CREDENTIAL_HIT`, `WEB_JA4_AUTOMATION`, `WEB_ASN_DATACENTER_OR_TOR` e `WEB_CDP_AUTOMATION` com **0 ponto**: não mudam score nem decisão. Um Sentomaru sem o contrato v1.2 recusa os membros.
+- **Cabeçalhos da borda (4.35.0, W-B14 + #608; prova por segredo desde a 4.37.0, ver a seção 4.37.0).** `WithEdgeSignals(Request.Headers, opções)` lê `X-Sentomaru-Edge-Provider`, `-JA4` e `-ASN` dos conectores de `integrations/edge/*` **só** com `SentomaruEdgeSignalsOptions.TrustEdgeHeaders = true`, `X-Sentomaru-Edge-Auth` igual a `SharedSecret` e o provedor em `TrustedProviders` (padrão desligado: sem a borda na frente, o cliente forja esses cabeçalhos). O JA4 vai como `ja4Fingerprint`; o ASN declara `asnDatacenterOrTor: true` só se estiver na lista `DatacenterOrTorAsns` do integrador (o adaptador não baixa lista nenhuma); fora da lista não declara nada.
 - **Versão:** 4.23.0 do pacote, **não publicado**; o pacote não segue a regra `1.0.0-rc.N` dos SDKs de cliente (não reiniciei a numeração: baixar de 4.22.0 para um `rc` quebraria a ordem das versões já usadas pelo ExampleBackend).
 
 ## 4.14.0 — rótulos de segmento na avaliação de Fraud (só acréscimos)

@@ -30,6 +30,8 @@ public static class VerifierApp
     public const string OperationIdResult = ResultPrefix + "operation-id";
     public const string FirstAdmissionResult = ResultPrefix + "first-admission";
     public const string ObservedResult = ResultPrefix + "observed";
+    /// <summary>#634: the refusal of an enforce route to a request signed only by Web Bot Auth (an agent's signature, not an app proof).</summary>
+    public const string BotAuthNotAppProof = "bot-auth-not-app-proof";
 
     private const string LogCategory = "Sentomaru.Gateway.Verifier";
 
@@ -88,9 +90,19 @@ public static class VerifierApp
 
         var table = RouteTable.Compile(config.Routes!);
         var tokenFile = config.Sentomaru!.WorkloadTokenFile!;
+        var flushTokenFile = config.Sentomaru.RateLimitTokenFile;
         builder.Services.AddSingleton(config);
         builder.Services.AddSingleton(table);
         builder.Services.AddSingleton<VerifierMetrics>();
+        builder.Services.AddSingleton<RateLimitAggregator>();
+        // #607 (option b): the flush to gateway/rate-limit-events carries the scope's consumer token from
+        // sentomaru.rateLimitTokenFile, never the gateway-verifier token (the API takes that one only on /evaluations and answered 403 workload-kind).
+        if (config.Enabled && config.Routes?.Any(r => r.RateLimit is not null) == true && flushTokenFile is not null)
+        {
+            builder.Services.AddHttpClient(RateLimitFlushService.ClientName)
+                .AddHttpMessageHandler(() => new WorkloadTokenHandler(flushTokenFile));
+            builder.Services.AddHostedService<RateLimitFlushService>();
+        }
         if (config.Caller!.Mode == "jwt")
         {
             // D-17c2: the user's JWT is validated here against the fixed JWKS; the caller reaches the decision core in the
@@ -152,6 +164,8 @@ public static class VerifierApp
         beforeVerification?.Invoke(app);
         var metrics = app.Services.GetRequiredService<VerifierMetrics>();
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(LogCategory);
+        if (config.Enabled && flushTokenFile is null && config.Routes?.Any(r => r.RateLimit is not null) == true)
+            logger.LogWarning("Rate limit without sentomaru.rateLimitTokenFile: violations are counted in /metrics only and are not sent to Threat.");
         var jwt = config.Enabled ? app.Services.GetService<JwtCallerValidator>() : null;
         var jwks = config.Enabled ? app.Services.GetService<JwksSource>() : null;
         var jwksNotice = new MinuteNotice();
@@ -292,6 +306,27 @@ public static class VerifierApp
             return;
         }
 
+        // #634 (Plano 46 / W-B16; coordination decision 08/12/2026, option 1): a Web Bot Auth signature (every Signature-Input
+        // member tagged "web-bot-auth") is an AGENT's signature over @authority and signature-agent, never an app proof of this
+        // request. The verifier does not verify it (the gateway credential reaches only …/evaluations, and a bot is never an
+        // app). Enforce: 401 bot-auth-not-app-proof before the caller and before Sentomaru (never a pass). Observe: the two
+        // headers are dropped from the verifier's own view and the core answers as for a request without proof (200 observed).
+        // Either way the upstream gets Signature-Agent, Signature-Input and Signature unchanged and forwards them in the botAuth
+        // member of POST …/web/evaluations (SentomaruWeb.WithBotAuth), where the SERVER verifies them; exempt routes never reach
+        // the verifier and pass unchanged. Counted by mode (closed labels).
+        if (WebBotAuthOnly(context.Request))
+        {
+            metrics.RecordWebBotAuth(route.Mode);
+            if (route.Mode == "enforce")
+            {
+                await RefuseAsync(context, metrics, logger, route, StatusCodes.Status401Unauthorized,
+                    new SentomaruApiError { Code = BotAuthNotAppProof });
+                return;
+            }
+            context.Request.Headers.Remove("Signature-Input");
+            context.Request.Headers.Remove("Signature");
+        }
+
         // D-17c2: the JWT is validated only where the decision core would ask for the caller (a proof is present: without
         // one the core answers 401 proof-required, or observes without a caller), so the order of the answers stays the
         // attribute's.
@@ -310,6 +345,7 @@ public static class VerifierApp
             if (outcome.Valid)
             {
                 context.Items[JwtCallerResolver.Item] = outcome.Caller;
+                context.Items[JwtCallerResolver.SessionItem] = outcome.Session;
             }
             else
             {
@@ -337,6 +373,53 @@ public static class VerifierApp
                     return;
                 }
                 // "caller": a valid token without a usable subject/tenant; the core answers 403 caller-context-missing.
+            }
+        }
+
+        // Plano 46 / W-B10 (#607): the route's context rate limit, before Sentomaru is called (an evaluation over the limit
+        // spends no API budget and consumes no nonce or operation id). Keyed on the resolved caller (the gateway's trusted
+        // header or the validated JWT), never on a client-chosen value; a request without a usable caller is not counted
+        // (it is refused or observed by the core as before, and would otherwise share one bucket with every such request).
+        if (route.RateLimiter is { } limiter)
+        {
+            CallerContextDto? caller;
+            string? session;
+            if (jwt is not null && !HasProof(context.Request))
+            {
+                // Without a proof the token was not read above. It is read here for the count only: the outcome is not
+                // handed to the decision core, so its answer (401 proof-required, or observe without a caller) is unchanged.
+                JwtOutcome unproven;
+                try
+                {
+                    unproven = await jwt.ValidateAsync(context.Request.Headers.Authorization, context.RequestAborted);
+                }
+                catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+                {
+                    return;
+                }
+                (caller, session) = (unproven.Caller, unproven.Session);
+            }
+            else
+            {
+                caller = context.RequestServices.GetRequiredService<ISentomaruContextResolver>().ResolveContext(context);
+                session = context.Items[JwtCallerResolver.SessionItem] as string;
+            }
+            if (caller is { Usable: true })
+            {
+                var limit = limiter.Check(caller.Tenant, caller.Subject, session, route.Operation);
+                if (limit.WouldBlock)
+                {
+                    metrics.RecordRateLimit(limit.Mode, blocked: !limit.Allowed);
+                    context.RequestServices.GetRequiredService<RateLimitAggregator>()
+                        .Record(caller.Tenant, route.Operation, limit.Mode, blocked: !limit.Allowed);
+                    if (!limit.Allowed)
+                    {
+                        context.Response.Headers.RetryAfter = Math.Max(1, limit.RetryAfterSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        await RefuseAsync(context, metrics, logger, route, StatusCodes.Status429TooManyRequests,
+                            new SentomaruApiError { Code = "rate-limited" });
+                        return;
+                    }
+                }
             }
         }
 
@@ -467,6 +550,52 @@ public static class VerifierApp
     private static bool HasProof(HttpRequest request) =>
         request.Headers.TryGetValue("Signature-Input", out var input) && input.Any(v => !string.IsNullOrWhiteSpace(v)) &&
         request.Headers.TryGetValue("Signature", out var signature) && signature.Any(v => !string.IsNullOrWhiteSpace(v));
+
+    /// <summary>
+    /// #634: true when the request carries a Signature-Input and EVERY member of it (a structured-field dictionary, members split on
+    /// commas outside quotes and parentheses) has the parameter <c>tag="web-bot-auth"</c>. A request that mixes a bot member with any
+    /// other member is not classified: the core reads it as before.
+    /// </summary>
+    public static bool WebBotAuthOnly(HttpRequest request)
+    {
+        if (!request.Headers.TryGetValue("Signature-Input", out var values)) return false;
+        var members = 0;
+        foreach (var value in values)
+        {
+            if (string.IsNullOrWhiteSpace(value)) continue;
+            foreach (var member in SplitMembers(value))
+            {
+                members++;
+                if (!member.Contains(";tag=\"web-bot-auth\"", StringComparison.Ordinal)) return false;
+            }
+        }
+        return members > 0;
+    }
+
+    private static IEnumerable<string> SplitMembers(string value)
+    {
+        var start = 0;
+        var depth = 0;
+        var quoted = false;
+        for (var i = 0; i < value.Length; i++)
+        {
+            var c = value[i];
+            if (quoted)
+            {
+                if (c == '\\') i++;
+                else if (c == '"') quoted = false;
+            }
+            else if (c == '"') quoted = true;
+            else if (c == '(') depth++;
+            else if (c == ')') depth = Math.Max(0, depth - 1);
+            else if (c == ',' && depth == 0)
+            {
+                if (value[start..i].Trim() is { Length: > 0 } piece) yield return piece;
+                start = i + 1;
+            }
+        }
+        if (value[start..].Trim() is { Length: > 0 } last) yield return last;
+    }
 
     /// <summary>Visible ASCII and inner spaces only: what every gateway passes unchanged.</summary>
     internal static bool HeaderSafe(string value) =>

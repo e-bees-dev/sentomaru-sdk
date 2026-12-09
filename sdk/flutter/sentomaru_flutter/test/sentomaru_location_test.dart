@@ -89,24 +89,37 @@ void main() {
       expect(adapter.lastRequest!.headers.keys.map((k) => k.toLowerCase()), isNot(contains('x-sentomaru-location')));
     });
 
-    test('sharing off leaves a header the caller set on its own', () async {
+    test('sharing off covers a header the caller set on its own', () async {
       await post(dioWith(null), {'x-sentomaru-location': 'caller'});
       expect(adapter.lastRequest!.headers['x-sentomaru-location'], 'caller');
+      expect((platform.signedCalls.single['optional'] as Map<String, String>)['x-sentomaru-location'], 'caller');
     });
 
-    test('present with opt in, never signed, and the caller copy is replaced', () async {
+    test('present with opt in, signed, and the caller copy is replaced', () async {
       final dio = dioWith(SentomaruLocationSharing(
           () async => const SentomaruLocationFix(latitude: -23.55, longitude: -46.63, accuracyMeters: 25)));
       await post(dio, {'X-Sentomaru-Location': 'spoof'});
       expect(adapter.lastRequest!.headers['x-sentomaru-location'], '{"latitude":-23.55,"longitude":-46.63,"accuracyMeters":25}');
       expect(adapter.lastRequest!.headers.keys.where((k) => k.toLowerCase() == 'x-sentomaru-location').length, 1);
       final optional = platform.signedCalls.single['optional'] as Map<String, String>;
-      expect(optional.containsKey('x-sentomaru-location'), isFalse, reason: 'outside Signature-Input');
+      expect(optional['x-sentomaru-location'], '{"latitude":-23.55,"longitude":-46.63,"accuracyMeters":25}');
     });
 
     test('opt in without a position sends nothing and drops the caller copy', () async {
       await post(dioWith(SentomaruLocationSharing(() async => null)), {'x-sentomaru-location': 'spoof'});
       expect(adapter.lastRequest!.headers.keys.map((k) => k.toLowerCase()), isNot(contains('x-sentomaru-location')));
+    });
+
+    test('permission denied or revoked: no header, not signed, no old value', () async {
+      var granted = false;
+      final dio = dioWith(SentomaruLocationSharing(
+          () async => granted ? const SentomaruLocationFix(latitude: 1, longitude: 2) : null));
+      for (final state in [false, true, false]) {
+        granted = state;
+        await post(dio);
+        expect(adapter.lastRequest!.headers.containsKey('x-sentomaru-location'), state);
+        expect((platform.signedCalls.last['optional'] as Map<String, String>? ?? const {}).containsKey('x-sentomaru-location'), state);
+      }
     });
 
     test('the position is read anew for every request and kept only in memory', () async {

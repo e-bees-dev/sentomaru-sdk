@@ -1,0 +1,156 @@
+{
+  "description": "Vetor fixo do cabeçalho x-sentomaru-tx-signature v3 e do resumo canônico (contratos transaction-keys-v1 §2c e transaction-summary-v1). Plano 44 F4. A chave é de teste, gerada só para este vetor, e os dados do favorecido são fictícios; a assinatura é uma entre as válidas (ECDSA não é determinística).",
+  "summary": {
+    "amount": "1250.00",
+    "currency": "BRL",
+    "recipientName": "Joana D’Ávila \"Jô\" Souza",
+    "recipientKey": "+5511900000000",
+    "recipientInstitution": "Banco Fictício de Teste S.A."
+  },
+  "summaryCanonicalUtf8": "{\"amount\":\"1250.00\",\"currency\":\"BRL\",\"recipientName\":\"Joana D’Ávila \\\"Jô\\\" Souza\",\"recipientKey\":\"+5511900000000\",\"recipientInstitution\":\"Banco Fictício de Teste S.A.\"}",
+  "summaryHashHex": "0fb223a49de61fab67f66ec1f386ef3e74641fa33dee19c68f878471fac13019",
+  "mapping": {
+    "amount": "/pix/valor",
+    "fixedCurrency": "BRL",
+    "recipientName": "/pix/favorecido/nome",
+    "recipientKey": "/pix/chave",
+    "recipientInstitution": "/pix/favorecido/banco"
+  },
+  "nonceBase64Url": "AgICAgICAgICAgICAgICAg",
+  "issuedAt": 1793000000,
+  "operationId": "0123456789abcdef-op",
+  "bodyUtf8": "{\"pix\":{\"valor\":1250,\"chave\":\"+5511900000000\",\"favorecido\":{\"nome\":\"Joana D’Ávila \\\"Jô\\\" Souza\",\"banco\":\"Banco Fictício de Teste S.A.\"}}}",
+  "signedBytes": "sentomaru-tx-v3\nAgICAgICAgICAgICAgICAg\n1793000000\n0123456789abcdef-op\nNo43r2HViOb1S4sYQPbI6_5KpVu9QLP8jYtoY_WFjWI\nD7IjpJ3mH6tn9m7B84bvPnRkH6M97hnGj4eEcfrBMBk",
+  "publicKeySpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4uO8pMZc7KRV1j8KmZzQGgdju1kQ1mublfhN7WOBD3qDEGXLcms5hovmSKHsH35TG28Sl/RQlDepkahH0AnzHg==",
+  "signatureP1363Base64Url": "X3BMcL47OneOufPRUg25FSX7ZhSfU98UXikJZlp8Dq523OrpEb2RTikiAZODqQQY2rqNzNO1dkyUwOwwzjn-Cw",
+  "headerTemplate": "sentomaru-tx-v3.<nonceBase64Url>.<issuedAt>.<base64url sem padding de summaryHashHex>.<signatureP1363Base64Url>",
+  "sameCanonical": [
+    {
+      "case": "nome em NFD",
+      "summary": {
+        "amount": "1250.00",
+        "currency": "BRL",
+        "recipientName": "Joana D’Ávila \"Jô\" Souza",
+        "recipientKey": "+5511900000000",
+        "recipientInstitution": "Banco Fictício de Teste S.A."
+      }
+    }
+  ],
+  "mismatch": [
+    {
+      "case": "corpo com outra chave PIX, mesma assinatura",
+      "bodyUtf8": "{\"pix\":{\"valor\":1250,\"chave\":\"+5511911111111\",\"favorecido\":{\"nome\":\"Joana D’Ávila \\\"Jô\\\" Souza\",\"banco\":\"Banco Fictício de Teste S.A.\"}}}",
+      "note": "o hash do corpo muda: tx-signature-invalid; com o hash do corpo recalculado e assinado pela chave, tx-summary-mismatch"
+    }
+  ],
+  "refusedSummaries": [
+    {
+      "case": "valor com uma casa",
+      "summary": {
+        "amount": "1250.0",
+        "currency": "BRL",
+        "recipientName": "Joana D’Ávila \"Jô\" Souza",
+        "recipientKey": "+5511900000000",
+        "recipientInstitution": "Banco Fictício de Teste S.A."
+      }
+    },
+    {
+      "case": "valor com zero à esquerda",
+      "summary": {
+        "amount": "01250.00",
+        "currency": "BRL",
+        "recipientName": "Joana D’Ávila \"Jô\" Souza",
+        "recipientKey": "+5511900000000",
+        "recipientInstitution": "Banco Fictício de Teste S.A."
+      }
+    },
+    {
+      "case": "moeda minúscula",
+      "summary": {
+        "amount": "1250.00",
+        "currency": "brl",
+        "recipientName": "Joana D’Ávila \"Jô\" Souza",
+        "recipientKey": "+5511900000000",
+        "recipientInstitution": "Banco Fictício de Teste S.A."
+      }
+    },
+    {
+      "case": "nome com controle de direção (U+202E)",
+      "summary": {
+        "amount": "1250.00",
+        "currency": "BRL",
+        "recipientName": "Joana‮Souza",
+        "recipientKey": "+5511900000000",
+        "recipientInstitution": "Banco Fictício de Teste S.A."
+      }
+    },
+    {
+      "case": "nome com espaço no fim",
+      "summary": {
+        "amount": "1250.00",
+        "currency": "BRL",
+        "recipientName": "Joana ",
+        "recipientKey": "+5511900000000",
+        "recipientInstitution": "Banco Fictício de Teste S.A."
+      }
+    },
+    {
+      "case": "nome vazio",
+      "summary": {
+        "amount": "1250.00",
+        "currency": "BRL",
+        "recipientName": "",
+        "recipientKey": "+5511900000000",
+        "recipientInstitution": "Banco Fictício de Teste S.A."
+      }
+    },
+    {
+      "case": "chave com espaço",
+      "summary": {
+        "amount": "1250.00",
+        "currency": "BRL",
+        "recipientName": "Joana D’Ávila \"Jô\" Souza",
+        "recipientKey": "a b",
+        "recipientInstitution": "Banco Fictício de Teste S.A."
+      }
+    },
+    {
+      "case": "chave com 78 caracteres",
+      "summary": {
+        "amount": "1250.00",
+        "currency": "BRL",
+        "recipientName": "Joana D’Ávila \"Jô\" Souza",
+        "recipientKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "recipientInstitution": "Banco Fictício de Teste S.A."
+      }
+    },
+    {
+      "case": "nome com 141 caracteres",
+      "summary": {
+        "amount": "1250.00",
+        "currency": "BRL",
+        "recipientName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "recipientKey": "+5511900000000",
+        "recipientInstitution": "Banco Fictício de Teste S.A."
+      }
+    }
+  ],
+  "unmappableBodies": [
+    {
+      "case": "corpo não é objeto JSON",
+      "bodyUtf8": "[1,2]"
+    },
+    {
+      "case": "campo mapeado ausente",
+      "bodyUtf8": "{\"pix\":{\"valor\":1250}}"
+    },
+    {
+      "case": "valor com três casas",
+      "bodyUtf8": "{\"pix\":{\"valor\":1250.005,\"chave\":\"+5511900000000\",\"favorecido\":{\"nome\":\"Joana D’Ávila \\\"Jô\\\" Souza\",\"banco\":\"Banco Fictício de Teste S.A.\"}}}"
+    },
+    {
+      "case": "nome repetido no objeto",
+      "bodyUtf8": "{\"pix\":{\"chave\":\"+5511911111111\",\"valor\":1250,\"chave\":\"+5511900000000\",\"favorecido\":{\"nome\":\"Joana D’Ávila \\\"Jô\\\" Souza\",\"banco\":\"Banco Fictício de Teste S.A.\"}}}"
+    }
+  ]
+}

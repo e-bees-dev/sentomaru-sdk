@@ -33,6 +33,8 @@ public static class Program
             services.Configure<KestrelServerOptions>(kestrel => kestrel.ConfigureHttpsDefaults(https => https.ServerCertificate = certificate));
             // Lab only: shows the round that the adapter marked the step-up as proceeded (HttpContext.Items), without touching the sample the guide quotes.
             services.AddTransient<IStartupFilter, StepUpProceededHeader>();
+            services.AddTransient<LabGeo.LogHandler>();
+            services.AddHttpClient("ISentomaruClient").AddHttpMessageHandler<LabGeo.LogHandler>();
             // The lab controllers (transaction keys, policy switch) live in this assembly, not in the sample's: register it.
             services.AddControllers().AddApplicationPart(typeof(Program).Assembly);
             overrides?.Invoke(services);
@@ -62,6 +64,7 @@ public static class Program
                         return;
                     }
                 }
+                LabGeo.Tamper(context.Request);
                 context.Response.OnStarting(() =>
                 {
                     if (context.Items[SentomaruIntegrityAttribute.StepUpProceededItem] is true)

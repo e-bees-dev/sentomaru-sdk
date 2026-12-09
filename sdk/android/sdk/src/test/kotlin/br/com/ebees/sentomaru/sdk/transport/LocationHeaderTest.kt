@@ -92,21 +92,23 @@ class LocationHeaderTest {
         assertNull(srv.takeRequest().getHeader("x-sentomaru-location"))
     }
 
-    @Test fun `sharing off leaves a header the caller set on its own`() {
+    @Test fun `sharing off covers a header the caller set on its own`() {
         val (http, srv) = signedHttpClient(null)
         srv.enqueue(MockResponse().setResponseCode(200))
         http.newCall(post(srv, "x-sentomaru-location" to "caller")).execute().close()
-        assertEquals("caller", srv.takeRequest().getHeader("x-sentomaru-location"))
+        val recorded = srv.takeRequest()
+        assertEquals("caller", recorded.getHeader("x-sentomaru-location"))
+        assertTrue(covered(recorded))
     }
 
-    @Test fun `header present with opt in, unsigned, and the caller copy is replaced`() {
+    @Test fun `header present with opt in, covered by the signature, and the caller copy is replaced`() {
         val (http, srv) = signedHttpClient(SentomaruLocationSharing(SentomaruLocationSource { SentomaruLocationFix(-23.55, -46.63, 25.0) }))
         srv.enqueue(MockResponse().setResponseCode(200))
         http.newCall(post(srv, "x-sentomaru-location" to "spoof")).execute().close()
         val recorded = srv.takeRequest()
         assertEquals("""{"latitude":-23.55,"longitude":-46.63,"accuracyMeters":25}""", recorded.getHeader("x-sentomaru-location"))
         assertEquals(1, recorded.headers.values("x-sentomaru-location").size)
-        assertFalse(recorded.getHeader("signature-input")!!.contains("x-sentomaru-location"))
+        assertTrue(covered(recorded))
     }
 
     @Test fun `opt in without a position sends no header and drops the caller copy`() {
@@ -114,6 +116,27 @@ class LocationHeaderTest {
         srv.enqueue(MockResponse().setResponseCode(200))
         http.newCall(post(srv, "x-sentomaru-location" to "spoof")).execute().close()
         assertNull(srv.takeRequest().getHeader("x-sentomaru-location"))
+    }
+
+    @Test fun `no header and not covered when sharing is off`() {
+        val (http, srv) = signedHttpClient(null)
+        srv.enqueue(MockResponse().setResponseCode(200))
+        http.newCall(post(srv)).execute().close()
+        assertFalse(covered(srv.takeRequest()))
+    }
+
+    @Test fun `permission denied or revoked leaves no header, covered or not, and no old value`() {
+        var granted = false
+        val (http, srv) = signedHttpClient(SentomaruLocationSharing(
+            SentomaruLocationSharing.permissionGated({ granted }, SentomaruLocationSource { SentomaruLocationFix(1.0, 2.0) })))
+        for (state in listOf(false, true, false)) {
+            granted = state
+            srv.enqueue(MockResponse().setResponseCode(200))
+            http.newCall(post(srv)).execute().close()
+            val recorded = srv.takeRequest()
+            assertEquals(state, recorded.getHeader("x-sentomaru-location") != null)
+            assertEquals(state, covered(recorded))
+        }
     }
 
     @Test fun `urlconnection path applies the same rule`() {
@@ -139,6 +162,9 @@ class LocationHeaderTest {
     }
 
     // ---- support ----
+
+    private fun covered(recorded: okhttp3.mockwebserver.RecordedRequest) =
+        recorded.getHeader("signature-input")!!.contains("\"x-sentomaru-location\"")
 
     private fun config(sharing: SentomaruLocationSharing?, host: String = "localhost", port: Int = 1) = SentomaruConfig(
         organization = "org", app = "app", environment = "hml", allowedHosts = setOf(host, "localhost", "127.0.0.1"),

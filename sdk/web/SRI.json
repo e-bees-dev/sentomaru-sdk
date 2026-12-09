@@ -14,6 +14,32 @@
     "1.0.0-rc.2": {
       "sentomaru-web-signer.mjs": "sha384-D1qBf59ouISR/XKlmqq1rtnfVebqFtVd0eAo1UD0VW21Gy4Kp7WI80AQR8Y9Ka9w",
       "sentomaru-web-session.mjs": "sha384-gysFGhJIYQoLU17BEwGl7kqEl7IdxT4kc4xqHPW5xuVYcv+ua44njGKlISNl6BE9"
+    },
+    "1.0.0-rc.3": {
+      "sentomaru-web-signer.mjs": "sha384-+qPPFzd3MtJq3QbAfHBcPaozTUokIo98pM098XLtfEqKhdF1i5Mx9sPbAYTQx8vX",
+      "sentomaru-web-session.mjs": "sha384-gysFGhJIYQoLU17BEwGl7kqEl7IdxT4kc4xqHPW5xuVYcv+ua44njGKlISNl6BE9",
+      "sentomaru-web-adapters.mjs": "sha384-riaTT9GULZMPIQ6knRsquS0iJ06IN5UzdAiMTXBidXrk6B+mLWY4e7Ds8i2KgXj7"
+    },
+    "1.0.0-rc.4": {
+      "sentomaru-web-signer.mjs": "sha384-+qPPFzd3MtJq3QbAfHBcPaozTUokIo98pM098XLtfEqKhdF1i5Mx9sPbAYTQx8vX",
+      "sentomaru-web-session.mjs": "sha384-gysFGhJIYQoLU17BEwGl7kqEl7IdxT4kc4xqHPW5xuVYcv+ua44njGKlISNl6BE9",
+      "sentomaru-web-adapters.mjs": "sha384-riaTT9GULZMPIQ6knRsquS0iJ06IN5UzdAiMTXBidXrk6B+mLWY4e7Ds8i2KgXj7",
+      "sentomaru-web-presence.mjs": "sha384-VCtHBMLBU8oXUCwlR3kV3ZJZP3kCwQziC9hZIpLLAF6ag08n3P3mVj2F774cLgrt",
+      "sentomaru-dom-guard.mjs": "sha384-OzmtbF5M31NviJIfH3ykKeaB6+8/YMQEle5FeWTtlWCJ9/aPes8Q6OHdEzuywFPu"
+    },
+    "1.0.0": {
+      "sentomaru-web-signer.mjs": "sha384-+qPPFzd3MtJq3QbAfHBcPaozTUokIo98pM098XLtfEqKhdF1i5Mx9sPbAYTQx8vX",
+      "sentomaru-web-session.mjs": "sha384-gysFGhJIYQoLU17BEwGl7kqEl7IdxT4kc4xqHPW5xuVYcv+ua44njGKlISNl6BE9",
+      "sentomaru-web-adapters.mjs": "sha384-riaTT9GULZMPIQ6knRsquS0iJ06IN5UzdAiMTXBidXrk6B+mLWY4e7Ds8i2KgXj7",
+      "sentomaru-web-presence.mjs": "sha384-VCtHBMLBU8oXUCwlR3kV3ZJZP3kCwQziC9hZIpLLAF6ag08n3P3mVj2F774cLgrt",
+      "sentomaru-dom-guard.mjs": "sha384-OzmtbF5M31NviJIfH3ykKeaB6+8/YMQEle5FeWTtlWCJ9/aPes8Q6OHdEzuywFPu"
+    },
+    "1.0.1": {
+      "sentomaru-web-signer.mjs": "sha384-eNFzdpbWU+XnukH8ZQE3HMihfrVXg+Jci/6Il49aKRodB3/l6ayIYwQfSZB9Whx9",
+      "sentomaru-web-session.mjs": "sha384-ITgyY/y5D/d6OgcZKsEtkFhF1b0iz6KL3EGRWch1aVE6Uli0b7HxkH0llQ+7yiUH",
+      "sentomaru-web-adapters.mjs": "sha384-dPEGQDA2ObIJcLSXoiWI9kTWjtNsSVc4NybFY+qDLc6Ood8DvgDro2dWGotB0dhs",
+      "sentomaru-web-presence.mjs": "sha384-fQCzYTGKhZ8gpl4UvFusgue65AOEUmgQJBmrjBrFlzj0wzYBAq7zkqMTyE1QRdbM",
+      "sentomaru-dom-guard.mjs": "sha384-3rb93PxSXJnHu5ILFc+V/q5S4w6zAqSI2ix3DKX6CDzwlMov/C7JxwImBPRD96PV"
     }
   }
 }

@@ -116,6 +116,8 @@ internal object MessageRules {
                 Profile.OPERATION_ID_HEADER -> OPERATION_ID.matches(value)
                 // D-25: version, a 16-byte nonce and a 64-byte P1363 signature, all base64url without padding.
                 Profile.TX_SIGNATURE_HEADER -> TX_SIGNATURE.matches(value) || TX_SIGNATURE_V2.matches(value)
+                // Geo: printable ASCII (checked above); an out-of-range position is for the server to read as not declared.
+                Profile.LOCATION_HEADER -> true
                 else -> false
             }
             if (!ok) invalid(Reason.HEADER_VALUE)

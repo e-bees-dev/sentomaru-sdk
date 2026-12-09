@@ -190,6 +190,81 @@ public sealed record WebReauthCheckResponseDto
 }
 
 /// <summary>4.25.0: helpers to build the session-proof body from the request the backend received and to carry its signals into the fraud evaluation.</summary>
+/// <summary>
+/// 4.36.0 (Plano 46 / W-B04, #603, contracts/web/web-dbsc-v1.md): body of <c>POST web/dbsc/refreshes</c>. <see cref="NetworkChanged"/> is optional and is only the
+/// backend's own comparison of this request's address or ASN with the session's (never the address); null is left out and the hijack signal stays UNKNOWN.
+/// </summary>
+public sealed record WebDbscRefreshRequestDto
+{
+    [JsonPropertyName("sessionRef")]
+    public required string SessionRef { get; init; }
+
+    [JsonPropertyName("jwt")]
+    public required string Jwt { get; init; }
+
+    [JsonPropertyName("audience")]
+    public required string Audience { get; init; }
+
+    [JsonPropertyName("networkChanged"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? NetworkChanged { get; init; }
+}
+
+/// <summary>4.36.0: answer of <c>POST web/dbsc/refreshes</c>. <see cref="Signals"/> is empty while the server's DBSC signal switch is off. Not a decision.</summary>
+public sealed record WebDbscRefreshResponseDto
+{
+    [JsonPropertyName("advisory")]
+    public bool Advisory { get; init; }
+
+    [JsonPropertyName("state")]
+    public string? State { get; init; }
+
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    [JsonPropertyName("signals")]
+    public IReadOnlyList<WebSignalDto> Signals { get; init; } = [];
+}
+
+/// <summary>4.41.0 (Plano 46 / W-B04, #631): answer of <c>POST web/dbsc/challenges</c>: a one-use challenge for the session, valid 5 minutes. Put it in the
+/// <c>Secure-Session-Registration</c> or <c>Secure-Session-Challenge</c> header the browser reads; the browser signs it into its next JWT.</summary>
+public sealed record WebDbscChallengeResponseDto
+{
+    [JsonPropertyName("advisory")]
+    public bool Advisory { get; init; }
+
+    [JsonPropertyName("challenge")]
+    public string? Challenge { get; init; }
+
+    [JsonPropertyName("expiresAt")]
+    public DateTimeOffset? ExpiresAt { get; init; }
+}
+
+/// <summary>4.41.0: body of <c>POST web/dbsc/registrations</c>: the registration JWT the browser sent (it carries the public key) and the URL the backend received it on.</summary>
+public sealed record WebDbscRegistrationRequestDto
+{
+    [JsonPropertyName("sessionRef")]
+    public required string SessionRef { get; init; }
+
+    [JsonPropertyName("jwt")]
+    public required string Jwt { get; init; }
+
+    [JsonPropertyName("audience")]
+    public required string Audience { get; init; }
+}
+
+/// <summary>4.41.0: answer of <c>POST web/dbsc/registrations</c>: <c>registered</c>, <c>same</c> (the same key again) or <c>refused</c> with a closed <see cref="Reason"/>. Not a decision.</summary>
+public sealed record WebDbscRegistrationResponseDto
+{
+    [JsonPropertyName("advisory")]
+    public bool Advisory { get; init; }
+
+    [JsonPropertyName("state")]
+    public string? State { get; init; }
+
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+}
+
 public static class SentomaruWebSession
 {
     /// <summary>Largest body the route accepts to forward (32 KiB decoded).</summary>
@@ -240,4 +315,27 @@ public static class SentomaruWebSession
             sessionKeyNewForAccount: Read(SentomaruWebSignals.SessionKeyNewForAccount),
             cookieReplayNoProof: Read(SentomaruWebSignals.CookieReplayNoProof));
     }
+
+    /// <summary>
+    /// 4.36.0 (Plano 46 / W-B04): copies the two DBSC signals of a refresh answer into the fraud request's <c>webSignals</c> (fraud contract v1.3): <c>DETECTED</c> is true,
+    /// <c>NOT_DETECTED</c> false, <c>UNKNOWN</c> or missing is left out. A null answer, or one without signals (switch off), leaves the request unchanged.
+    /// </summary>
+    public static FraudEvaluationRequestDto WithDbscRefresh(this FraudEvaluationRequestDto request, WebDbscRefreshResponseDto? refresh)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (refresh is null || refresh.Signals.Count == 0) return request;
+        bool? Read(string id) => refresh.Signals.FirstOrDefault(s => s.SignalId == id)?.State switch
+        {
+            SentomaruWebSignalStates.Detected => true,
+            SentomaruWebSignalStates.NotDetected => false,
+            _ => null,
+        };
+        return request.WithWebSignals(dbscBindingDowngrade: Read(SentomaruWebSignals.DbscBindingDowngrade), dbscSessionHijack: Read(SentomaruWebSignals.DbscSessionHijack));
+    }
+
+    /// <summary>4.36.0: the DBSC signals of a refresh answer as pairs for <see cref="SentomaruWeb.TryBuild"/> (only the two DBSC ids; nothing when the switch is off).</summary>
+    public static IEnumerable<(string SignalId, string State)> DbscSignals(WebDbscRefreshResponseDto? refresh) =>
+        refresh is null ? [] : refresh.Signals
+            .Where(s => s.SignalId is SentomaruWebSignals.DbscBindingDowngrade or SentomaruWebSignals.DbscSessionHijack)
+            .Select(s => (s.SignalId, s.State));
 }

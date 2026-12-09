@@ -1,4 +1,6 @@
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http;
 
 namespace Sentomaru.AspNetCore;
 
@@ -22,12 +24,39 @@ public static class SentomaruWebSignals
     /// <summary>The page collector reported an automation hint (declared by the backend; never "human" when absent; advisory, observe only).</summary>
     public const string AutomationHint = "WEB_AUTOMATION_HINT";
 
-    /// <summary>The five ids of the observation and of the outcome table (fixed order of the cell states). The three added on 17/11/2026 are policy-channel only: no Fraud weight, no cell in the table.</summary>
+    /// <summary>Plano 46 (W-B04): DBSC session binding downgrade observed by the backend (advisory, observe only).</summary>
+    public const string DbscBindingDowngrade = "WEB_DBSC_BINDING_DOWNGRADE";
+
+    /// <summary>Plano 46 (W-B04): DBSC session hijack risk observed by the backend (advisory, observe only).</summary>
+    public const string DbscSessionHijack = "WEB_DBSC_SESSION_HIJACK";
+
+    /// <summary>Plano 46 (W-B11): leaked credential k-anonymity hit observed by the backend (advisory, observe only).</summary>
+    public const string LeakedCredentialHit = "WEB_LEAKED_CREDENTIAL_HIT";
+
+    /// <summary>Plano 46 (W-B12): JA4 TLS fingerprint matched known automation profile (advisory, observe only).</summary>
+    public const string Ja4Automation = "WEB_JA4_AUTOMATION";
+
+    /// <summary>Plano 46 (W-B12): client IP originated from datacenter or Tor ASN (advisory, observe only).</summary>
+    public const string AsnDatacenterOrTor = "WEB_ASN_DATACENTER_OR_TOR";
+
+    /// <summary>Plano 46 (W-B12): CDP or WebDriver automation markers detected (advisory, observe only).</summary>
+    public const string CdpAutomation = "WEB_CDP_AUTOMATION";
+
+    /// <summary>Plano 46 (W-B07): DOM-Guard script/DOM integrity violation reported (advisory, observe only).</summary>
+    public const string DomGuardViolation = "WEB_DOM_GUARD_VIOLATION";
+
+    /// <summary>Plano 46 (W-B16): RFC 9421 Web Bot Auth signature verified against trusted directory (advisory, observe only).</summary>
+    public const string BotAuthVerified = "WEB_BOT_AUTH_VERIFIED";
+
+    /// <summary>The five ids of the observation and of the outcome table (fixed order of the cell states). The additional policy-channel signals have no Fraud weight and no cell in the table.</summary>
     public static IReadOnlyList<string> Closed { get; } =
         [SessionKeyMissing, SessionKeyNewForAccount, CookieReplayNoProof, ClientHintMismatch, ChallengeResult];
 
-    /// <summary>Every id the evaluation route accepts: <see cref="Closed"/> plus the three of the 17/11/2026 data sheet (docs/web/W14_NEW_SIGNALS_DATA_SHEET.md).</summary>
-    public static IReadOnlyList<string> Declarable { get; } = [.. Closed, CspViolationSpike, ScriptInventoryDrift, AutomationHint];
+    /// <summary>Every id the evaluation route accepts: <see cref="Closed"/> plus the W-14 and Plano 46 observe-only signals.</summary>
+    public static IReadOnlyList<string> Declarable { get; } =
+        [.. Closed, CspViolationSpike, ScriptInventoryDrift, AutomationHint,
+         DbscBindingDowngrade, DbscSessionHijack, LeakedCredentialHit, Ja4Automation,
+         AsnDatacenterOrTor, CdpAutomation, DomGuardViolation, BotAuthVerified];
 }
 
 /// <summary>4.16.0: the three states a backend can declare for a web signal. A signal the body does not carry is read as UNKNOWN, never as clean.</summary>
@@ -60,6 +89,71 @@ public sealed record WebEvaluationRequestDto
 
     [JsonPropertyName("signals")]
     public required IReadOnlyList<WebSignalDto> Signals { get; init; }
+
+    /// <summary>
+    /// 4.38.0 (Plano 46 / W-B16, #609): the RFC 9421 Web Bot Auth values of the agent's request, for the server to verify. Omitted when null.
+    /// Accepted ONLY by a server whose Web Bot Auth switch is on, and never in a production scope (lab and HML): any other server refuses the
+    /// whole body (400 web-evaluation-format). Set it with <see cref="SentomaruWeb.WithBotAuth"/>.
+    /// </summary>
+    [JsonPropertyName("botAuth")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WebBotAuthDto? BotAuth { get; init; }
+
+    /// <summary>
+    /// Plano 46 / W-B03 (#626, contracts/web/web-presence-v1.md section 6): the transactional WebAuthn assertion, for the server to verify. Omitted when null. Only the
+    /// v2 contract carries it, so a request with it is sent with <c>Sentomaru-Web-Contract: 2</c> (and may get the enforced step-up answer). Set it with
+    /// <see cref="SentomaruWebPresence.WithPresence"/>. A server with the presence flag off answers it as <c>unknown</c> / <c>presence-off</c>.
+    /// </summary>
+    [JsonPropertyName("presence")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WebPresenceAssertionDto? Presence { get; init; }
+
+    /// <summary>
+    /// 4.42.0 (Plano 46 / W-B12, w191): the autonomous system the trusted edge found for the visitor (1 to 4294967295), for the server to match against
+    /// its datacenter list (<c>asnDatacenter.serverMatched</c> in the answer: a match of a DECLARED number, never a verification). Omitted when null.
+    /// Only the v2 contract carries it, and only a server with <c>SENTOMARU_WEB_ASN_MATCH</c> on, outside production, takes it; any other server refuses
+    /// the whole body (400 web-evaluation-format). The client drops it from a v1 call. Set it through <see cref="SentomaruEdgeWebSignalOptions.SendAsn"/>.
+    /// </summary>
+    [JsonPropertyName("asn")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Asn { get; init; }
+}
+
+/// <summary>
+/// 4.42.0 (Plano 46 / W-B12, w191): the server's report when the request carried <c>asn</c>. <see cref="Declared"/> is what the request declared for
+/// <c>WEB_ASN_DATACENTER_OR_TOR</c> (UNKNOWN when nothing); <see cref="ServerMatched"/> is DETECTED when the declared ASN is in the server's datacenter list.
+/// Observe only: it changes no recommendation, and it is a list match, never proof of the visitor's network.
+/// </summary>
+public sealed record WebAsnDatacenterDto
+{
+    [JsonPropertyName("declared")]
+    public string? Declared { get; init; }
+
+    [JsonPropertyName("serverMatched")]
+    public string? ServerMatched { get; init; }
+
+    [JsonPropertyName("listVersion")]
+    public int ListVersion { get; init; }
+}
+
+/// <summary>
+/// 4.38.0 (Plano 46 / W-B16, #609): what the consumer forwards of an agent's signed request. <see cref="Authority"/> is the consumer's own host
+/// (lower case, optional port); the three others are the agent's <c>Signature-Agent</c>, <c>Signature-Input</c> and <c>Signature</c> headers as
+/// received. A verified agent comes back as <c>WEB_BOT_AUTH_VERIFIED</c> DETECTED: an agent, never a human, observe only.
+/// </summary>
+public sealed record WebBotAuthDto
+{
+    [JsonPropertyName("authority")]
+    public required string Authority { get; init; }
+
+    [JsonPropertyName("signatureAgent")]
+    public required string SignatureAgent { get; init; }
+
+    [JsonPropertyName("signatureInput")]
+    public required string SignatureInput { get; init; }
+
+    [JsonPropertyName("signature")]
+    public required string Signature { get; init; }
 }
 
 /// <summary>
@@ -110,6 +204,14 @@ public sealed record WebEvaluationResponseDto
     /// </summary>
     [JsonIgnore]
     public bool IsEnforced => !Advisory && Mode == "enforce" && Recommendation == "challenge" && ChallengeKind == "step_up";
+
+    /// <summary>#626: the server's reading of the <c>presence</c> the request carried (state, outcome, UV flag, receipt); null when none was sent nor needed.</summary>
+    [JsonPropertyName("presence")]
+    public WebPresenceResultDto? Presence { get; init; }
+
+    /// <summary>4.42.0 (w191): the server's ASN list match; null when the request carried no <c>asn</c>.</summary>
+    [JsonPropertyName("asnDatacenter")]
+    public WebAsnDatacenterDto? AsnDatacenter { get; init; }
 }
 
 /// <summary>
@@ -122,9 +224,34 @@ public sealed record WebEvaluationOptions
 }
 
 /// <summary>4.16.0: builds the request in the form the server accepts, so a consumer cannot send a body the route refuses for format.</summary>
-public static class SentomaruWeb
+public static partial class SentomaruWeb
 {
     private const int MaxSignals = 16;
+
+    [GeneratedRegex("\\A[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?\\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    private static partial Regex AuthorityFormat();
+
+    /// <summary>
+    /// 4.38.0 (Plano 46 / W-B16, #609): the request with the agent's Web Bot Auth values read from <paramref name="agentRequest"/> (its <c>Host</c>
+    /// and exactly one each of <c>Signature-Agent</c>, <c>Signature-Input</c> and <c>Signature</c>, in the shape and size the server accepts). Any
+    /// header absent, repeated or outside that shape: the request comes back unchanged (no botAuth), so a body the server would refuse is never built.
+    /// OPT-IN: call it only for a scope whose server has the Web Bot Auth switch on (lab or HML); a server without it, and every production scope,
+    /// refuses a body with botAuth (400 web-evaluation-format) and the evaluation is lost.
+    /// </summary>
+    public static WebEvaluationRequestDto WithBotAuth(this WebEvaluationRequestDto request, HttpRequest agentRequest)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(agentRequest);
+        var authority = agentRequest.Host.HasValue ? agentRequest.Host.Value.ToLowerInvariant() : null;
+        if (authority is not { Length: > 0 and <= 260 } || !AuthorityFormat().IsMatch(authority)) return request;
+        if (Header(agentRequest, "Signature-Agent", 256) is not { } agent || Header(agentRequest, "Signature-Input", 512) is not { } input
+            || Header(agentRequest, "Signature", 600) is not { } signature) return request;
+        return request with { BotAuth = new WebBotAuthDto { Authority = authority, SignatureAgent = agent, SignatureInput = input, Signature = signature } };
+    }
+
+    private static string? Header(HttpRequest request, string name, int max) =>
+        request.Headers.TryGetValue(name, out var values) && values.Count == 1 && values[0] is { Length: > 0 } v && v.Length <= max
+            && v.All(c => c is >= ' ' and <= '~') && v.Any(c => c != ' ') ? v : null;
 
     /// <summary>
     /// Builds a request from <paramref name="operation"/> and the signals the backend observed. Returns null when the operation is not

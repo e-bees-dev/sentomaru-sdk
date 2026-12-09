@@ -118,6 +118,13 @@ Específicas deste porte:
 | `OperationRules`, mensagem ao usuário, heartbeat, fraude, web, offline, reatestação, chaves transacionais | **fora desta onda** (Q5; S6) |
 | Métrica | `OnDecision` com rótulos fechados (operação, resultado, status e, na recusa, código); sem OpenTelemetry nesta entrega |
 
+## Lugar declarado (`x-sentomaru-location`, #507)
+
+Quando o app manda `x-sentomaru-location`, o adaptador o repassa à avaliação **como chegou**: sem validar, sem normalizar e sem
+reescrever, para que um valor coberto pela assinatura (opcional, `Signature-Input`) continue conferindo no servidor. Sem o cabeçalho,
+nada é inventado. Valor malformado também passa: quem decide é o servidor. O valor nunca vai ao log do adaptador. A coordenada é
+declarada pelo app e não é prova de lugar, assinada ou não (`contracts/policy/geo-condition-v1.md`). Teste: `http_test.go`.
+
 ## Métrica local de recusas
 
 Cada decisão chama o gancho de métrica uma vez com rótulos fechados: operação (da rota), resultado (`refused` ou o motivo de seguir), status e, **só na recusa**, o código da recusa (`Code` vazio quando segue). O código é um dos que o adaptador emite ou que o servidor documenta para a avaliação (`DecisionCodes`); qualquer outro, inclusive um `reasonCode` de política, vira `other`. O evento nunca leva sujeito, tenant, token, caminho nem corpo, e uma falha no gancho nunca muda a decisão.
@@ -179,3 +186,17 @@ Nada é publicado. Para o dono decidir antes da fatia S8, e que **não** foi dec
 - Módulo em subdiretório: a tag de versão precisa do prefixo do diretório (`integrations/go/v0.1.0`) e o caminho do módulo precisa terminar no mesmo subdiretório.
 - Repositório privado: quem consome precisa de `GOPRIVATE` e credencial; AWS CodeArtifact não hospeda módulos Go **[conhecimento geral, a confirmar]**.
 - Repositório público ou espelho só leitura (Q7 do desenho): decidir quando Go entrar na fila de publicação.
+
+## Shield Web
+
+`WebShieldClient` (`web.go`) chama as mesmas 7 rotas dos clientes .NET e Node: `web/csp-reports`, `web/evaluations`, `web/session-keys` (POST e DELETE), `web/session-nonces`, `web/session-proofs` e `fraud/evaluate`. Sem redirecionamentos e com prazo por chamada; o resultado é consultivo. Não cobre `web/passkey-*`, `web/dbsc/refreshes` nem `web/reauth-checks`. `webDeviceId` é `web-` + 32 hex, igual ao .NET (`contracts/sdk/server-adapter-vectors-v1.json`; o pseudônimo de referência são 43 caracteres base64url, como o `SentomaruWebPseudonym.Derive`). O limitador de contexto é **por processo**.
+
+Leitura da resposta de `web/evaluations` (Plano 46 / W-B02, regra do `Sentomaru.AspNetCore`): a resposta consultiva (`advisory: true`, `mode: "shadow"`, `recommendation` não vazia) vale sempre; a imposta (`advisory: false`, `mode: "enforce"`, `recommendation: "challenge"`, `challengeKind: "step_up"`) só numa chamada v2 (`Sentomaru-Web-Contract: 2`, com `acceptEnforce`); qualquer outro 2xx vira `invalid_response`, status 502, sem resposta, e a resiliência da operação decide `RequiresStepUp`. O servidor não manda campo `enforced`. Funções: `IsAdvisoryAnswer`, `IsEnforcedAnswer`.
+
+### Recibo de presença: conferência offline (Plano 46 / W-B02)
+
+`VerifyPresenceReceipt(receipt, pem)` e `VerifyPresenceReceiptWith(receipt, func(keyID string) string)` conferem o recibo de presença que o servidor emitiu (`sentomaru-web-presence-receipt/2`) com a chave pública do Trust do `keyId` dele (`/.well-known/sentomaru-trust-keys/keys/{keyId}.pub`): ECDSA P-256 com SHA-256, assinatura IEEE P1363 de 64 bytes em base64url canônico, sobre as 12 linhas de `PresenceReceiptMessage`. Só a biblioteca padrão (`crypto/ecdsa`, `crypto/x509`); nunca entra em pânico, devolve `false`. Prova que o Sentomaru emitiu o recibo, não que é recente nem desta operação: compare `VerifiedAt` com a sua janela e use `PresenceReceiptMatches`. A asserção WebAuthn quem confere é o servidor. Provado pelos 19 casos de `contracts/web/web-presence-receipt-vectors-v1.json` (`web_presence_test.go`).
+
+### Anti-ATO e cabeçalhos da borda (#608/#609, porte #635)
+
+Os membros Anti-ATO do contrato do Fraud v1.2 (`leakedCredentialHit`, `ja4Automation`, `ja4Fingerprint`, `asnDatacenterOrTor`, `cdpAutomation`) passam pelo filtro `AntiAtoWebSignals`: nulo ou de outro tipo fica fora (nunca vira `false`) e JA4 fora do formato é descartado. `LeakedCredentialSignal` só declara quando a consulta k-anônima terminou (fail-open: não terminou, nada é declarado). `EdgeWebSignals(r.Header, EdgeSignalOptions{...})` lê os cabeçalhos `X-Sentomaru-Edge-*` dos conectores de `integrations/edge/*` **só** com a chave ligada (padrão desligado: sem a borda, o cliente forja os cabeçalhos), exatamente um `X-Sentomaru-Edge-Auth` igual (tempo fixo) ao segredo do conector (16 a 512 ASCII visível; sem segredo válido não lê nada) e provedor listado (`cloudflare`, `aws-cloudfront`, `fastly-compute`, `envoy`, `nginx`; `cloudfront` e `fastly` são apelidos); cabeçalho repetido ou com vírgula é descartado, e ASN fora da lista do integrador não declara nada (nenhuma lista é baixada). `ReportWebLoginFraudWith(ctx, WebLoginFraudReport{..., ChallengeResult, AntiAtoSignals})` junta o resultado em `webSignals`. No servidor os códigos têm 0 ponto (só observação). Mesmo comportamento do porte Node e do adaptador .NET 4.37.0, provado pelos casos neutros de `contracts/sdk/web-anti-ato-vectors-v1.json` (`web_anti_ato_test.go`).

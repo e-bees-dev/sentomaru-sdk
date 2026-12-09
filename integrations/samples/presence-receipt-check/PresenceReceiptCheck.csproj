@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Plano 46 / W-B03 (#602, #631, #636): offline checker of web presence receipts exported by a consumer (the Loja Aurora HML proof). It uses only
+       Sentomaru.AspNetCore's SentomaruWebPresence.VerifyReceipt and the pinned Trust key catalog (contracts/trust/receipt-keys); it never calls a server. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>PresenceReceiptCheck</RootNamespace>
+    <AssemblyName>presence-receipt-check</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../aspnetcore/Sentomaru.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>

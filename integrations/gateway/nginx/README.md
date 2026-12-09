@@ -35,7 +35,7 @@ status não-2xx vira 500. O contrato (seção 2) exige o status e o `{"code": ..
    o corpo inteiro (um corpo chunked em pedaços pequenos que o nginx gravou em disco por causa do enquadramento é relido, no máximo 65537 bytes;
    antes dava 503 mesmo dentro do limite, achado B20). Verificador com 5xx, status fora de 200/4xx, lento (mais de 3 s) ou parado: 503 `integrity-unavailable`,
    nunca passa.
-6. Ao verificador só vão a allowlist do extrator e o `authorization`; cookie e `sentomaru-caller-*` nunca. Ao upstream só
+6. Ao verificador só vão a allowlist do extrator (com `x-sentomaru-tx-signature` e `x-sentomaru-location`, repassados como chegaram, #507) e o `authorization`; cookie e `sentomaru-caller-*` nunca. Ao upstream só
    os nove `sentomaru-verified-*` do contrato (seção 3), um valor cada: qualquer outro `sentomaru-verified-*` na
    resposta do verificador é 503. Os do cliente (`sentomaru-verified-*`, `sentomaru-caller-*`) são apagados antes de tudo.
 7. Resposta de 4xx do verificador: status, `Content-Type`, corpo e `WWW-Authenticate` como vieram.

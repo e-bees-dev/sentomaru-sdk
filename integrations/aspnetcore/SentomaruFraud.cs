@@ -119,6 +119,34 @@ public sealed record FraudWebSignalsDto
     /// <summary>The result of the bot challenge the consumer already runs (one of <see cref="SentomaruFraudChallengeResults"/>). Only <c>failed</c> adds a contributor; a pass is never a credit.</summary>
     [JsonPropertyName("challengeResult"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ChallengeResult { get; init; }
+
+    /// <summary>4.35.0 (Plano 46 / W-B11, #608): a k-anonymous leaked-credential check found the credential. Omitted when the check did not complete (fail-open).</summary>
+    [JsonPropertyName("leakedCredentialHit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LeakedCredentialHit { get; init; }
+
+    /// <summary>4.35.0 (Plano 46 / W-B12, #608): the consumer matched the TLS JA4 fingerprint to an automation client.</summary>
+    [JsonPropertyName("ja4Automation"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Ja4Automation { get; init; }
+
+    /// <summary>4.35.0 (Plano 46 / W-B12, #608): the JA4 text (36 characters), matched by the server against its curated table and never stored there.</summary>
+    [JsonPropertyName("ja4Fingerprint"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ja4Fingerprint { get; init; }
+
+    /// <summary>4.35.0 (Plano 46 / W-B12, #608): the source network is a datacenter or a Tor exit.</summary>
+    [JsonPropertyName("asnDatacenterOrTor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AsnDatacenterOrTor { get; init; }
+
+    /// <summary>4.35.0 (Plano 46 / W-B12, #608): CDP or WebDriver markers were observed in the session.</summary>
+    [JsonPropertyName("cdpAutomation"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CdpAutomation { get; init; }
+
+    /// <summary>4.36.0 (fraud contract v1.3, Plano 46 / W-B04): from the DBSC refresh answer (<see cref="SentomaruWebSession.WithDbscRefresh"/>). Needs a server with contract v1.3.</summary>
+    [JsonPropertyName("dbscBindingDowngrade"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DbscBindingDowngrade { get; init; }
+
+    /// <summary>4.36.0 (fraud contract v1.3): see <see cref="DbscBindingDowngrade"/>.</summary>
+    [JsonPropertyName("dbscSessionHijack"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DbscSessionHijack { get; init; }
 }
 
 /// <summary>4.23.0: the values of <see cref="FraudWebSignalsDto.ChallengeResult"/> the adapter sends.</summary>
@@ -197,6 +225,10 @@ public sealed record FraudEvaluationRequestDto
 
     [JsonPropertyName("subjectId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SubjectId { get; init; }
+
+    /// <summary>4.31.0 (ExampleBackend#1814): optional display-only subject label (1..256 chars, e.g. normalized e-mail) shown in the Console Fraud table/search without altering <see cref="SubjectId"/> correlation.</summary>
+    [JsonPropertyName("subjectLabel"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SubjectLabel { get; init; }
 
     [JsonPropertyName("transactionId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TransactionId { get; init; }
@@ -279,7 +311,8 @@ public static class SentomaruFraud
     /// Members already on the request are kept when the argument is null. With every argument null the request is returned unchanged.
     /// </summary>
     public static FraudEvaluationRequestDto WithWebSignals(this FraudEvaluationRequestDto request, bool? sessionKeyMissing = null,
-        bool? sessionKeyNewForAccount = null, bool? cookieReplayNoProof = null, bool? clientHintMismatch = null, string? challengeResult = null)
+        bool? sessionKeyNewForAccount = null, bool? cookieReplayNoProof = null, bool? clientHintMismatch = null, string? challengeResult = null,
+        bool? dbscBindingDowngrade = null, bool? dbscSessionHijack = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         var current = request.WebSignals ?? new FraudWebSignalsDto();
@@ -290,9 +323,50 @@ public static class SentomaruFraud
             CookieReplayNoProof = cookieReplayNoProof ?? current.CookieReplayNoProof,
             ClientHintMismatch = clientHintMismatch ?? current.ClientHintMismatch,
             ChallengeResult = challengeResult is not null && SentomaruFraudChallengeResults.All.Contains(challengeResult) ? challengeResult : current.ChallengeResult,
+            DbscBindingDowngrade = dbscBindingDowngrade ?? current.DbscBindingDowngrade,
+            DbscSessionHijack = dbscSessionHijack ?? current.DbscSessionHijack,
         };
         return next == new FraudWebSignalsDto() ? request : request with { WebSignals = next };
     }
+
+    /// <summary>
+    /// 4.35.0 (Plano 46 / W-B11 + W-B12, #608): declares the Anti-ATO facts the consumer really observed (observe only on the server, points zero).
+    /// A null argument is left out of the body, never sent as <c>false</c>. <paramref name="ja4Fingerprint"/> is sent only when it has the JA4 shape
+    /// (36 characters, <c>[0-9a-z]{10}_[0-9a-f]{12}_[0-9a-f]{12}</c>); any other text is dropped, so the server never refuses the request for it.
+    /// Members already on the request are kept when the argument is null. Needs a Sentomaru with Fraud contract v1.2: an older one does not map the members and refuses the body.
+    /// </summary>
+    public static FraudEvaluationRequestDto WithAntiAtoSignals(this FraudEvaluationRequestDto request, bool? leakedCredentialHit = null,
+        bool? ja4Automation = null, string? ja4Fingerprint = null, bool? asnDatacenterOrTor = null, bool? cdpAutomation = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var current = request.WebSignals ?? new FraudWebSignalsDto();
+        var ja4 = ja4Fingerprint is not null && IsJa4Shape(ja4Fingerprint) ? ja4Fingerprint : null;
+        var next = current with
+        {
+            LeakedCredentialHit = leakedCredentialHit ?? current.LeakedCredentialHit,
+            Ja4Automation = ja4Automation ?? current.Ja4Automation,
+            Ja4Fingerprint = ja4 ?? current.Ja4Fingerprint,
+            AsnDatacenterOrTor = asnDatacenterOrTor ?? current.AsnDatacenterOrTor,
+            CdpAutomation = cdpAutomation ?? current.CdpAutomation,
+        };
+        return next == new FraudWebSignalsDto() ? request : request with { WebSignals = next };
+    }
+
+    /// <summary>
+    /// 4.35.0 (Plano 46 / W-B11, #608, ExampleBackend#1819): declares <c>leakedCredentialHit</c> from an <see cref="ISentomaruLeakedPasswordChecker"/> result.
+    /// Fail-open: a check that did not complete (<see cref="SentomaruLeakedPasswordResult.Checked"/> false: disabled, timeout, error) declares nothing,
+    /// never "not leaked". Only the boolean goes in the body; the password, its hash and the breach count never do.
+    /// </summary>
+    public static FraudEvaluationRequestDto WithLeakedCredentialCheck(this FraudEvaluationRequestDto request, SentomaruLeakedPasswordResult? result)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return result is { Checked: true } ? request.WithAntiAtoSignals(leakedCredentialHit: result.Compromised) : request;
+    }
+
+    private static bool IsJa4Shape(string value) =>
+        value.Length == 36 && value[10] == '_' && value[23] == '_' &&
+        value[..10].All(ch => char.IsAsciiDigit(ch) || ch is >= 'a' and <= 'z') &&
+        value[11..23].All(char.IsAsciiHexDigitLower) && value[24..].All(char.IsAsciiHexDigitLower);
 
     /// <summary>
     /// 4.23.0: an OPTIONAL helper for the <c>deviceId</c> of a web evaluation when the site has no browser identifier (option A, no collection):
@@ -369,7 +443,7 @@ public static class SentomaruFraud
         return next == new FraudSessionSignalsDto() ? request : request with { SessionSignals = next };
     }
 
-    private static readonly string[] Platforms = ["android", "ios", "web"];
+    private static readonly string[] Platforms = ["android", "ios", "web", "windows", "macos"];
     private static readonly string[] AssuranceLevels =
         ["key-not-proven", "hardware-key", "hardware-key-app-match", "hardware-key-app-match-recent", "not-covered"];
 

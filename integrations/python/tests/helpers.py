@@ -12,6 +12,8 @@ from sentomaru_verifier import Request, normalize_config  # noqa: E402
 
 REPO_ROOT = HERE.parents[2]
 SERVER_ADAPTER_VECTORS = REPO_ROOT / "contracts" / "sdk" / "server-adapter-vectors-v1.json"
+WEB_ANTI_ATO_VECTORS = REPO_ROOT / "contracts" / "sdk" / "web-anti-ato-vectors-v1.json"
+LLM_GUARDRAIL_VECTORS = REPO_ROOT / "contracts" / "sdk" / "llm-guardrail-vectors-v1.json"
 SDK_VECTORS = REPO_ROOT / "verification" / "sdk" / "vectors" / "sdk-vectors-v1.json"
 
 

@@ -139,6 +139,8 @@ enum MessageRules {
             case Profile.operationIdHeader: ok = isOperationId(bytes)
             // D-25: `sentomaru-tx-v1.<nonce 22>.<signature 86>` or v2 `sentomaru-tx-v2.<nonce 22>.<issuedAt 10 digits>.<signature 86>`.
             case Profile.txSignatureHeader: ok = TransactionSignature.isHeaderValue(value)
+            // Geo: printable ASCII (checked above); an out-of-range position is for the server to read as not declared.
+            case Profile.locationHeader: ok = true
             default: ok = false
             }
             if !ok { throw invalid(.HEADER_VALUE) }

@@ -1,13 +1,30 @@
 {
-  "comment": "Versão-alvo da release da Action do SDK (actions/shield/sdk/action.yml, padrões sdk-version e plugin-version) e se ela foi publicada. Plano 43, L4: a árvore sobe de rc sem publicar; o padrão da Action segue este arquivo, nunca a árvore. Só quem publica muda published para true, com a evidência.",
+  "comment": "Versão-alvo da release da Action do SDK (actions/shield/sdk/action.yml, padrões sdk-version e plugin-version) e se ela foi publicada. Plano 43, L4: a árvore sobe de rc sem publicar; o padrão da Action segue este arquivo, nunca a árvore. Só quem publica muda published para true, com a evidência. Os lançamentos que já saíram (pré-releases rc.N autorizadas pelo dono) ficam em publishedReleases, à parte do alvo da Action: o alvo só muda junto com os padrões da Action, quando o dono decide (targetDecision).",
   "actionReleaseTarget": {
-    "android": "1.0.0-rc.1",
-    "flutter": "1.0.0-rc.1"
+    "android": "1.0.0-rc.2",
+    "flutter": "1.0.0-rc.2"
   },
-  "published": false,
+  "published": true,
   "evidence": [
-    "docs/devsecops/CLAIMS_DEVSECOPS_V1.md:53 (o sdk-release.yml nunca foi disparado para a 1.0.0-rc.1)",
-    "docs/devsecops/sdk-rc1-1.0.0-roteiro.md (nada foi publicado, assinado nem enviado por este roteiro)",
-    "conferido pela coordenação em 02/12/2026: as últimas execuções do sdk-release.yml são de 03/11 a 07/11, antes da numeração 1.0.0-rc.1 de 22/11"
-  ]
+    "publishedReleases[0]: conjunto assinado do sdk-release.yml run 47680087376 (commit d05ad928d) no CodeArtifact e pré-release v1.0.0-rc.2 em e-bees-dev/sentomaru-sdk (59ca37c7a), verify_sdk.py como terceiro em 08/12/2026",
+    "histórico: a 1.0.0-rc.1 (alvo até 08/12/2026) nunca foi assinada nem publicada (docs/devsecops/CLAIMS_DEVSECOPS_V1.md:53, docs/devsecops/sdk-rc1-1.0.0-roteiro.md)"
+  ],
+  "publishedReleases": [
+    {
+      "android": "1.0.0-rc.2",
+      "flutter": "1.0.0-rc.2",
+      "prerelease": true,
+      "decision": "dono, 08/12/2026 (suspensão da regra de 2/11 só para a 1.0.0-rc.2; contracts/devsecops/sdk-distribution-v1.md)",
+      "signedCommit": "d05ad928d5121651c2e80a3beb1a4c3b487223dc",
+      "signRun": 47680087376,
+      "channels": [
+        "CodeArtifact sentomaru/sdk (Maven br.com.ebees.sentomaru:*:1.0.0-rc.2 e genérico ebees/sentomaru_flutter 1.0.0-rc.2)",
+        "e-bees-dev/sentomaru-sdk tag v1.0.0-rc.2 (pré-release com o conjunto assinado e os dois verificadores)"
+      ],
+      "publicTag": "v1.0.0-rc.2",
+      "publicCommit": "59ca37c7a6e8a57bd3b1162c3be25d9075cb9c77",
+      "verified": "verify_sdk.py como terceiro sobre a pré-release, 08/12/2026"
+    }
+  ],
+  "targetDecision": "dono, 08/12/2026: o alvo da Action (padrões sdk-version e plugin-version de actions/shield/sdk e distribution/sentomaru-shield/sdk) passa de 1.0.0-rc.1 para 1.0.0-rc.2, a versão publicada (CodeArtifact e tag v1.0.0-rc.2). O passo sdk da Action não foi exercitado de ponta a ponta com a 1.0.0-rc.2 neste registro."
 }

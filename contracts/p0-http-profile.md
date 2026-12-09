@@ -44,6 +44,9 @@ Dois cabeçalhos entram na assinatura quando o app os envia, sempre os dois caso
   e a nova tentativa volta a ser primeira admissão. Um `allow` gravado vale para o mesmo id e conteúdo mesmo que uma
   avaliação nova recusasse; o 409 `operation-replayed` do adaptador significa "feita ou em andamento".
 
+- `x-sentomaru-location` (geo, opcional): a posição declarada pelo app. Pode vir coberto ou não; coberto, dá integridade em trânsito, nunca prova de lugar
+  (`policy/geo-condition-v1.md`). Os SDKs o cobrem quando presente, por último.
+
 Com esses cabeçalhos, a cobertura exigida é a lista acima mais os opcionais enviados, cada um uma vez. O servidor
 confere a cobertura como conjunto (a base de assinatura segue a ordem do `Signature-Input`); os SDKs assinam os
 opcionais depois dos base, sinais antes do id, e os vetores compartilhados usam essa ordem.

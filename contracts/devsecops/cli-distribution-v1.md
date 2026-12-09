@@ -79,6 +79,7 @@ repositório, e que os guias trazem a linha da release publicada.
 | 0.6.2 | `443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b` | `66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2` |
 | 0.6.3 | `443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b` | `66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2` |
 | 0.6.4 | `443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b` | `66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2` |
+| 0.6.5 | `443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b` | `66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2` |
 
 **Linha 0.6.1 (publicada em 8/11/2026, run 42526346854, commit `c4cfa8d6`):** o `verify_cli.py` (`443b68e4…`) lê a classe do runner assinada (item 36: `runner-shape`, `--require-runner`, `--expect-runner-environment`, aviso `cli-notice: runner-not-asserted` no stderr); o `verify_release.py` é o da 0.6.0 (`66192c65…`) e os controles são os da 0.6.0. O zip publicado tem SHA-256 `4ec358940ac289bf45a82ff6e01581468391f131c8ece3bc72e77b8863dd0113` (digest do ativo no release `cli-v0.6.1` do GitHub). A linha 0.6.0 acima não muda (bytes publicados). A linha 0.6.1 é fixa desde a publicação.
 
@@ -109,6 +110,7 @@ código é o `Controls.all` e que o perfil de exemplo do guia só usa controles 
 | 0.6.2 | `runtime-injection`, `network-signing`, `build-obfuscation`, `asset-encryption`, `network-pinning`, `ui-shield` |
 | 0.6.3 | `runtime-injection`, `network-signing`, `build-obfuscation`, `asset-encryption`, `network-pinning`, `ui-shield` |
 | 0.6.4 | `runtime-injection`, `network-signing`, `build-obfuscation`, `asset-encryption`, `network-pinning`, `ui-shield`, `device-signals` |
+| 0.6.5 | `runtime-injection`, `network-signing`, `build-obfuscation`, `asset-encryption`, `network-pinning`, `ui-shield`, `device-signals` |
 
 A linha 0.5.0 ganhou `network-pinning` na D-07f (27/10/2026), antes da publicação (a `cli-v0.5.0` saiu em 30/10/2026 com a linha completa); quem
 construiu a CLI do repositório entre a D-08f e a D-07f viu a lista sem `network-pinning`.

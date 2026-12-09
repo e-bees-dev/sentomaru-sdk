@@ -15,6 +15,10 @@ classifiers = [
   "Programming Language :: Python :: 3",
 ]
 
+[project.optional-dependencies]
+# Só a conferência offline do recibo de presença (verify_presence_receipt). Decisão 9a de 08/12/2026; lock com hash em requirements-receipt.lock.
+receipt = ["cryptography==50.0.2"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

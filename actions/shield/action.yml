@@ -132,7 +132,7 @@ inputs:
   cli-version:
     description: The CLI release to use (cli-v<version> of release-repository); the default is the one this Action release was tested with
     required: false
-    default: 0.6.4
+    default: 0.6.5
   release-repository:
     description: Public distribution repository of the CLI and the tools (attestation identity)
     required: false

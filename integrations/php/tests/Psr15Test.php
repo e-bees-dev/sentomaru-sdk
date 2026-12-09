@@ -96,6 +96,25 @@ final class Psr15Test extends TestCase
         $this->assertArrayNotHasKey('authorization', (array) $sent['headers']);
     }
 
+    /** #507: x-sentomaru-location chega à avaliação byte a byte (presente, ausente, malformado) e nunca ao log. */
+    public function testLocationHeaderIsForwardedUnchangedAndNeverLogged(): void
+    {
+        $client = new FakeClient(self::allow());
+        $mw = new SentomaruMiddleware($this->sentomaru($client), new Route('submit'), $this->factory);
+        $declared = '{"latitude": -23.5505,"longitude":-46.6333 , "accuracy":12.0}';
+        $malformed = 'nao-e-json;;';
+        $mw->process($this->request('{"a":1}', ['X-Sentomaru-Location' => $declared]), $this->handler());
+        $mw->process($this->request(), $this->handler());
+        $mw->process($this->request('{"a":1}', ['X-Sentomaru-Location' => $malformed]), $this->handler());
+        $this->assertCount(3, $client->evaluations);
+        $headers = array_map(static fn (array $e): array => (array) $e['request']['headers'], $client->evaluations);
+        $this->assertSame([$declared], $headers[0]['x-sentomaru-location']);
+        $this->assertArrayNotHasKey('x-sentomaru-location', $headers[1], 'ausente: o adaptador não inventa');
+        $this->assertSame([$malformed], $headers[2]['x-sentomaru-location']);
+        $this->assertStringNotContainsString('-23.5505', $this->logger->text());
+        $this->assertStringNotContainsString('nao-e-json', $this->logger->text());
+    }
+
     public function testRefusalIsAJsonResponseWithTheDecisionStatus(): void
     {
         $client = new FakeClient(self::allow(['recommendedAction' => 'deny', 'reasonCodes' => ['device-untrusted']]));

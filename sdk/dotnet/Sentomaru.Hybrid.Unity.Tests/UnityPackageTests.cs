@@ -300,6 +300,28 @@ public class UnityPackageTests
         Assert.Throws<ArgumentException>(() => TextJson.Write(new Dictionary<string, object?> { ["x"] = double.NaN }));
     }
 
+    /// <summary>Geo: Unity collects no location. A position the app passes in `optional` reaches the native `sign` as given and the
+    /// signed header the native side returns is put on the request; without it nothing is sent and no earlier value is reused.</summary>
+    [Fact]
+    public async Task SignPassesTheLocationHeaderThroughAndAddsNoneWhenTheAppOmitsIt()
+    {
+        const string name = "x-sentomaru-location", position = "{\"latitude\":1,\"longitude\":2}";
+        var sent = new List<string>();
+        var sdk = new SentomaruSdk(new TextChannelNativeSentomaru((method, args, timeout) =>
+        {
+            sent.Add(args);
+            return """{"value":{"x-sentomaru-location":"{\"latitude\":1,\"longitude\":2}"}}""";
+        }));
+        var reply = await sdk.SignAsync("POST", "https://api.example.test/x", "op", null, new Dictionary<string, string> { [name] = position });
+        var set = new Dictionary<string, string>();
+        SignedRequestHeaders.Apply(SignedRequestHeaders.FromReply(reply), (k, v) => set[k] = v);
+        Assert.Equal(position, set[name]);
+        await sdk.SignAsync("POST", "https://api.example.test/x", "op", null);
+        var first = (IReadOnlyDictionary<string, object?>)TextJson.Read(sent[0])!;
+        Assert.Equal(position, ((IReadOnlyDictionary<string, object?>)first["optional"]!)[name]);
+        Assert.DoesNotContain(name, sent[1]);
+    }
+
     [Fact]
     public void SignedRequestHeadersAttachesOnlyWellFormedHeaders()
     {

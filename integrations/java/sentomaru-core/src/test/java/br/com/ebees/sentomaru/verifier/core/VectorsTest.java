@@ -274,9 +274,14 @@ class VectorsTest {
     // ---- métrica local de recusas ----
 
     private static SentomaruClient answering(String json, int failStatus, String failCode) {
+        return answering(json, failStatus, failCode, new ArrayList<>());
+    }
+
+    private static SentomaruClient answering(String json, int failStatus, String failCode, List<EvaluationRequest> seen) {
         return new SentomaruClient() {
             @Override
             public ClientResult<EvaluationResponse> evaluate(EvaluationRequest request) {
+                seen.add(request);
                 if (json == null && failCode == null) {
                     throw new AssertionError("sem prova o Sentomaru não é chamado");
                 }
@@ -320,6 +325,32 @@ class VectorsTest {
                 throw new UnsupportedOperationException();
             }
         };
+    }
+
+    // #507: x-sentomaru-location chega à avaliação byte a byte (presente, ausente, malformado) e nunca ao log.
+    @Test
+    void locationHeaderIsForwardedUnchangedAndNeverLogged() {
+        RecordingLogger logger = new RecordingLogger();
+        SentomaruConfig config = builderFrom(null, logger).build();
+        List<EvaluationRequest> seen = new ArrayList<>();
+        EvaluationPipeline pipeline = new EvaluationPipeline(config,
+            answering("{\"proofStatus\":\"valid\",\"policyStatus\":\"e\",\"recommendedAction\":\"allow\"}", 0, null, seen),
+            new Notices(), null, null, null);
+        String declared = "{\"latitude\": -23.5505,\"longitude\":-46.6333 , \"accuracy\":12.0}";
+        String malformed = "nao-e-json;;";
+        Map<String, String> claims = Map.of("sub", "u1", "tenant", "t1");
+        FakeRequest present = FakeRequest.neutral("both", 1);
+        present.header("X-Sentomaru-Location", declared);
+        FakeRequest bad = FakeRequest.neutral("both", 1);
+        bad.header("X-Sentomaru-Location", malformed);
+        pipeline.decide(present, claims, Route.of("submit"));
+        pipeline.decide(FakeRequest.neutral("both", 1), claims, Route.of("submit"));
+        pipeline.decide(bad, claims, Route.of("submit"));
+        assertEquals(3, seen.size());
+        assertEquals(List.of(declared), seen.get(0).request().headers().get("x-sentomaru-location"));
+        assertFalse(seen.get(1).request().headers().containsKey("x-sentomaru-location"), "ausente: o adaptador não inventa");
+        assertEquals(List.of(malformed), seen.get(2).request().headers().get("x-sentomaru-location"));
+        assertFalse(logger.all().contains("-23.5505") || logger.all().contains("nao-e-json"), "a coordenada nunca vai ao log");
     }
 
     @Test

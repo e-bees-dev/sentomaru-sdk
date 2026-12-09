@@ -1,22 +1,60 @@
 {
   "name": "@ebees/sentomaru-web",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.1",
   "description": "Sentomaru web channel, browser side: signs one HTTP request with a non-extractable WebCrypto P-256 key (strict profile of RFC 9421). Advisory signal only; see contracts/web/web-request-signature-v1.md.",
   "type": "module",
   "license": "UNLICENSED",
   "sideEffects": false,
   "main": "dist/sentomaru-web-signer.mjs",
+  "types": "types/sentomaru-web-signer.d.ts",
   "exports": {
-    ".": "./dist/sentomaru-web-signer.mjs",
-    "./session": "./dist/sentomaru-web-session.mjs",
+    ".": {
+      "types": "./types/sentomaru-web-signer.d.ts",
+      "default": "./dist/sentomaru-web-signer.mjs"
+    },
+    "./session": {
+      "types": "./types/sentomaru-web-session.d.ts",
+      "default": "./dist/sentomaru-web-session.mjs"
+    },
+    "./adapters": {
+      "types": "./types/sentomaru-web-adapters.d.ts",
+      "default": "./dist/sentomaru-web-adapters.mjs"
+    },
+    "./presence": {
+      "types": "./types/sentomaru-web-presence.d.ts",
+      "default": "./dist/sentomaru-web-presence.mjs"
+    },
+    "./dom-guard": {
+      "types": "./types/sentomaru-dom-guard.d.ts",
+      "default": "./dist/sentomaru-dom-guard.mjs"
+    },
     "./package.json": "./package.json"
   },
-  "files": ["dist/sentomaru-web-signer.mjs", "dist/sentomaru-web-session.mjs", "SRI.json", "README.md"],
-  "engines": { "node": ">=20" },
-  "publishConfig": { "access": "public", "provenance": true },
+  "files": [
+    "dist/sentomaru-web-signer.mjs",
+    "dist/sentomaru-web-session.mjs",
+    "dist/sentomaru-web-adapters.mjs",
+    "dist/sentomaru-web-presence.mjs",
+    "dist/sentomaru-dom-guard.mjs",
+    "SRI.json",
+    "README.md",
+    "types/sentomaru-web-signer.d.ts",
+    "types/sentomaru-web-session.d.ts",
+    "types/sentomaru-web-adapters.d.ts",
+    "types/sentomaru-web-presence.d.ts",
+    "types/sentomaru-dom-guard.d.ts"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": false
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "check:sri": "node scripts/build.mjs --check",
-    "test": "node --test sentomaru-web-signer.test.mjs sentomaru-web-session.test.mjs scripts/sri.test.mjs"
+    "test": "node --test sentomaru-web-signer.test.mjs sentomaru-web-session.test.mjs sentomaru-web-adapters.test.mjs sentomaru-web-presence.test.mjs sentomaru-dom-guard.test.mjs scripts/sri.test.mjs",
+    "check:types": "node ../../node_modules/typescript/bin/tsc -p types-check/tsconfig.json"
   }
 }

@@ -76,6 +76,45 @@ func TestMiddleware_RawTargetBodyAndHandlerSeesTheSameBytes(t *testing.T) {
 	}
 }
 
+// #507: x-sentomaru-location reaches the evaluation byte for byte (present, absent, malformed) and never the log.
+func TestMiddleware_LocationHeaderIsForwardedUnchangedAndNeverLogged(t *testing.T) {
+	fake := allowClient()
+	v, logger := newVerifier(t, fake, nil)
+	srv := httptest.NewServer(v.Protect(Route{Operation: "submit"})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})))
+	defer srv.Close()
+	declared := `{"latitude": -23.5505,"longitude":-46.6333 , "accuracy":12.0}`
+	malformed := "nao-e-json;;"
+	for _, value := range []string{declared, "", malformed} {
+		req, _ := http.NewRequest("POST", srv.URL+"/api/ops", bytes.NewReader([]byte(`{"v":1}`)))
+		signed(req)
+		if value != "" {
+			req.Header.Set("X-Sentomaru-Location", value)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	if len(fake.calls) != 3 {
+		t.Fatalf("calls: %d", len(fake.calls))
+	}
+	if got := fake.calls[0].Request.Headers["x-sentomaru-location"]; len(got) != 1 || got[0] != declared {
+		t.Fatalf("present: %q", got)
+	}
+	if _, ok := fake.calls[1].Request.Headers["x-sentomaru-location"]; ok {
+		t.Fatal("absent: the adapter must not invent the header")
+	}
+	if got := fake.calls[2].Request.Headers["x-sentomaru-location"]; len(got) != 1 || got[0] != malformed {
+		t.Fatalf("malformed passes unchanged: %q", got)
+	}
+	if text := logger.text(); strings.Contains(text, "-23.5505") || strings.Contains(text, "nao-e-json") {
+		t.Fatal("the coordinate must never be logged")
+	}
+}
+
 func TestMiddleware_RefusalsAreJSONWithTheDecisionStatus(t *testing.T) {
 	v, _ := newVerifier(t, allowClient(), nil)
 	called := false

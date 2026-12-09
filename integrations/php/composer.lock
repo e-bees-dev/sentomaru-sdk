@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4ebcb744f0122bd76eda690c5f98fd0f",
+    "content-hash": "793c950a170fa281844c1798792c75f8",
     "packages": [
         {
             "name": "psr/http-factory",
@@ -2001,7 +2001,8 @@
         "ext-curl": "*",
         "ext-intl": "*",
         "ext-json": "*",
-        "ext-mbstring": "*"
+        "ext-mbstring": "*",
+        "ext-openssl": "*"
     },
     "platform-dev": {},
     "platform-overrides": {

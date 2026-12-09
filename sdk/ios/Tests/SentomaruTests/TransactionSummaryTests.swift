@@ -75,7 +75,8 @@ final class TransactionSummaryTests: XCTestCase {
 
     /// K04: every refused summary of the vector has no canonical form (and so is never shown nor signed).
     func testEveryRefusedSummaryOfTheVectorIsRefused() throws {
-        for refused in try XCTUnwrap(try vector()["refusedSummaries"] as? [[String: Any]]) {
+        let v = try vector() // outside XCTUnwrap, which would turn the XCTSkip of a missing file into a failure
+        for refused in try XCTUnwrap(v["refusedSummaries"] as? [[String: Any]]) {
             XCTAssertNil(try summary(refused["summary"]).canonical(), refused["case"] as? String ?? "")
         }
         XCTAssertNil(TransactionSummary(amount: "1.00", currency: "BRL", recipientName: "a\u{200B}b", recipientKey: "k").canonical()) // format

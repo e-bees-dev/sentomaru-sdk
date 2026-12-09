@@ -65,7 +65,7 @@ class SentomaruLabModule(private val context: ReactApplicationContext) : ReactCo
 
     /** `--ez labauto true`, `--es labauto 1` ou `--ei labauto 1` ligam; ausente, `false` ou `0` desligam. */
     private fun extraOn(name: String): Boolean {
-        val value = currentActivity?.intent?.extras?.get(name) ?: return false
+        val value = context.currentActivity?.intent?.extras?.get(name) ?: return false
         return when (value) {
             is Boolean -> value
             is Int -> value != 0

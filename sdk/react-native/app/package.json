@@ -8,26 +8,33 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "react": "18.3.1",
-    "react-native": "0.76.9"
+    "react": "19.2.0",
+    "react-native": "0.83.10"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
     "@babel/preset-env": "^7.25.3",
     "@babel/runtime": "^7.25.0",
-    "@react-native-community/cli": "15.0.1",
-    "@react-native-community/cli-platform-android": "15.0.1",
-    "@react-native/babel-preset": "0.76.9",
-    "@react-native/metro-config": "0.76.9",
-    "@react-native/typescript-config": "0.76.9",
-    "@types/react": "^18.2.6",
-    "typescript": "5.0.4"
+    "@react-native-community/cli": "20.0.0",
+    "@react-native-community/cli-platform-android": "20.0.0",
+    "@react-native/babel-preset": "0.83.10",
+    "@react-native/metro-config": "0.83.10",
+    "@react-native/typescript-config": "0.83.10",
+    "@types/react": "^19.2.0",
+    "typescript": "^5.8.3"
   },
-  "engines": { "node": ">=18" },
+  "overrides": {
+    "cross-spawn": "7.1.1"
+  },
+  "engines": {
+    "node": ">=20.19.4"
+  },
   "codegenConfig": {
     "name": "SentomaruSpec",
     "type": "modules",
     "jsSrcsDir": "../src",
-    "android": { "javaPackageName": "br.com.ebees.sentomaru.reactnative" }
+    "android": {
+      "javaPackageName": "br.com.ebees.sentomaru.reactnative"
+    }
   }
 }

@@ -73,11 +73,15 @@ class DeclaredPlace {
   final double? latitude;
   final double? longitude;
   const DeclaredPlace(this.id, this.label, [this.latitude, this.longitude]);
-  bool get declares => latitude != null && longitude != null;
+  bool get declares => fromDevice || (latitude != null && longitude != null);
+
+  /// Prova #507: a coordenada vem do SDK Android (`SentomaruLocationSharing.fromContext`), com a permissão do SO.
+  bool get fromDevice => id == 'aparelho';
 }
 
 const declaredPlaces = <DeclaredPlace>[
   DeclaredPlace('nenhum', 'Sem localização'),
+  DeclaredPlace('aparelho', 'Localização do aparelho'),
   DeclaredPlace('sao-paulo', 'São Paulo', -23.5505, -46.6333),
   DeclaredPlace('toquio', 'Tóquio', 35.6762, 139.6503),
   DeclaredPlace('lisboa', 'Lisboa', 38.7223, -9.1393),

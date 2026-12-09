@@ -7,7 +7,7 @@
 // nonce with its workload credential), or protect against script running in the page's origin, which can also ask for a signature (limit of the webcrypto kind,
 // contracts/web/web-request-signature-v1.md). A stored key is a convenience, not an identifier: clearing site data removes it and the next page load makes a new one.
 
-import { generateSessionKey, exportPublicKey, signRequest } from './sentomaru-web-signer.mjs';
+import { generateSessionKey, exportPublicKey, signRequest, MAX_SIGNED_BODY_BYTES, SentomaruSigningError } from './sentomaru-web-signer.mjs';
 
 export const DEFAULT_DATABASE = 'sentomaru-web';
 export const STORE = 'session-keys';
@@ -100,21 +100,32 @@ export function matchSignedRoute(rules, { method, url, origin = globalThis.locat
 }
 
 /**
- * The exact bytes to sign and the value to send, so both are the same. A string is sent as is; a Uint8Array or ArrayBuffer as bytes; null/undefined as an
- * empty body; a plain object or array as JSON.stringify (with `contentType: 'application/json'`). FormData, Blob, URLSearchParams and streams are refused:
- * their bytes are only known to the browser after the call, so they cannot be signed here.
+ * The exact bytes to sign and the value to send, so both are the same (#621). A string is sent as is; a Uint8Array, ArrayBuffer or other ArrayBufferView as bytes;
+ * null/undefined as an empty body; URLSearchParams as its `application/x-www-form-urlencoded` text (`toString()`, sent as that string with that content type);
+ * a plain object or array as JSON.stringify (with `contentType: 'application/json'`). Refused with a {@link SentomaruSigningError}: FormData (the browser picks
+ * the multipart boundary when it sends), Blob (read it first: `new Uint8Array(await blob.arrayBuffer())`), streams, and any body over 32 KiB
+ * (MAX_SIGNED_BODY_BYTES, what the server forwards; for a larger upload sign `fileManifest(file)` instead).
  */
 export function bodyForSigning(body) {
+  const checked = result => {
+    if (result.bytes.length > MAX_SIGNED_BODY_BYTES) throw new SentomaruSigningError('body-too-large', `the body has ${result.bytes.length} bytes; a signed request carries at most ${MAX_SIGNED_BODY_BYTES}`);
+    return result;
+  };
   if (body === null || body === undefined) return { bytes: new Uint8Array(0), send: null, contentType: null };
-  if (typeof body === 'string') return { bytes: new TextEncoder().encode(body), send: body, contentType: null };
-  if (body instanceof Uint8Array) return { bytes: body, send: body, contentType: null };
-  if (body instanceof ArrayBuffer) return { bytes: new Uint8Array(body), send: body, contentType: null };
+  if (typeof body === 'string') return checked({ bytes: new TextEncoder().encode(body), send: body, contentType: null });
+  if (body instanceof Uint8Array) return checked({ bytes: body, send: body, contentType: null });
+  if (body instanceof ArrayBuffer) return checked({ bytes: new Uint8Array(body), send: body, contentType: null });
+  if (ArrayBuffer.isView(body)) { const bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength); return checked({ bytes, send: bytes, contentType: null }); }
+  if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+    const text = body.toString();
+    return checked({ bytes: new TextEncoder().encode(text), send: text, contentType: 'application/x-www-form-urlencoded;charset=UTF-8' });
+  }
   const tag = Object.prototype.toString.call(body);
   if (tag === '[object Object]' || Array.isArray(body)) {
     const text = JSON.stringify(body);
-    return { bytes: new TextEncoder().encode(text), send: text, contentType: 'application/json' };
+    return checked({ bytes: new TextEncoder().encode(text), send: text, contentType: 'application/json' });
   }
-  throw new TypeError(`this body type cannot be signed (${tag}); send a string, bytes or a plain object`);
+  throw new SentomaruSigningError('unsignable-body', `this body type cannot be signed here (${tag}); send a string, bytes, URLSearchParams or a plain object (a FormData through createSentomaruFetch)`);
 }
 
 /**

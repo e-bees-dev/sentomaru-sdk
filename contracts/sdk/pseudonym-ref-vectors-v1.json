@@ -1,0 +1,55 @@
+{
+ "pseudonymizeRef": [
+  {
+   "name": "session triple",
+   "key": "synthetic-pseudonym-key",
+   "domain": "session",
+   "parts": [
+    "tenant-a",
+    "user-1",
+    "sid-1"
+   ],
+   "expected": "PlykJiLyhxslGt0ixzk1or8DlPqbqrbDA_nTFS2LQXg"
+  },
+  {
+   "name": "subject pair",
+   "key": "synthetic-pseudonym-key",
+   "domain": "subject",
+   "parts": [
+    "-",
+    "user-1"
+   ],
+   "expected": "gu2vh41K3ssel0o8BbYZ-YYLXFjlfKSBbhUE-iY75Es"
+  },
+  {
+   "name": "single part",
+   "key": "synthetic-pseudonym-key",
+   "domain": "session",
+   "parts": [
+    "raw-sid"
+   ],
+   "expected": "AS9YXRwsvHs6yjSVSQwuAkU64jPkQN8tmSy0lpAGsh4"
+  },
+  {
+   "name": "non-ascii and pipe are not rewritten",
+   "key": "chave-sintética",
+   "domain": "subject",
+   "parts": [
+    "organização",
+    "a|b"
+   ],
+   "expected": "IfpyA-XDTOwyf4T0zZuCW_zQZoODpQQrwoOA0w20sNs"
+  },
+  {
+   "name": "empty part",
+   "key": "synthetic-pseudonym-key",
+   "domain": "session",
+   "parts": [
+    "",
+    "user-1",
+    ""
+   ],
+   "expected": "3wOmCR8wacyUFcKlH6AoA1QWMgpC0-G_-RnaEo9dDQM"
+  }
+ ]
+}

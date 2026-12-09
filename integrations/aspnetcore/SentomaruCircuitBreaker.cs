@@ -11,6 +11,8 @@ public sealed class SentomaruCircuitBreakerOptions
     public bool Enabled { get; set; }
     public int FailureThreshold { get; set; } = 5;
     public TimeSpan OpenDuration { get; set; } = TimeSpan.FromSeconds(30);
+    /// <summary>Plano 46 / W-B15 (#607): optional callback fired when the breaker transitions to open (e.g. emit ITSM alert).</summary>
+    public Action<DateTimeOffset>? OnOpened { get; set; }
 }
 
 /// <summary>
@@ -24,6 +26,7 @@ public sealed class SentomaruCircuitBreaker
     private readonly TimeProvider _timeProvider;
     private readonly int _threshold;
     private readonly TimeSpan _openDuration;
+    private readonly Action<DateTimeOffset>? _onOpened;
     private int _failures;
     private DateTimeOffset? _openedAt;
     private bool _probeInFlight;
@@ -34,6 +37,7 @@ public sealed class SentomaruCircuitBreaker
         _timeProvider = timeProvider ?? TimeProvider.System;
         _threshold = Math.Max(1, options.FailureThreshold);
         _openDuration = options.OpenDuration > TimeSpan.Zero ? options.OpenDuration : TimeSpan.FromSeconds(30);
+        _onOpened = options.OnOpened;
     }
 
     public bool IsOpen
@@ -75,17 +79,28 @@ public sealed class SentomaruCircuitBreaker
     /// <summary>Records a 5xx or transport/timeout failure. Opens (or reopens) the breaker once threshold is reached.</summary>
     public void RecordFailure()
     {
+        DateTimeOffset? openedNow = null;
         lock (_gate)
         {
             if (_probeInFlight)
             {
                 _probeInFlight = false;
                 _openedAt = _timeProvider.GetUtcNow();
-                return;
+                openedNow = _openedAt;
             }
-            _failures++;
-            if (_failures >= _threshold)
-                _openedAt = _timeProvider.GetUtcNow();
+            else
+            {
+                _failures++;
+                if (_failures >= _threshold && _openedAt is null)
+                {
+                    _openedAt = _timeProvider.GetUtcNow();
+                    openedNow = _openedAt;
+                }
+            }
+        }
+        if (openedNow is { } at && _onOpened is not null)
+        {
+            try { _onOpened(at); } catch { /* never throw on telemetry callback */ }
         }
     }
 }

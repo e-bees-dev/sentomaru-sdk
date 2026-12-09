@@ -2,15 +2,18 @@
 // integrity decision is the server's. Defaults point at the local lab host (adb reverse tcp:8443); override with
 // --dart-define=SHOWCASE_BASE=... SHOWCASE_ORG/APP/ENV=... SHOWCASE_LAB_AUTH_AGE=<seconds, empty to omit>
 // SHOWCASE_SIGNER_DIGEST=<sha256 of the expected signer> SHOWCASE_TRUST_LAB_CERT=true (debug lab only: trusts the certificate of the configured host).
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:sentomaru_flutter/sentomaru_flutter.dart';
 
+import 'showcase_enrollment.dart';
+import 'showcase_geo_guard.dart';
 import 'showcase_settings.dart';
 
 enum CheckoutVerdict { approved, challenge, failed }
@@ -235,13 +238,38 @@ class SentomaruShowcaseBackend implements ShowcaseBackend {
       );
       _initialized = true;
     }
-    final challenge = await _fetchChallenge();
-    final grant = await _client.enroll(challenge);
+    final grant = await resumeOrEnroll(
+      state: _client.state,
+      load: _loadEnrollment,
+      sessionId: _client.sessionId,
+      reset: _client.reset,
+      enroll: () async => _client.enroll(await _fetchChallenge()),
+      save: _saveEnrollment,
+    );
     if (_bind) await _bindSession(grant.installationId, grant.sessionId);
     return _summary = EnrollmentSummary(
       closedCode(grant.hardwareStatus),
       closedCode(grant.attestationStatus),
     );
+  }
+
+  static const _native = MethodChannel('br.com.ebees.sentomaru.lab/native');
+
+  // Only the lab Android host keeps these (installation id and two status codes); elsewhere a restart enrolls again.
+  Future<Map<String, String>?> _loadEnrollment() async {
+    try {
+      return await _native.invokeMapMethod<String, String>('loadEnrollment');
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<void> _saveEnrollment(Map<String, String> values) async {
+    try {
+      await _native.invokeMethod<void>('saveEnrollment', values);
+    } on MissingPluginException {
+      // Nothing to keep it in: the next process resets and enrolls.
+    }
   }
 
   /// `POST /api/v1/integridade/bind-session` (host): binds this login session to the grant just issued. A refusal stops the purchase.
@@ -308,6 +336,8 @@ class SentomaruShowcaseBackend implements ShowcaseBackend {
         _client,
         location: declared == null
             ? null
+            : declared.fromDevice
+            ? SentomaruLocationSharing(_deviceFix)
             : SentomaruLocationSharing(
                 () async => SentomaruLocationFix(
                   latitude: declared.latitude!,
@@ -913,4 +943,21 @@ class SentomaruShowcaseBackend implements ShowcaseBackend {
 
   @override
   Future<void> dispose() => _client.reset().catchError((_) {});
+}
+
+const _labNative = MethodChannel('br.com.ebees.sentomaru.lab/native');
+
+/// Posição lida pelo SDK Android (permissão conferida a cada chamada, nada guardado); `null` = sem cabeçalho.
+Future<SentomaruLocationFix?> _deviceFix() async {
+  final fix = await _labNative.invokeMapMethod<String, double>('location');
+  final synthetic = fix != null && isSyntheticLabPoint(fix['latitude'], fix['longitude']);
+  debugPrint('lab-geo source=${fix == null ? 'none' : synthetic ? 'synthetic' : 'dropped'}');
+  if (fix == null || !synthetic) {
+    return null;
+  }
+  return SentomaruLocationFix(
+    latitude: fix['latitude']!,
+    longitude: fix['longitude']!,
+    accuracyMeters: fix['accuracyMeters'],
+  );
 }

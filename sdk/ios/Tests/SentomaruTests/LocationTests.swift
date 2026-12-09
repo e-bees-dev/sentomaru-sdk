@@ -76,12 +76,12 @@ final class SignedLocationTests: XCTestCase {
         XCTAssertNil(signed.value(forHTTPHeaderField: "x-sentomaru-location"))
     }
 
-    func testPresentWithOptInAndNotInSignatureInput() async throws {
+    func testPresentWithOptInAndCoveredBySignature() async throws {
         let sharing = SentomaruLocationSharing { SentomaruLocationFix(latitude: -23.55, longitude: -46.63, accuracyMeters: 25) }
         let signed = try await helper(sharing).signed(request(), operation: "evaluate")
         XCTAssertEqual(signed.value(forHTTPHeaderField: "x-sentomaru-location"),
                        "{\"latitude\":-23.55,\"longitude\":-46.63,\"accuracyMeters\":25}")
-        XCTAssertFalse(try XCTUnwrap(signed.value(forHTTPHeaderField: "Signature-Input")).contains("x-sentomaru-location"))
+        XCTAssertTrue(try XCTUnwrap(signed.value(forHTTPHeaderField: "Signature-Input")).contains("x-sentomaru-location"))
     }
 
     func testOptInWithoutPositionSendsNothing() async throws {
@@ -89,11 +89,27 @@ final class SignedLocationTests: XCTestCase {
         XCTAssertNil(signed.value(forHTTPHeaderField: "x-sentomaru-location"))
     }
 
-    func testTheCallerCannotSetTheHeaderItself() async throws {
+    func testSharingOffCoversTheHeaderTheCallerSet() async throws {
+        var own = request()
+        own.setValue("{\"latitude\":0,\"longitude\":0}", forHTTPHeaderField: "x-sentomaru-location")
+        let signed = try await helper(nil).signed(own, operation: "evaluate")
+        XCTAssertEqual(signed.value(forHTTPHeaderField: "x-sentomaru-location"), "{\"latitude\":0,\"longitude\":0}")
+        XCTAssertTrue(try XCTUnwrap(signed.value(forHTTPHeaderField: "Signature-Input")).contains("\"x-sentomaru-location\""))
+    }
+
+    /// A source that answers nil (permission denied or revoked): no header, not covered, no old or caller value.
+    func testRevokedPermissionLeavesNothingBehind() async throws {
+        final class Switch: @unchecked Sendable { var granted = false }
+        let permission = Switch()
+        let helper = helper(SentomaruLocationSharing { permission.granted ? SentomaruLocationFix(latitude: 1, longitude: 2) : nil })
         var spoof = request()
-        spoof.setValue("{\"latitude\":0,\"longitude\":0}", forHTTPHeaderField: "x-sentomaru-location")
-        do { _ = try await helper(nil).signed(spoof, operation: "evaluate"); XCTFail("expected a refusal") }
-        catch { XCTAssertEqual(error as? SentomaruError, SentomaruError.invalidRequest(.HEADER_NAME)) }
+        spoof.setValue("{\"latitude\":0,\"longitude\":0}", forHTTPHeaderField: "X-Sentomaru-Location")
+        for state in [false, true, false] {
+            permission.granted = state
+            let signed = try await helper.signed(spoof, operation: "evaluate")
+            XCTAssertEqual(signed.value(forHTTPHeaderField: "x-sentomaru-location"), state ? "{\"latitude\":1,\"longitude\":2}" : nil)
+            XCTAssertEqual(try XCTUnwrap(signed.value(forHTTPHeaderField: "Signature-Input")).contains("x-sentomaru-location"), state)
+        }
     }
 
     func testPositionIsReadAnewForEverySignatureAndKeptOnlyInMemory() async throws {

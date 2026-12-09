@@ -3428,5 +3428,85 @@
     "hash": null
    }
   }
+ ],
+ "webDeviceId": [
+  {
+   "name": "uuid tenant and user",
+   "input": [
+    "5db7655d-32ab-40e9-ba21-ebc761003df4",
+    "11111111-2222-4333-8444-000000000001",
+    "chrome-windows"
+   ],
+   "expected": "web-1f5ad82b3e6fb3caf06da240cf569ead"
+  },
+  {
+   "name": "short names",
+   "input": [
+    "tenant-a",
+    "user-1",
+    "safari-ios"
+   ],
+   "expected": "web-f2800b4d16a7320748cd420a446e8b59"
+  },
+  {
+   "name": "non-ascii",
+   "input": [
+    "organização",
+    "usuário-ç",
+    "firefox-linux"
+   ],
+   "expected": "web-caa7f40ed7276ce42bf9efb48480c691"
+  },
+  {
+   "name": "surrounding spaces are kept",
+   "input": [
+    " tenant-a ",
+    "user-1",
+    "chrome-linux"
+   ],
+   "expected": "web-be19dd5179cfa54d4b99cdaf725b5856"
+  },
+  {
+   "name": "empty tenant and class fall back",
+   "input": [
+    "",
+    "user-1",
+    ""
+   ],
+   "normalized": [
+    "-",
+    "user-1",
+    "web"
+   ],
+   "expected": "web-a7f8196ad79ec5d84943cab770f16310"
+  },
+  {
+   "name": "blank tenant falls back",
+   "input": [
+    "   ",
+    "user-1",
+    "safari-ios"
+   ],
+   "normalized": [
+    "-",
+    "user-1",
+    "safari-ios"
+   ],
+   "expected": "web-9a1c69cd41104bdd638cc8b25fa71b07"
+  },
+  {
+   "name": "pipe is replaced",
+   "input": [
+    "a|b",
+    "c|d",
+    "chrome-windows"
+   ],
+   "normalized": [
+    "a_b",
+    "c_d",
+    "chrome-windows"
+   ],
+   "expected": "web-18bfdc38235862aa4359e09c83290495"
+  }
  ]
 }

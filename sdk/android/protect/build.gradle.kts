@@ -82,7 +82,7 @@ dependencies {
     d8("com.android.tools:r8:9.4.28")
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("com.android.tools.build:aapt2-proto:9.4.1-15978811")
-    implementation("com.google.protobuf:protobuf-java:3.25.5") // aapt2-proto declares it runtime-only
+    implementation("com.google.protobuf:protobuf-java:3.25.9") // aapt2-proto declares it runtime-only
     implementation("com.android.tools.build:apksig:9.4.1")
     // The contract validates every output bundle with bundletool (in process, ValidateBundleCommand).
     implementation("com.android.tools.build:bundletool:1.18.3")

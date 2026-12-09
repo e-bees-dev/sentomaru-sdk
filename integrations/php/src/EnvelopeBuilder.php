@@ -24,6 +24,8 @@ final class EnvelopeBuilder
         'x-sentomaru-session', 'x-sentomaru-operation',
         'signature', 'signature-input', 'x-sentomaru-signals',
         'x-sentomaru-operation-id', 'x-sentomaru-tx-signature',
+        // #507: a coordenada que o app declara, repassada como chegou (byte a byte, pode estar coberta pela assinatura) e nunca registrada.
+        'x-sentomaru-location',
     ];
 
     // request-target: só caracteres que um cliente correto já envia codificados. Qualquer outro (espaço, não-ASCII, '\', '[', '|', '"', '{',

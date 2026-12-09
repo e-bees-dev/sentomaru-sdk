@@ -255,7 +255,9 @@ public static class SentomaruEvaluationPipeline
 
             case EvaluationVerdict.Challenge:
                 // Review of D-06h: a kind this adapter does not know is passed on raw and never reaches the hook.
-                var kind = SentomaruChallengeKinds.Raw(evaluation.ChallengeKind);
+                // A challenge by the app build rule has no kind of its own: name it so the app can ask for an update instead of a generic challenge.
+                var kind = SentomaruChallengeKinds.Raw(evaluation.ChallengeKind)
+                    ?? (evaluation.ReasonCodes?.Contains("APP_BUILD_OUTDATED") == true ? "app_update" : null);
                 if (request.UseChallengeHandler && evaluation.KnownChallengeKind == SentomaruChallengeKind.StepUp &&
                     await StepUpProceedsAsync(httpContext, operation, evaluation, logger))
                 {

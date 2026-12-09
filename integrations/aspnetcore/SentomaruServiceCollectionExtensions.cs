@@ -155,6 +155,20 @@ public static class SentomaruServiceCollectionExtensions
             if (opts.BaseAddress is not null) client.BaseAddress = opts.BaseAddress;
             var longestMs = Math.Max(opts.PolicyTimeoutMilliseconds, opts.CspRelayTimeoutMilliseconds);
             client.Timeout = TimeSpan.FromMilliseconds(Math.Clamp(longestMs, 100, 30_000) + 1000);
+            // ExampleBackend#1837 (on by default): a bounded answer. A larger one fails the call, and every component treats that as fail-open.
+            client.MaxResponseContentBufferSize = Math.Clamp(opts.MaxResponseBytes, 4096, 16 * 1024 * 1024);
+        });
+        // ExampleBackend#1837 (privacy, on by default): the default IHttpClientFactory logging writes the request URL, and
+        // DELETE web/session-keys/{sessionRef} carries the session reference in it. No logger on this client, and no redirect is followed
+        // (the workload credential never goes to another address). A host that replaces the primary handler must keep AllowAutoRedirect off.
+        httpBuilder.RemoveAllLoggers();
+        httpBuilder.ConfigurePrimaryHttpMessageHandler((handler, _) =>
+        {
+            switch (handler)
+            {
+                case SocketsHttpHandler sockets: sockets.AllowAutoRedirect = false; break;
+                case HttpClientHandler classic: classic.AllowAutoRedirect = false; break;
+            }
         });
         services.TryAddSingleton(sp =>
         {
@@ -233,5 +247,86 @@ public static class SentomaruServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configuration);
         services.Configure<SentomaruFraudOutcomeDispatcherOptions>(configuration.GetSection(sectionName));
         return services.AddSentomaruFraudOutcomeDispatcher<TStore>();
+    }
+
+    /// <summary>
+    /// 4.38.0 (Plano 46 finding 15): registers the options of <see cref="SentomaruLlmGuardrailMiddleware"/> (Observe by default).
+    /// Use with <c>app.UseSentomaruLlmGuardrails()</c> and <c>.WithSentomaruLlmGuardrails()</c> on the routes that call an LLM or MCP tool.
+    /// </summary>
+    public static IServiceCollection AddSentomaruLlmGuardrails(
+        this IServiceCollection services,
+        Action<SentomaruLlmGuardrailOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var builder = services.AddOptions<SentomaruLlmGuardrailOptions>();
+        if (configure is not null) builder.Configure(configure);
+        builder.Validate(o => o.MaxBodyBytes is > 0 and <= 1024 * 1024, "Sentomaru:LlmGuardrails:MaxBodyBytes must be 1..1048576.").ValidateOnStart();
+        services.TryAddSingleton<SentomaruLlmGuardrailRegistration>();
+        return services;
+    }
+
+    /// <summary>4.38.0: <see cref="AddSentomaruLlmGuardrails(IServiceCollection, Action{SentomaruLlmGuardrailOptions}?)"/> bound to a
+    /// configuration section (Enforce, RewriteBody, MaxBodyBytes, AllowedMcpTools as an array).</summary>
+    public static IServiceCollection AddSentomaruLlmGuardrails(this IServiceCollection services, IConfiguration section)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        return services.AddSentomaruLlmGuardrails(o =>
+        {
+            o.Enforce = section.GetValue("Enforce", o.Enforce);
+            o.RewriteBody = section.GetValue("RewriteBody", o.RewriteBody);
+            o.MaxBodyBytes = section.GetValue("MaxBodyBytes", o.MaxBodyBytes);
+            foreach (var tool in section.GetSection("AllowedMcpTools").GetChildren())
+                if (!string.IsNullOrWhiteSpace(tool.Value)) o.AllowedMcpTools.Add(tool.Value);
+        });
+    }
+
+    /// <summary>
+    /// (#607) Registers the in-process <see cref="ISentomaruContextRateLimiter"/> that <c>[SentomaruRateLimit]</c> and
+    /// <c>RequireSentomaruRateLimit</c> need. The default mode only observes.
+    /// </summary>
+    public static IServiceCollection AddSentomaruContextRateLimiter(
+        this IServiceCollection services,
+        Action<SentomaruContextRateLimitOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var options = new SentomaruContextRateLimitOptions();
+        configure?.Invoke(options);
+        services.TryAddSingleton<ISentomaruContextRateLimiter>(sp =>
+            new SentomaruSlidingWindowRateLimiter(options, sp.GetService<TimeProvider>()));
+        return services;
+    }
+
+    /// <summary>
+    /// Plano 46 / W-B11 (#608, ExampleBackend#1819): registers <see cref="ISentomaruLeakedPasswordChecker"/> backed by
+    /// <see cref="IHttpClientFactory"/> with configurable k-anonymous range endpoint, 2s fail-open timeout, and opt-in flag.
+    /// </summary>
+    public static IHttpClientBuilder AddSentomaruLeakedPasswordChecker(
+        this IServiceCollection services,
+        Action<SentomaruLeakedPasswordOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (configure is not null)
+            services.Configure(configure);
+
+        var httpBuilder = services.AddHttpClient(SentomaruKAnonLeakedPasswordChecker.HttpClientName);
+        services.TryAddSingleton<ISentomaruLeakedPasswordChecker>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptionsMonitor<SentomaruLeakedPasswordOptions>>();
+            var factory = sp.GetRequiredService<IHttpClientFactory>();
+            // One client per check, so the factory can rotate handlers (DNS) under this singleton.
+            return new SentomaruKAnonLeakedPasswordChecker(() => factory.CreateClient(SentomaruKAnonLeakedPasswordChecker.HttpClientName), () => opts.CurrentValue);
+        });
+        return httpBuilder;
+    }
+
+    /// <summary>Plano 46 / W-B11 (#608, ExampleBackend#1819): registers <see cref="ISentomaruLeakedPasswordChecker"/> bound to a configuration section.</summary>
+    public static IHttpClientBuilder AddSentomaruLeakedPasswordChecker(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        string sectionName = SentomaruLeakedPasswordOptions.DefaultSectionName)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        services.Configure<SentomaruLeakedPasswordOptions>(configuration.GetSection(sectionName));
+        return services.AddSentomaruLeakedPasswordChecker();
     }
 }

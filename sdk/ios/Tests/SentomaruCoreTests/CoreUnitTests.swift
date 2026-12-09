@@ -193,7 +193,8 @@ final class CoreUnitTests: XCTestCase {
         var withOptional = headers
         withOptional[Profile.operationIdHeader] = "op-0123456789abcdef"
         withOptional[Profile.signalsHeader] = "{\"catalogVersion\":\"1.1.0\",\"observations\":[]}"
-        // D-25: the transaction signature joins them, last.
+        withOptional[Profile.locationHeader] = "{\"latitude\":1,\"longitude\":2}" // geo: covered last
+        // D-25: the transaction signature joins them.
         withOptional[Profile.txSignatureHeader] = "sentomaru-tx-v1." + String(repeating: "A", count: 22) + "." + String(repeating: "B", count: 86)
         let signed = try MessageSigner.sign(try FrozenRequest(method: "POST", targetURI: uri, headers: withOptional, body: Data("{}".utf8)),
                                             params: params, signer: sig64)

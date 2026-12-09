@@ -100,6 +100,13 @@ As quatro do porte Node (credencial recusada vira 503; `org`/`app`/`env` e `work
 | `OperationRules`, mensagem ao usuário, heartbeat, fraude, web, offline, reatestação, chaves transacionais | **fora desta onda** |
 | Middleware Laravel, WordPress | não existem |
 
+## Lugar declarado (`x-sentomaru-location`, #507)
+
+Quando o app manda `x-sentomaru-location`, o adaptador o repassa à avaliação **como chegou**: sem validar, sem normalizar e sem
+reescrever, para que um valor coberto pela assinatura (opcional, `Signature-Input`) continue conferindo no servidor. Sem o cabeçalho,
+nada é inventado. Valor malformado também passa: quem decide é o servidor. O valor nunca vai ao log do adaptador. A coordenada é
+declarada pelo app e não é prova de lugar, assinada ou não (`contracts/policy/geo-condition-v1.md`). Teste: `tests/Psr15Test.php`.
+
 ## Métrica local de recusas
 
 Cada decisão chama o gancho de métrica uma vez com rótulos fechados: operação (da rota), resultado (`refused` ou o motivo de seguir), status e, **só na recusa**, o código da recusa (`'code' => null` quando segue). O código é um dos que o adaptador emite ou que o servidor documenta para a avaliação (`Pipeline::DECISION_CODES`); qualquer outro, inclusive um `reasonCode` de política, vira `other`. O evento nunca leva sujeito, tenant, token, caminho nem corpo, e uma falha no gancho nunca muda a decisão.
@@ -122,6 +129,18 @@ $sentomaru = Sentomaru::create([
 Em PHP-FPM cada requisição é um processo curto: o contador precisa de um armazenamento compartilhado no seu servidor (APCu, Redis do próprio serviço), como qualquer métrica PHP.
 
 Uma alta de `proof-required` quer dizer chamadas que chegam **sem a assinatura do app** (sem `Signature`/`Signature-Input`): um script, um agente de IA ou outro cliente chamando a sua API sem passar pelo aplicativo. Junto com `proof-invalid` (assinatura que o Sentomaru recusou), é o primeiro sinal para investigar quem está chamando a rota.
+
+## Limite de contexto (`checkRateLimit`): só dentro do processo
+
+`WebShieldSupport::checkRateLimit` (Plano 46 / W-B10) guarda as janelas num array do próprio objeto. **Sob PHP-FPM
+(um processo por requisição, ou workers que não compartilham memória) ele não limita nada**: cada requisição começa
+com o array vazio. Use o limite por rota do verificador do gateway (`rateLimit`, contrato `gateway-verifier-v1.md`,
+seção 12) ou um armazenamento compartilhado pelos workers; o pacote não traz armazenamento e não vai inventar um.
+Só vale num processo de longa duração (Swoole, RoadRunner, ReactPHP, CLI).
+
+Para não parecer que o limite foi conferido, sob `fpm-fcgi`, `cgi-fcgi` ou `cgi` (`PHP_SAPI`) a resposta vem com
+`mode: 'unsupported'` (`allowed: true`, `wouldBlock: false`, `count: 0`), e um aviso vai ao log de erro do PHP uma vez
+por processo (#628). Trate `unsupported` como "limite não aplicado aqui".
 
 ## Testes
 
@@ -152,3 +171,17 @@ docker run --rm -v "$PWD":/repo -w /repo/integrations/php sentomaru-php-test sh 
 ## Publicação (nada foi feito)
 
 O Packagist lê um repositório Git com `composer.json` **na raiz**; um subdiretório de monorepo não serve. Publicar exige um **repositório espelho só leitura** (um split de `integrations/php/`) ou um feed privado (Private Packagist, Satis ou o registro de pacotes do próprio Git). Nenhum dos dois foi criado nem escolhido; o nome do pacote e o do espelho também não. O `composer.json` não tem campo `version` (o Packagist lê a tag) e o `.gitattributes` deixa testes e Dockerfile fora do pacote distribuído.
+
+## Shield Web
+
+`WebShieldClient` chama as mesmas 7 rotas dos clientes .NET e Node: `web/csp-reports`, `web/evaluations`, `web/session-keys` (POST e DELETE), `web/session-nonces`, `web/session-proofs` e `fraud/evaluate`. Sem redirecionamentos e com prazo por chamada; o resultado é consultivo. Não cobre `web/passkey-*`, `web/dbsc/refreshes` nem `web/reauth-checks`. `webDeviceId` é `web-` + 32 hex, igual ao .NET (`contracts/sdk/server-adapter-vectors-v1.json`; o pseudônimo de referência são 43 caracteres base64url, como o `SentomaruWebPseudonym.Derive`). O limitador de contexto é **por processo** e, sob PHP-FPM, não limita nada: cada requisição começa vazia.
+
+Leitura da resposta de `web/evaluations` (Plano 46 / W-B02, regra do `Sentomaru.AspNetCore`): a resposta consultiva (`advisory: true`, `mode: "shadow"`, `recommendation` não vazia) vale sempre; a imposta (`advisory: false`, `mode: "enforce"`, `recommendation: "challenge"`, `challengeKind: "step_up"`) só numa chamada v2 (`Sentomaru-Web-Contract: 2`, com `acceptEnforce`); qualquer outro 2xx vira `invalid_response`, status 502, sem resposta, e a resiliência da operação decide `requiresStepUp`. O servidor não manda campo `enforced`. Funções: `WebShieldSupport::isAdvisoryAnswer`, `WebShieldSupport::isEnforcedAnswer`. 
+
+### Recibo de presença: conferência offline (Plano 46 / W-B02)
+
+`WebPresenceReceipt::verify($receipt, $pemOrLookup)` confere o recibo de presença que o servidor emitiu (`sentomaru-web-presence-receipt/2`) com a chave pública do Trust do `keyId` dele (`/.well-known/sentomaru-trust-keys/keys/{keyId}.pub`): ECDSA P-256 com SHA-256, assinatura IEEE P1363 de 64 bytes em base64url canônico (convertida para DER para o `openssl_verify`), sobre as 12 linhas de `WebPresenceReceipt::message`. O segundo argumento é o PEM ou uma função `keyId => ?string`. Entrada ruim dá `false`, nunca exceção, e a fila de erros do OpenSSL fica vazia. Usa `ext-openssl`, agora declarada no `composer.json`. Prova que o Sentomaru emitiu o recibo, não que é recente nem desta operação: compare `verifiedAt` com a sua janela e use `WebPresenceReceipt::matches`. Provado pelos 19 casos de `contracts/web/web-presence-receipt-vectors-v1.json` (`tests/WebPresenceReceiptTest.php`).
+
+### Anti-ATO e cabeçalhos da borda (#608/#609, porte #635)
+
+Os membros Anti-ATO do contrato do Fraud v1.2 (`leakedCredentialHit`, `ja4Automation`, `ja4Fingerprint`, `asnDatacenterOrTor`, `cdpAutomation`) passam pelo filtro `WebAntiAto::webSignals`: nulo ou de outro tipo fica fora (nunca vira `false`) e JA4 fora do formato é descartado. `WebAntiAto::leakedCredentialSignal` só declara quando a consulta k-anônima terminou (fail-open: não terminou, nada é declarado). `WebAntiAto::edgeWebSignals($request->getHeaders(), ...)` lê os cabeçalhos `X-Sentomaru-Edge-*` dos conectores de `integrations/edge/*` **só** com a chave ligada (padrão desligado: sem a borda, o cliente forja os cabeçalhos), exatamente um `X-Sentomaru-Edge-Auth` igual (tempo fixo) ao segredo do conector (16 a 512 ASCII visível; sem segredo válido não lê nada) e provedor listado (`cloudflare`, `aws-cloudfront`, `fastly-compute`, `envoy`, `nginx`; `cloudfront` e `fastly` são apelidos); cabeçalho repetido ou com vírgula é descartado, e ASN fora da lista do integrador não declara nada (nenhuma lista é baixada). `reportWebLoginFraud(..., challengeResult: ..., antiAtoSignals: ...)` junta o resultado em `webSignals`. No servidor os códigos têm 0 ponto (só observação). Mesmo comportamento do porte Node e do adaptador .NET 4.37.0, provado pelos casos neutros de `contracts/sdk/web-anti-ato-vectors-v1.json` (`tests/WebAntiAtoTest.php`).

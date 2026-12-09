@@ -43,10 +43,15 @@ object Profile {
     const val TX_SIGNATURE_HEADER: String = "x-sentomaru-tx-signature"
 
     /**
-     * Optional headers signed when present, after [COMPONENTS] and in this order (contracts/p0-http-profile.md
-     * "Componentes opcionais"): H3 signals, the J-01f business operation id and the D-25 transaction signature.
+     * Geo: the position the app declares. Covered when sent: integrity in transit only, never proof of place.
      */
-    val OPTIONAL_HEADERS: List<String> = listOf(SIGNALS_HEADER, OPERATION_ID_HEADER, TX_SIGNATURE_HEADER)
+    const val LOCATION_HEADER: String = "x-sentomaru-location"
+
+    /**
+     * Optional headers signed when present, after [COMPONENTS] and in this order (contracts/p0-http-profile.md
+     * "Componentes opcionais"): H3 signals, the J-01f business operation id, the D-25 transaction signature and the location.
+     */
+    val OPTIONAL_HEADERS: List<String> = listOf(SIGNALS_HEADER, OPERATION_ID_HEADER, TX_SIGNATURE_HEADER, LOCATION_HEADER)
 
     /** The covered components for a request with these headers: [COMPONENTS] plus the optional ones present. */
     fun components(headers: Map<String, String>): List<String> = COMPONENTS + OPTIONAL_HEADERS.filter { it in headers }

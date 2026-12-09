@@ -10,18 +10,18 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@capacitor/android": "7.4.3",
+    "@capacitor/android": "7.6.10",
     "@capacitor/app": "7.1.2",
-    "@capacitor/core": "7.4.3",
+    "@capacitor/core": "7.6.10",
     "@capacitor/filesystem": "7.1.9",
-    "@capacitor/ios": "7.4.3",
+    "@capacitor/ios": "7.6.10",
     "@ebees/sentomaru-capacitor": "file:.."
   },
   "devDependencies": {
-    "@capacitor/cli": "7.4.3",
-    "@types/node": "22.10.2",
-    "typescript": "5.7.2",
-    "vite": "6.0.7"
+    "@capacitor/cli": "7.4.5",
+    "@types/node": "22.10.10",
+    "typescript": "5.7.3",
+    "vite": "6.0.15"
   },
   "engines": {
     "node": ">=22"

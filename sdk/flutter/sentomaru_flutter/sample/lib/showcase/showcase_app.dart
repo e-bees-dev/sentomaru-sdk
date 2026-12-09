@@ -607,6 +607,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         }
       }
     } catch (e) {
+      // Diagnóstico de laboratório (logcat): tipo e códigos fechados, nunca um valor da requisição.
+      debugPrint('lab-checkout-error ${_closedError(e)}');
       if (!mounted) return;
       setState(
         () => _error =
@@ -1226,4 +1228,13 @@ class _BiometricSectionState extends State<_BiometricSection> {
       ],
     );
   }
+}
+
+String _closedError(Object error) {
+  final dynamic e = error;
+  var out = '${error.runtimeType}';
+  try { out += ' ${e.code}'; } catch (_) {}
+  try { out += ' ${e.nativeCode}'; } catch (_) {}
+  try { out += ' ${e.type} ${e.error?.runtimeType} ${e.error?.code} ${e.error?.nativeCode}'; } catch (_) {}
+  return out;
 }

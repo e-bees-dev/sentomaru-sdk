@@ -19,9 +19,8 @@ public struct SentomaruLocationFix: Sendable, Equatable {
 
 /// Geo rule (the geo condition of the Sentomaru policy contract), opt-in and OFF by default: pass a
 /// `SentomaruLocationSharing` as `location:` to `SentomaruURLSession` and the signed requests carry the header
-/// `x-sentomaru-location` with the approximate position of the device. The header is a declaration of the app: it is NOT
-/// part of the RFC 9421 signature (the server's closed list of covered components does not include it yet) and it never
-/// proves where the user is. A simulated location is not detected by the server.
+/// `x-sentomaru-location` with the approximate position of the device. The header is a declaration of the app: the request
+/// signature covers it (integrity in transit only) and it never proves where the user is. A simulated location is not detected by the server.
 ///
 /// The SDK never asks for the location permission and never adds `NSLocationWhenInUseUsageDescription`: the app decides,
 /// explains it to the user and asks. `operations` limits the header to the named operations (nil = every signed one).

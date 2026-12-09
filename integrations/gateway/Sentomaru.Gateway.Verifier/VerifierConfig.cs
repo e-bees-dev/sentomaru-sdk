@@ -144,6 +144,19 @@ public sealed record VerifierConfig
                 // The content is never shown.
                 errors.Add($"sentomaru.workloadTokenFile {Sentomaru.WorkloadTokenFile} is missing, unreadable, empty or not one token of visible ASCII.");
             }
+            if (Sentomaru.RateLimitTokenFile is { } flush)
+            {
+                // #607 (option b): the rate-limit flush carries a consumer token of its own (the API takes the gateway-verifier
+                // credential only on /evaluations). Same rules as the verifier token; never the same file; the content is never shown.
+                if (flush.Length > 1024 || !TokenFilePattern.IsMatch(flush))
+                    errors.Add("sentomaru.rateLimitTokenFile must be an absolute path (the token is never in the configuration).");
+                else if (string.Equals(flush, Sentomaru.WorkloadTokenFile, StringComparison.Ordinal))
+                    errors.Add("sentomaru.rateLimitTokenFile must not be the workloadTokenFile (it holds a consumer credential, the other a gateway-verifier one).");
+                else if (WorkloadTokenHandler.ReadToken(flush) is null)
+                    errors.Add($"sentomaru.rateLimitTokenFile {flush} is missing, unreadable, empty or not one token of visible ASCII.");
+                if (Routes?.Any(r => r?.RateLimit is not null) != true)
+                    errors.Add("sentomaru.rateLimitTokenFile is allowed only with a route that has rateLimit.");
+            }
             if (Sentomaru.TimeoutMs is < 100 or > 10000) errors.Add("sentomaru.timeoutMs must be between 100 and 10000.");
         }
 
@@ -196,6 +209,9 @@ public sealed record SentomaruConfig
 {
     public string? BaseAddress { get; init; }
     public string? WorkloadTokenFile { get; init; }
+    /// <summary>#607: absolute path of the file holding the scope's CONSUMER workload token, used only by the rate-limit flush. Optional; without it the
+    /// violations are counted in the verifier's metrics only and never reach Threat.</summary>
+    public string? RateLimitTokenFile { get; init; }
     public int TimeoutMs { get; init; } = 2000;
 }
 
@@ -248,6 +264,28 @@ public sealed record RouteConfig
     public string? Operation { get; init; }
     public string Mode { get; init; } = "enforce";
     public bool AllowOperationReplay { get; init; }
+
+    /// <summary>
+    /// Plano 46 / W-B10 (#607, additive to the schema): the per-route context rate limit. Absent = off (the default): the
+    /// route behaves exactly as before. See <see cref="RateLimitConfig"/>.
+    /// </summary>
+    public RateLimitConfig? RateLimit { get; init; }
+}
+
+/// <summary>
+/// Plano 46 / W-B10 (#607): sliding-window limit of a route, counted per caller (tenant + subject of the resolved caller)
+/// and operation by <see cref="GatewayContextRateLimiter"/>, BEFORE Sentomaru is called. <c>observe</c> (the default) only
+/// counts (<c>sentomaru_verifier_rate_limit_total</c>); <c>enforce</c> answers 429 <c>rate-limited</c> with
+/// <c>Retry-After</c> over the limit, and is refused on a route in mode <c>observe</c> (an observe route always passes).
+/// </summary>
+public sealed record RateLimitConfig
+{
+    public const int MaxLimit = 100_000;
+    public const int MaxWindowSeconds = 3600;
+
+    public int? Limit { get; init; }
+    public int? WindowSeconds { get; init; }
+    public string Mode { get; init; } = "observe";
 }
 
 public sealed record ExemptConfig

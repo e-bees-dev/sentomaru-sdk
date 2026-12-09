@@ -1,0 +1,1341 @@
+{
+ "version": 1,
+ "contract": "Fraud API v1.2 webSignals, Anti-ATO members (#608) and the trusted edge headers (#609); ports in #635",
+ "note": "Neutral cases shared by the server adapters (Node, Python, Go, Java, PHP) and the ASP.NET Core adapter. Header names are lower case; each header maps to the list of values the request carried (two values = the header repeated). The shared secret, JA4 text and ASNs are synthetic test values (ASNs 64496-64511 are reserved for documentation, RFC 5398). expected null means the helper returns nothing (no member is declared); an object is exactly the members declared. Absent never means clean: a member the case does not list must not be sent, never as false.",
+ "antiAtoWebSignals": [
+  {
+   "name": "every member declared",
+   "input": {
+    "leakedCredentialHit": true,
+    "ja4Automation": true,
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658",
+    "asnDatacenterOrTor": true,
+    "cdpAutomation": true
+   },
+   "expected": {
+    "leakedCredentialHit": true,
+    "ja4Automation": true,
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658",
+    "asnDatacenterOrTor": true,
+    "cdpAutomation": true
+   }
+  },
+  {
+   "name": "false is kept, null is omitted",
+   "input": {
+    "leakedCredentialHit": false,
+    "cdpAutomation": null
+   },
+   "expected": {
+    "leakedCredentialHit": false
+   }
+  },
+  {
+   "name": "text and number are not booleans",
+   "input": {
+    "ja4Automation": "true",
+    "cdpAutomation": 1,
+    "asnDatacenterOrTor": 0
+   },
+   "expected": null
+  },
+  {
+   "name": "JA4 outside the shape is dropped",
+   "input": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771",
+    "cdpAutomation": false
+   },
+   "expected": {
+    "cdpAutomation": false
+   }
+  },
+  {
+   "name": "JA4 that is not text is dropped",
+   "input": {
+    "ja4Fingerprint": true
+   },
+   "expected": null
+  },
+  {
+   "name": "unknown member is ignored",
+   "input": {
+    "challengeResult": "passed",
+    "isSafe": true
+   },
+   "expected": null
+  },
+  {
+   "name": "empty input",
+   "input": {},
+   "expected": null
+  },
+  {
+   "name": "null input",
+   "input": null,
+   "expected": null
+  }
+ ],
+ "leakedCredentialSignal": [
+  {
+   "name": "checked and compromised",
+   "input": {
+    "checked": true,
+    "compromised": true
+   },
+   "expected": {
+    "leakedCredentialHit": true
+   }
+  },
+  {
+   "name": "checked and not compromised",
+   "input": {
+    "checked": true,
+    "compromised": false
+   },
+   "expected": {
+    "leakedCredentialHit": false
+   }
+  },
+  {
+   "name": "not checked (disabled, timeout or error): fail-open declares nothing",
+   "input": {
+    "checked": false,
+    "compromised": false
+   },
+   "expected": null
+  },
+  {
+   "name": "not checked even with compromised true",
+   "input": {
+    "checked": false,
+    "compromised": true
+   },
+   "expected": null
+  },
+  {
+   "name": "checked as text is not a check",
+   "input": {
+    "checked": "true",
+    "compromised": true
+   },
+   "expected": null
+  },
+  {
+   "name": "checked without a boolean compromised",
+   "input": {
+    "checked": true
+   },
+   "expected": null
+  },
+  {
+   "name": "null result",
+   "input": null,
+   "expected": null
+  }
+ ],
+ "edgeWebSignals": [
+  {
+   "name": "trusted edge, JA4 shape and listed ASN",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658",
+    "asnDatacenterOrTor": true
+   }
+  },
+  {
+   "name": "switch off (default): nothing is read",
+   "options": {
+    "trustEdgeHeaders": false,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "switch on without secret: fail closed",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": null,
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "secret shorter than 16 characters: fail closed",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "short-proof-15c",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "short-proof-15c"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "secret with a space: fail closed",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector edge proof 0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector edge proof 0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "no edge proof header",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "wrong edge proof",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0002"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "two edge proof values",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001",
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "empty trusted provider list",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "provider not in the trusted list",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "nginx"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "unknown provider, even when listed",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare",
+     "edge-x"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "edge-x"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "no provider header",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "provider with a comma-joined value",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare,nginx"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "provider stamped in upper case",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "Cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658",
+    "asnDatacenterOrTor": true
+   }
+  },
+  {
+   "name": "alias in the trusted list (cloudfront)",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudfront"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "aws-cloudfront"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658",
+    "asnDatacenterOrTor": true
+   }
+  },
+  {
+   "name": "alias in the trusted list (fastly)",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "FASTLY"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "fastly-compute"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658",
+    "asnDatacenterOrTor": true
+   }
+  },
+  {
+   "name": "ASN outside the list declares nothing",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64511"
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658"
+   }
+  },
+  {
+   "name": "empty ASN list declares nothing",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": []
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658"
+   }
+  },
+  {
+   "name": "ASN with AS prefix is dropped",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "AS64496"
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658"
+   }
+  },
+  {
+   "name": "ASN zero is dropped",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     0,
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "0"
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658"
+   }
+  },
+  {
+   "name": "ASN with surrounding spaces is trimmed",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     " 64496 "
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658",
+    "asnDatacenterOrTor": true
+   }
+  },
+  {
+   "name": "ASN with a sign is dropped",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "+64496"
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658"
+   }
+  },
+  {
+   "name": "two ASN values are dropped",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496",
+     "64497"
+    ]
+   },
+   "expected": {
+    "ja4Fingerprint": "t13d1516h2_8daaf6152771_b0da82dd1658"
+   }
+  },
+  {
+   "name": "JA4 in upper case is dropped",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "T13D1516H2_8DAAF6152771_B0DA82DD1658"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": {
+    "asnDatacenterOrTor": true
+   }
+  },
+  {
+   "name": "JA4 outside the shape is dropped",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "not-a-ja4"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": {
+    "asnDatacenterOrTor": true
+   }
+  },
+  {
+   "name": "JA4 longer than 64 characters is dropped",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "t13d1516h2_8daaf6152771_b0da82dd1658_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64496"
+    ]
+   },
+   "expected": {
+    "asnDatacenterOrTor": true
+   }
+  },
+  {
+   "name": "nothing usable left",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-ja4": [
+     "not-a-ja4"
+    ],
+    "x-sentomaru-edge-asn": [
+     "64511"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "no JA4 and no ASN header",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "bot score and WAF rule are never read",
+   "options": {
+    "trustEdgeHeaders": true,
+    "sharedSecret": "vector-edge-proof-0001",
+    "trustedProviders": [
+     "cloudflare"
+    ],
+    "datacenterOrTorAsns": [
+     64496
+    ]
+   },
+   "headers": {
+    "x-sentomaru-edge-auth": [
+     "vector-edge-proof-0001"
+    ],
+    "x-sentomaru-edge-provider": [
+     "cloudflare"
+    ],
+    "x-sentomaru-edge-bot-score": [
+     "3"
+    ],
+    "x-sentomaru-edge-waf-rule": [
+     "100015"
+    ]
+   },
+   "expected": null
+  }
+ ],
+ "reportWebLoginFraud": [
+  {
+   "name": "challenge result alone",
+   "input": {
+    "challengeResult": "passed"
+   },
+   "expectedWebSignals": {
+    "challengeResult": "passed"
+   }
+  },
+  {
+   "name": "challenge result and anti-ATO members",
+   "input": {
+    "challengeResult": "passed",
+    "antiAtoSignals": {
+     "cdpAutomation": true,
+     "ja4Fingerprint": "bad"
+    }
+   },
+   "expectedWebSignals": {
+    "challengeResult": "passed",
+    "cdpAutomation": true
+   }
+  },
+  {
+   "name": "anti-ATO members alone",
+   "input": {
+    "antiAtoSignals": {
+     "leakedCredentialHit": false
+    }
+   },
+   "expectedWebSignals": {
+    "leakedCredentialHit": false
+   }
+  },
+  {
+   "name": "nothing declared: no webSignals member",
+   "input": {
+    "antiAtoSignals": {
+     "cdpAutomation": null
+    }
+   },
+   "expectedWebSignals": null
+  }
+ ],
+ "webEvaluationAsn": {
+  "note": "w191 (Plano 46 / W-B12): the edge ASN a server port puts in the web evaluation's `asn` member (contracts/web/web-evaluation-v2.md, addendum `asn`). `read`: what the port takes from the trusted edge headers (same proof as edgeWebSignals: exactly one x-sentomaru-edge-auth equal to sharedSecret and a provider the connectors stamp); `sendAsn` is off by default. `send`: the member goes only in a contract v2 call. The server answers `asnDatacenter.serverMatched`, a match of a declared number, never a verification. Readers: integrations/node and Sentomaru.AspNetCore.",
+  "read": [
+   {
+    "name": "trusted edge, plain ASN",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "16509"
+     ]
+    },
+    "expectedAsn": 16509
+   },
+   {
+    "name": "trusted edge, AS prefix",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "AS16509"
+     ]
+    },
+    "expectedAsn": 16509
+   },
+   {
+    "name": "trusted edge, largest ASN",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "aws-cloudfront"
+     ],
+     "x-sentomaru-edge-asn": [
+      "4294967295"
+     ]
+    },
+    "expectedAsn": 4294967295
+   },
+   {
+    "name": "ASN not in any list is still sent (the server matches its own list)",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "nginx"
+     ],
+     "x-sentomaru-edge-asn": [
+      "64496"
+     ]
+    },
+    "expectedAsn": 64496
+   },
+   {
+    "name": "sendAsn off sends nothing",
+    "options": {
+     "sendAsn": false,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "16509"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "no shared secret configured",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": null
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "16509"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "wrong edge proof",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0002"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "16509"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "no edge proof",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "16509"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "repeated edge proof",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001",
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "16509"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "unknown provider",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "akamai"
+     ],
+     "x-sentomaru-edge-asn": [
+      "16509"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "ASN zero",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "0"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "ASN over 32 bits",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "4294967296"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "ASN with trailing text",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "16509; drop"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "ASN lower-case prefix",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "as16509"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "repeated ASN header",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ],
+     "x-sentomaru-edge-asn": [
+      "16509",
+      "14618"
+     ]
+    },
+    "expectedAsn": null
+   },
+   {
+    "name": "no ASN header",
+    "options": {
+     "sendAsn": true,
+     "sharedSecret": "vector-edge-proof-0001"
+    },
+    "headers": {
+     "x-sentomaru-edge-auth": [
+      "vector-edge-proof-0001"
+     ],
+     "x-sentomaru-edge-provider": [
+      "cloudflare"
+     ]
+    },
+    "expectedAsn": null
+   }
+  ],
+  "send": [
+   {
+    "name": "v2 site carries the ASN",
+    "acceptEnforce": true,
+    "asn": 16509,
+    "expectedBodyAsn": 16509
+   },
+   {
+    "name": "v1 site never carries it",
+    "acceptEnforce": false,
+    "asn": 16509,
+    "expectedBodyAsn": null
+   },
+   {
+    "name": "no ASN, no member",
+    "acceptEnforce": true,
+    "asn": null,
+    "expectedBodyAsn": null
+   }
+  ]
+ }
+}

@@ -8,6 +8,9 @@ public sealed record VerifierRoute(string Method, string Pattern, string Operati
 {
     internal IReadOnlyList<string?> Segments { get; init; } = [];
 
+    /// <summary>Plano 46 / W-B10 (#607): the route's context rate limiter, null when the route has no <c>rateLimit</c> (off).</summary>
+    public GatewayContextRateLimiter? RateLimiter { get; init; }
+
     /// <summary>The mode label of the contract (<c>enforce</c> or <c>observe</c>).</summary>
     public string Mode => AssuranceLevel == DeviceAssuranceLevel.Observe ? "observe" : "enforce";
 }
@@ -56,6 +59,9 @@ public sealed class RouteTable
             r.Mode == "observe" ? DeviceAssuranceLevel.Observe : DeviceAssuranceLevel.ZeroTrust, r.AllowOperationReplay)
         {
             Segments = ParsePattern(r.Path!)!,
+            RateLimiter = r.RateLimit is { } limit
+                ? new GatewayContextRateLimiter(limit.Limit!.Value, TimeSpan.FromSeconds(limit.WindowSeconds!.Value), limit.Mode)
+                : null,
         })]);
 
     /// <summary>The route of this request, or null (403 <c>operation-unmapped</c>).</summary>
@@ -161,6 +167,16 @@ public sealed class RouteTable
                 errors.Add($"routes[{i}].operation must match ^[a-z0-9_-]{{2,32}}$.");
             }
             if (route.Mode is not ("enforce" or "observe")) errors.Add($"routes[{i}].mode must be enforce or observe.");
+            if (route.RateLimit is { } limit)
+            {
+                if (limit.Limit is not (>= 1 and <= RateLimitConfig.MaxLimit))
+                    errors.Add($"routes[{i}].rateLimit.limit must be between 1 and {RateLimitConfig.MaxLimit}.");
+                if (limit.WindowSeconds is not (>= 1 and <= RateLimitConfig.MaxWindowSeconds))
+                    errors.Add($"routes[{i}].rateLimit.windowSeconds must be between 1 and {RateLimitConfig.MaxWindowSeconds}.");
+                if (limit.Mode is not ("observe" or "enforce")) errors.Add($"routes[{i}].rateLimit.mode must be observe or enforce.");
+                else if (limit.Mode == "enforce" && route.Mode == "observe")
+                    errors.Add($"routes[{i}].rateLimit.mode enforce is not allowed on a route in mode observe (an observe route always passes).");
+            }
             if (ok) parsed.Add((i, route.Method!, segments!));
         }
         for (var a = 0; a < parsed.Count; a++)

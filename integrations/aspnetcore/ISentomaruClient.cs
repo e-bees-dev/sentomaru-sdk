@@ -152,6 +152,39 @@ public interface ISentomaruClient
         Task.FromResult(SentomaruClientResult<WebEvaluationResponseDto>.Failure(501, "not-implemented"));
 
     /// <summary>
+    /// Plano 46 / W-B03 (#626, contracts/web/web-presence-v1.md section 5): <c>POST web/presence-credentials/challenges</c>: the registration challenge for
+    /// <c>navigator.credentials.create</c>. 404 web-presence-off while the server's flag is off. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebPresenceRegistrationChallengeDto>> CreatePresenceRegistrationChallengeAsync(string subjectRef,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebPresenceRegistrationChallengeDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// #626: <c>POST web/presence-credentials</c>: the creation ceremony the page ran. 201 registered, 200 same; 422 web-presence-registration-refused with the server's
+    /// reason slug in <see cref="SentomaruClientResult{T}.AttestationReason"/>; 409 web-presence-subject-limit. Nothing is verified here. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebPresenceRegistrationResponseDto>> RegisterPresenceCredentialAsync(WebPresenceRegistrationRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebPresenceRegistrationResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>#626: <c>POST web/presence-credentials/status</c>: how many credentials the account has and the last use. Default: not supported.</summary>
+    Task<SentomaruClientResult<WebPresenceCredentialStatusDto>> GetPresenceCredentialStatusAsync(string subjectRef,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebPresenceCredentialStatusDto>.Failure(501, "not-implemented"));
+
+    /// <summary>#626: <c>DELETE web/presence-credentials/{subjectRef}</c>: deletes every credential and pending challenge of the account; the number deleted. Default: not supported.</summary>
+    Task<SentomaruClientResult<int>> RevokePresenceCredentialsAsync(string subjectRef, CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<int>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// #626: <c>POST web/presence-challenges</c>: the transactional challenge bound to (operation, operationId, payloadDigest), with its nonce. Compute
+    /// <paramref name="payloadDigest"/> with <see cref="SentomaruWebPresence.PayloadDigest"/> over the exact bytes executed. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebPresenceChallengeDto>> CreatePresenceChallengeAsync(string subjectRef, string operation, string operationId, string payloadDigest,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebPresenceChallengeDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
     /// 4.25.0 (W-06, contracts/web/web-session-routes-v1.md): <c>POST web/session-keys</c> with the scoped workload credential: registers the PUBLIC key the
     /// page generated for one session. 201 <c>registered</c>, 200 <c>same</c>; 400 web-key-format, 409 web-session-has-other-key, web-subject-key-limit,
     /// web-session-scope-limit. Advisory channel; needs a Sentomaru with migration 0137. Default: not supported.
@@ -192,6 +225,37 @@ public interface ISentomaruClient
     Task<SentomaruClientResult<WebPasskeyProofResponseDto>> CheckWebPasskeyProofAsync(WebPasskeyProofRequestDto request,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(SentomaruClientResult<WebPasskeyProofResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// 4.41.0 (Plano 46 / W-B04, #631): <c>POST web/dbsc/challenges</c>: a one-use challenge (5 minutes, at most 4 pending per session) for the DBSC registration or
+    /// the next refresh of <paramref name="sessionRef"/>. Advisory. 404 web-dbsc-off while the server's DBSC flag is off. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebDbscChallengeResponseDto>> IssueWebDbscChallengeAsync(string sessionRef, CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebDbscChallengeResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// 4.41.0 (#631): <c>POST web/dbsc/registrations</c>: forwards the registration JWT the browser sent; Sentomaru checks it with the key it carries, spends the
+    /// challenge and keeps only the public key. Advisory. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebDbscRegistrationResponseDto>> RegisterWebDbscSessionAsync(WebDbscRegistrationRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebDbscRegistrationResponseDto>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// 4.41.0 (#631): <c>DELETE web/dbsc/sessions/{sessionRef}</c>: removes the session's key and its pending challenges (logout or suppression). True when deleted;
+    /// 404 web-session-key-unknown when there was none. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<bool>> DeleteWebDbscSessionAsync(string sessionRef, CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<bool>.Failure(501, "not-implemented"));
+
+    /// <summary>
+    /// 4.36.0 (Plano 46 / W-B04, #603): <c>POST web/dbsc/refreshes</c>: forwards the DBSC refresh JWT the browser sent; Sentomaru checks it with the session's registered key.
+    /// Advisory. With the server's signal switch on, the answer carries <c>WEB_DBSC_BINDING_DOWNGRADE</c> and <c>WEB_DBSC_SESSION_HIJACK</c>: declare them with
+    /// <see cref="SentomaruWebSession.WithDbscRefresh"/> and <see cref="SentomaruWebSession.DbscSignals"/>. 404 web-dbsc-off while the server's DBSC flag is off. Default: not supported.
+    /// </summary>
+    Task<SentomaruClientResult<WebDbscRefreshResponseDto>> RefreshWebDbscSessionAsync(WebDbscRefreshRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SentomaruClientResult<WebDbscRefreshResponseDto>.Failure(501, "not-implemented"));
 
     /// <summary>
     /// 4.27.0 (W-12, ExampleBackend#1791): <c>POST web/reauth-checks</c>: asks whether the session's passkey passed a UV-verified assertion within <paramref name="maxAgeSeconds"/>.

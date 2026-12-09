@@ -146,7 +146,7 @@ no `lib/`, nos testes `test/ios_*`, no Dart ou no `pubspec.yaml` do `sample/`, o
 `sdk-ios`/`flutter-plugin-ios` do `ci.yml` não dispara o filtro (todo PR que mexe no `ci.yml` esperaria o Mac): prove-a
 com `workflow_dispatch` da branch do PR (`gh workflow run ci.yml --ref <branch>`).
 
-## Cadência de toque para o Fraud (opt-in, desligado, F-04e; não publicado)
+## Cadência de toque para o Fraud (opt-in, desligado, F-04e; desde a 1.0.0-rc.2)
 
 `SentomaruBehaviorMonitor` (Dart puro, sem canal nem permissão) calcula, no aparelho, agregados de cadência e pressão dos toques **das telas que o
 app marca** e os entrega ao app (`snapshot()` e `toJson()`); o plugin não envia nada. Desligado por padrão: sem
@@ -169,7 +169,7 @@ Não coleta entrada injetada nem automação de acessibilidade. Sem prova em apa
 
 ## Coordenada para a regra geográfica (opt-in)
 
-Desligada por padrão. `dio.addSentomaru(client, location: SentomaruLocationSharing(minhaFonte))` faz as operações assinadas levarem o cabeçalho `x-sentomaru-location` (até 128 bytes). O plugin **não tem código nativo de localização**: `minhaFonte` é do app (última posição que ele já lê, só com a permissão; `null` sem ela). O plugin nunca pede nem declara a permissão. O cabeçalho **não entra no `Signature-Input`** e a localização simulada não é detectada pelo servidor. O backend do integrador também deve mandar `clientCountry`. Sem prova em aparelho. Documentação completa, aviso de privacidade modelo e limites: o guia de localização do SDK (entregue com a documentação do integrador).
+Desligada por padrão. `dio.addSentomaru(client, location: SentomaruLocationSharing(minhaFonte))` faz as operações assinadas levarem o cabeçalho `x-sentomaru-location` (até 128 bytes). O plugin **não tem código nativo de localização**: `minhaFonte` é do app (última posição que ele já lê, só com a permissão; `null` sem ela). O plugin nunca pede nem declara a permissão. O cabeçalho entra no `Signature-Input` quando presente (integridade em trânsito, não prova de lugar) e a localização simulada não é detectada pelo servidor. O backend do integrador também deve mandar `clientCountry`. Sem prova em aparelho. Documentação completa, aviso de privacidade modelo e limites: o guia de localização do SDK (entregue com a documentação do integrador).
 
 ## Assinatura de rede numa linha (0.8.0)
 
@@ -220,7 +220,7 @@ Sem ele a checagem não roda e `root_artifacts` nunca dá `NOT_DETECTED` (`UNKNO
 capacidades do catálogo 1.0.0 observadas no iOS; `rasp: true` acrescenta os seis ids RASP como `UNSUPPORTED` (não há
 checagem iOS para eles). Até 0.18.0 o Dart respondia sem chamar o canal: sem `rasp`, snapshot vazio.
 
-## Detectores de ameaça e telas marcadas (Android, plano 44; não publicado)
+## Detectores de ameaça e telas marcadas (Android, plano 44; desde a 1.0.0-rc.2, provados em aparelho em 08/12/2026)
 
 Opt-in, consultivo, só evidência para o servidor (`client_observed`, evadível). Nada aqui decide no app.
 

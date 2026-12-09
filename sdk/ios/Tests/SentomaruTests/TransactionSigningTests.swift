@@ -189,8 +189,8 @@ final class TransactionSigningTests: XCTestCase {
         }
     }
 
-    func testTheProfileCoversTheHeaderLastAndChecksItsShape() {
-        XCTAssertEqual(Profile.optionalHeaders, ["x-sentomaru-signals", "x-sentomaru-operation-id", "x-sentomaru-tx-signature"])
+    func testTheProfileCoversTheHeaderBeforeTheLocationAndChecksItsShape() {
+        XCTAssertEqual(Profile.optionalHeaders, ["x-sentomaru-signals", "x-sentomaru-operation-id", "x-sentomaru-tx-signature", "x-sentomaru-location"])
         let value = "sentomaru-tx-v1." + String(repeating: "A", count: 22) + "." + String(repeating: "B", count: 86)
         XCTAssertTrue(TransactionSignature.isHeaderValue(value))
         for bad in [value + "=", "sentomaru-tx-v2" + value.dropFirst(15), "sentomaru-tx-v1.short.short", value + ".x", ""] {

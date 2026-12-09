@@ -162,14 +162,41 @@ void main() {
       final events = <SentomaruTransportEvent>[];
       pins.events.listen(events.add);
 
-      await _failure(_dio(pins).get('https://lab-pin.test.:${server.port}/'));
+      final e = await _failure(_dio(pins).get('https://lab-pin.test.:${server.port}/'));
 
-      // The event proves domainFor matched `lab-pin.test.` (an unmatched host emits nothing); the refusal itself comes
-      // from the name check of the TLS stack, before the pin (the matching is unit-tested in pinning_pins_test).
+      // The event proves domainFor matched `lab-pin.test.` (an unmatched host emits nothing; the matching is
+      // unit-tested in pinning_pins_test). Which check refuses first depends on the platform's host name check, and
+      // both refuse before a byte is sent:
+      // - BoringSSL (Android, Linux) does not take `lab-pin.test.` as the certificate's `lab-pin.test`: the handshake
+      //   fails, tls_untrusted.
+      // - Dart on macOS and iOS checks the name with the system trust (Security framework), which treats the trailing
+      //   dot as the same FQDN: the handshake passes and the pin-set refuses the key, pin_mismatch (#640). Not a gap: the
+      //   pin is checked for the dotted name exactly as for the plain one.
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(server.bytes, 0);
       expect(events.single.host, 'lab-pin.test');
-      expect(events.single.reason, SentomaruTransportEventReason.tlsUntrusted);
+      if (Platform.isMacOS || Platform.isIOS) {
+        expect(_reason(e), 'pin_mismatch');
+        expect(events.single.reason, SentomaruTransportEventReason.pinMismatch);
+      } else {
+        expect(_reason(e), isNull, reason: 'the platform refusal keeps its own error');
+        expect(events.single.reason, SentomaruTransportEventReason.tlsUntrusted);
+      }
+    });
+
+    test('a trailing dot reaches the pinned host when its key is in the pin-set', () async {
+      // The other half of the trailing-dot rule: where the platform accepts the dotted name (macOS, iOS), the pin
+      // decides, and the pinned key passes. Where the platform refuses the dotted name, the refusal is the TLS one.
+      final server = await CountingServer.tls(pki['a'].serverContext());
+      addTearDown(server.close);
+      final dio = _dio(_pins());
+      if (Platform.isMacOS || Platform.isIOS) {
+        expect((await dio.get('https://lab-pin.test.:${server.port}/')).statusCode, 200);
+      } else {
+        final e = await _failure(dio.get('https://lab-pin.test.:${server.port}/'));
+        expect(_reason(e), isNull);
+        expect(e, isA<DioException>());
+      }
     });
   });
 

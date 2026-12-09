@@ -2,6 +2,7 @@ package br.com.ebees.sentomaru.sentomaru_flutter_sample
 
 import android.os.Debug
 import android.util.Log
+import br.com.ebees.sentomaru.sdk.SentomaruLocationSharing
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -28,6 +29,27 @@ class MainActivity : FlutterFragmentActivity() {
                         "filesDir" to filesDir.absolutePath,
                     )
                 )
+                // Prova #507: a fonte de localização do próprio SDK (permissão conferida a cada leitura; nunca logada).
+                "location" -> result.success(
+                    SentomaruLocationSharing.fromContext(this).source.lastKnown()?.let {
+                        buildMap {
+                            put("latitude", it.latitude)
+                            put("longitude", it.longitude)
+                            it.accuracyMeters?.let { m -> put("accuracyMeters", m) }
+                        }
+                    }
+                )
+                // Reabertura do app (showcase_enrollment.dart): id da instalação e dois status; nenhum segredo.
+                "loadEnrollment" -> result.success(
+                    getSharedPreferences(ENROLLMENT_PREFS, MODE_PRIVATE).all
+                        .mapValues { it.value.toString() }.ifEmpty { null }
+                )
+                "saveEnrollment" -> {
+                    getSharedPreferences(ENROLLMENT_PREFS, MODE_PRIVATE).edit().apply {
+                        (call.arguments as Map<*, *>).forEach { (k, v) -> putString(k as String, v as String) }
+                    }.apply()
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -46,6 +68,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private companion object {
         const val LAB_CHANNEL = "br.com.ebees.sentomaru.lab/native"
+        const val ENROLLMENT_PREFS = "showcase_enrollment"
         const val LAB_AUTO = "labauto"
         const val LAB_POLICY = "labpolicy"
         const val D05D_WAIT = "d05dwait"

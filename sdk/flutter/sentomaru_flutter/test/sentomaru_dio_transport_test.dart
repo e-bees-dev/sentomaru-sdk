@@ -2,7 +2,10 @@
 // Only the native signer is replaced (unit tests have no Android Keystore); redirect handling, header policy,
 // fail-closed initialization and the bytes on the wire are the production code paths.
 //
-// Hosts: 127.0.0.1 and 127.0.0.2 are allowlisted, 127.0.0.3 is outside the allowlist (Linux routes 127/8 to lo).
+// Hosts: 127.0.0.1 and 127.0.0.2 are allowlisted, 127.0.0.3 is outside the allowlist. They are host NAMES for the
+// interceptor and the HttpClient only: every server binds 127.0.0.1 on its own port, and the client's connection
+// factory sends every host to 127.0.0.1 at the URL's port (macOS lo0 has only 127.0.0.1, so binding 127.0.0.2 fails
+// there with errno 49; Linux routes all of 127/8 to lo). The interceptor still sees three distinct hosts.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -45,8 +48,8 @@ class _TlsServer {
     });
   }
 
-  static Future<_TlsServer> start(String address) async =>
-      _TlsServer._(await HttpServer.bindSecure(address, 0, loopbackServerContext()));
+  static Future<_TlsServer> start() async =>
+      _TlsServer._(await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, loopbackServerContext()));
 
   int get port => _server.port;
   String url(String host, String path) => 'https://$host:$port$path';
@@ -104,10 +107,17 @@ class _RecordingSigner extends SentomaruFlutterPlatform {
   }
 }
 
-Dio _realDio() => Dio()
-  ..httpClientAdapter = IOHttpClientAdapter(
-    createHttpClient: () => HttpClient()..badCertificateCallback = (cert, host, port) => true,
-  );
+/// A real HttpClient whose only replaced part is name resolution: TCP always goes to 127.0.0.1 at the URL's port.
+/// https keeps the TLS handshake (SNI with the URL's host; the lab certificate is accepted, as before); http stays plain.
+HttpClient _loopbackClient() => HttpClient()
+  ..connectionFactory = (Uri url, String? proxyHost, int? proxyPort) async {
+    final tcp = await Socket.startConnect(InternetAddress.loopbackIPv4, url.port);
+    if (!url.isScheme('https')) return tcp;
+    Future<Socket> secure() async => SecureSocket.secure(await tcp.socket, host: url.host, onBadCertificate: (_) => true);
+    return ConnectionTask.fromSocket(secure(), tcp.cancel);
+  };
+
+Dio _realDio() => Dio()..httpClientAdapter = IOHttpClientAdapter(createHttpClient: _loopbackClient);
 
 void _expectNoSentomaruHeaders(_Recorded r) {
   for (final name in [
@@ -135,9 +145,7 @@ class _BackgroundJob {
 
 Future<String> _backgroundJob(String url) async {
   final background = Dio()
-    ..httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () => HttpClient()..badCertificateCallback = (c, h, p) => true,
-    )
+    ..httpClientAdapter = IOHttpClientAdapter(createHttpClient: _loopbackClient)
     ..addSentomaru(SentomaruClient()); // real default platform; this isolate never called initialize()
   try {
     await background.post(url, data: {'job': 1}, options: Options(headers: {'x-sentomaru-operation': 'sync'}));
@@ -160,9 +168,9 @@ void main() {
   late Dio dio;
 
   setUp(() async {
-    a = await _TlsServer.start(_allowedA);
-    b = await _TlsServer.start(_allowedB);
-    ext = await _TlsServer.start(_external);
+    a = await _TlsServer.start();
+    b = await _TlsServer.start();
+    ext = await _TlsServer.start();
     signer = _RecordingSigner();
     client = SentomaruClient(platform: signer);
     await client.initialize(SentomaruConfig(

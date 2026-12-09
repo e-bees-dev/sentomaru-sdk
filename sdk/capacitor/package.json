@@ -11,7 +11,13 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
-    "@capacitor/core": ">=7.0.0"
+    "@capacitor/android": ">=7.6.9 <8.0.0 || >=8.4.3",
+    "@capacitor/core": ">=7.0.0",
+    "@capacitor/ios": ">=7.6.9 <8.0.0 || >=8.4.3"
+  },
+  "peerDependenciesMeta": {
+    "@capacitor/android": { "optional": true },
+    "@capacitor/ios": { "optional": true }
   },
   "capacitor": {
     "android": { "src": "android" },

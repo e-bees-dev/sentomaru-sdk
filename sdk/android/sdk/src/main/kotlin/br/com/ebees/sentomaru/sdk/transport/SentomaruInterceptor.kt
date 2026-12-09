@@ -63,11 +63,18 @@ class SentomaruInterceptor private constructor(val client: SentomaruClient, val 
             return proceed(chain, originalRequest)
         }
 
+        // Geo (opt-in, off by default): the SDK-owned x-sentomaru-location header, read once per operation.
+        val request = if (client.config.locationSharing == null) originalRequest else {
+            val builder = originalRequest.newBuilder().removeHeader(SentomaruLocationHeader.NAME)
+            SentomaruWire.locationHeader(client, operation)?.let { builder.header(SentomaruLocationHeader.NAME, it) }
+            builder.build()
+        }
+
         // H3 + J-01f: optional headers are SIGNED (covered components), never added after the signature. J-01f2: the
         // caller's business operation id (the same on every retry of one operation), validated by the core.
         val optional = SentomaruWire.optionalHeaders(originalRequest.headers(SignalsHeader.NAME),
             operationTag?.resolvedSignalsJson(), originalRequest.headers(Profile.OPERATION_ID_HEADER),
-            originalRequest.headers(Profile.TX_SIGNATURE_HEADER))
+            originalRequest.headers(Profile.TX_SIGNATURE_HEADER), request.headers(Profile.LOCATION_HEADER))
 
         // Enforce Content-Type exactness before signing (Task 1 review M7 / SIGN-6 / decision E2)
         SentomaruWire.requireProfileContentType(originalRequest.header("content-type"))
@@ -77,13 +84,6 @@ class SentomaruInterceptor private constructor(val client: SentomaruClient, val 
             if (bodyTypeStr != Profile.CONTENT_TYPE && bodyTypeStr != "${Profile.CONTENT_TYPE}; charset=utf-8") {
                 throw SentomaruException(SentomaruError.InvalidRequest(SentomaruError.Reason.HEADER_VALUE))
             }
-        }
-
-        // Geo (opt-in, off by default): the SDK-owned, unsigned x-sentomaru-location header, read once per operation.
-        val request = if (client.config.locationSharing == null) originalRequest else {
-            val builder = originalRequest.newBuilder().removeHeader(SentomaruLocationHeader.NAME)
-            SentomaruWire.locationHeader(client, operation)?.let { builder.header(SentomaruLocationHeader.NAME, it) }
-            builder.build()
         }
 
         // Freeze request body bytes (Decision E2 / SIGN-2 / SIGN-8)

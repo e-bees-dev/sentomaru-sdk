@@ -33,11 +33,11 @@ inputs:
   sdk-version:
     description: Android SDK version (default the one this Action release was tested with)
     required: false
-    default: 1.0.0-rc.1
+    default: 1.0.0-rc.2
   plugin-version:
     description: 'mode: flutter. Flutter plugin version (default the one this Action release was tested with)'
     required: false
-    default: 1.0.0-rc.1
+    default: 1.0.0-rc.2
   plugin-dir:
     description: 'mode: flutter. Where the verified plugin is unpacked, relative to the workspace (your pubspec.yaml points here)'
     required: false
@@ -61,7 +61,7 @@ inputs:
   cli-version:
     description: Release of the tools bundle (verify_sdk.py and the release key) in the distribution repository
     required: false
-    default: 0.6.4
+    default: 0.6.5
   release-repository:
     description: Public distribution repository of the tools (attestation identity)
     required: false

@@ -109,6 +109,13 @@ Liberação do id de operação: admitido pela primeira vez e a resposta termina
 | `OperationRules`, mensagem ao usuário, heartbeat, fraude, web, offline, reatestação, chaves transacionais | **fora desta onda** (Q5; S6) |
 | Guard NestJS | não existe |
 
+## Lugar declarado (`x-sentomaru-location`, #507)
+
+Quando o app manda `x-sentomaru-location`, o adaptador o repassa à avaliação **como chegou**: sem validar, sem normalizar e sem
+reescrever, para que um valor coberto pela assinatura (opcional, `Signature-Input`) continue conferindo no servidor. Sem o cabeçalho,
+nada é inventado. Valor malformado também passa: quem decide é o servidor. O valor nunca vai ao log do adaptador. A coordenada é
+declarada pelo app e não é prova de lugar, assinada ou não (`contracts/policy/geo-condition-v1.md`). Teste: `test/integration.test.js`.
+
 ## Métrica local de recusas
 
 Cada decisão chama o gancho de métrica uma vez com rótulos fechados: operação (da rota), resultado (`refused` ou o motivo de seguir), status e, **só na recusa**, o código da recusa (`code: null` quando segue). O código é um dos que o adaptador emite ou que o servidor documenta para a avaliação (`DECISION_CODES`); qualquer outro, inclusive um `reasonCode` de política, vira `other`. O evento nunca leva sujeito, tenant, token, caminho nem corpo, e uma falha no gancho nunca muda a decisão.
@@ -153,3 +160,55 @@ cd integrations/node && npm test      # node --test, sem dependências
 - **Paridade com o .NET**: os vetores foram escritos a mão a partir do código .NET e do desenho, não gerados dele, e nenhum teste .NET os lê (S0 do desenho em aberto; a matriz `verification/sdk/shared-vectors-matrix.json` declara a dívida).
 - Carga, pool de conexões, WebSocket, HTTP/2 sem proxy, `Transfer-Encoding` exótico.
 - Sem revisão independente.
+
+## Shield Web: presença transacional, recibo e DBSC (Plano 46 / W-B02, w191)
+
+`createWebShieldClient` chama, além de `web/csp-reports`, `web/evaluations`, `web/session-keys`, `web/session-nonces`, `web/session-proofs` e
+`fraud/evaluate`, as rotas de presença (`createPresenceRegistrationChallenge`, `registerPresenceCredential`, `getPresenceCredentialStatus`,
+`revokePresenceCredentials`, `createPresenceChallenge`) e de DBSC (`issueDbscChallenge`, `registerDbscSession`, `deleteDbscSession`,
+`refreshDbscSession`), com a mesma recusa local de formato (`{ ok: false, status: 400, code: 'web-presence-format' }`, nada enviado) e a mesma
+conferência da resposta (`502 invalid-response`) do `Sentomaru.AspNetCore`. As rotas de presença respondem `404 web-presence-off` enquanto a
+flag do servidor está desligada.
+
+- `buildPresenceAssertion` monta o membro `presence` (ou `null` se o servidor o recusaria) e `evaluateWebPolicy(op, signals, { presence })` o
+  envia como contrato v2. `presencePayloadDigest` é o SHA-256 base64url dos bytes que o backend executa.
+- `verifyPresenceReceipt(receipt, pemOrLookup)` confere offline o recibo de presença com a chave pública do Trust publicada (`node:crypto`,
+  ECDSA P-256, IEEE P1363). Prova a emissão pelo servidor, não a validade no tempo nem a operação: use `presenceReceiptMatches` e a sua janela
+  sobre `verifiedAt`. É a única verificação de assinatura do pacote; a requisição continua verificada pelo servidor.
+- `dbscWebSignals(refresh)` leva os dois sinais DBSC da renovação ao `webSignals` do Fraud v1.3 (`reportWebLoginFraud({ dbscRefresh })`);
+  `UNKNOWN` fica de fora.
+- A resposta da avaliação segue a regra do .NET: a consultiva (`advisory: true`, `mode: "shadow"`) vale sempre; a imposta (`advisory: false`,
+  `mode: "enforce"`, `recommendation: "challenge"`, `challengeKind: "step_up"`) só na chamada v2; outro 2xx é `outcome: 'invalid_response'`
+  (status 502, sem resposta repassada). Antes de w191 o porte lia `enforced`/`isEnforced`, que o servidor não envia.
+
+Vetores: `contracts/web/web-presence-receipt-vectors-v1.json`, `web-presence-vectors-v1.json` e `web-presence-sdk-vectors-v1.json`, em
+`test/web-presence-parity.test.js`. Matriz de paridade com os outros portes: `docs/web/PARIDADE_ADAPTADORES_WEB_2026-12-08.md`.
+
+## Anti-ATO web (Plano 46 / W-B11 + W-B12 + W-B14, #608)
+
+`reportWebLoginFraud({ ..., antiAtoSignals })` manda os membros Anti-ATO do contrato do Fraud v1.2 (`leakedCredentialHit`, `ja4Automation`, `ja4Fingerprint`, `asnDatacenterOrTor`, `cdpAutomation`), filtrados por `antiAtoWebSignals` (nulo fica fora, nunca vira `false`; JA4 fora do formato é descartado). `leakedCredentialSignal(resultado)` só declara quando a consulta k-anônima terminou (fail-open). `edgeWebSignals(req.headers, { trustEdgeHeaders, sharedSecret, trustedProviders, datacenterOrTorAsns })` lê os cabeçalhos `X-Sentomaru-Edge-*` dos conectores de `integrations/edge/*` só com `trustEdgeHeaders: true`, `x-sentomaru-edge-auth` igual a `sharedSecret` (o segredo do conector; sem segredo válido não lê nada) e provedor listado (`cloudflare`, `aws-cloudfront`, `fastly-compute`, `envoy`, `nginx`; `cloudfront` e `fastly` são apelidos) (padrão desligado: sem a borda, o cliente forja os cabeçalhos); ASN fora da lista do integrador não declara nada. No servidor os códigos têm 0 ponto. Mesmo comportamento do .NET (`WithAntiAtoSignals`, `WithLeakedCredentialCheck`, `WithEdgeSignals`, 4.36.0). Os casos neutros de `contracts/sdk/web-anti-ato-vectors-v1.json` (`test/anti-ato-vectors.test.js`) são os mesmos que os portes Python, Go, Java e PHP e o adaptador .NET leem (#635). `edgeAsn(req.headers, { sendAsn, sharedSecret })` (w191, Plano 46 / W-B12; `sendAsn` desligado por padrão) lê o `x-sentomaru-edge-asn` da borda confiável (mesma prova `x-sentomaru-edge-auth` e um provedor carimbado) e `evaluateWebPolicy(op, sinais, { asn })` o manda como membro `asn` **só** num cliente com `acceptEnforce` (contrato v2); o servidor, com `SENTOMARU_WEB_ASN_MATCH` ligada e fora de produção, responde `asnDatacenter.serverMatched` (casamento na lista dele de um ASN declarado, nunca verificação). Casos `webEvaluationAsn` do mesmo arquivo de vetores, lidos também pelo `WebEvaluationAsnAdapterTests` do .NET.
+
+
+## Guardrail de LLM/MCP (Plano 46 / W-B17, só SDK)
+
+Porte do `SentomaruLlmGuardrailEngine` do adaptador .NET (`integrations/aspnetcore/SentomaruLlmGuardrails.cs`), para o backend que chama um LLM ou uma ferramenta MCP externa. Sem dependência nova e sem rede.
+
+```js
+import { inspectLlmText, inspectLlmJson, evaluateMcpToolCall } from 'sentomaru-adapter';
+
+const texto = inspectLlmText(req.body.pergunta);                 // observa: allowed sempre true
+const corpo = inspectLlmJson(rawBodyText, { enforce: true });     // recusa injeção suspeita e JSON fundo ou grande demais
+const mcp = evaluateMcpToolCall('buscar_pedido', rawArgsText, ['buscar_pedido']); // enforce = true por padrão
+if (!mcp.allowed) return res.status(422).json({ codes: mcp.findings }); // só os códigos, nunca o texto
+await chamarLlm(corpo.redactedText);
+```
+
+O resultado é `{ allowed, promptInjectionSuspected, findings, redactedText }`, com os mesmos códigos do .NET (`prompt_injection_suspected`, `pii_email_redacted`, `pii_cpf_redacted`, `pii_cpf_shape_redacted`, `pii_cnpj_redacted`, `pii_cnpj_shape_redacted`, `pii_pan_redacted`, `json_too_deep`, `json_too_large`, `mcp_tool_not_allowed`). No JSON, o nome das propriedades é conferido contra injeção mas não é mascarado; número JSON de 11 a 19 dígitos com CPF, CNPJ ou cartão vira texto mascarado; acima de 32 níveis (`json_too_deep`) ou de 10000 textos (`json_too_large`) a resposta é recusa com `redactedText` vazio. `LLM_GUARDRAIL_LIMITS` expõe os dois limites.
+
+**Limites, sem rodeio:** é lista de padrões, não modelo nem detector. Não pega injeção reescrita, indireta (num documento ou página que o LLM lê), codificada, partida em campos ou em outro idioma. Só mascara CPF, CNPJ, e-mail e cartão (este só com Luhn válido); todo número no formato de CPF ou CNPJ é mascarado e o dígito verificador só escolhe o achado (`pii_cpf_redacted` ou `pii_cpf_shape_redacted`, o mesmo para CNPJ). Nome, endereço, telefone e dado pessoal em texto livre passam. Resultado limpo quer dizer "nenhum padrão da lista", nunca "seguro". Não é sinal do Sentomaru, não entra no Nível de Garantia e nada chama o servidor: roda só no backend do integrador.
+
+**Paridade com o .NET:** os casos neutros de `contracts/sdk/llm-guardrail-vectors-v1.json` foram gerados executando o motor .NET; o teste .NET (`SentomaruLlmGuardrailTests`), este porte (`test/llm-guardrails.test.js`) e o porte Python os leem, e qualquer divergência falha o teste. Divergências deliberadas:
+
+- `inspectLlmJson` e `evaluateMcpToolCall` recebem o **texto** JSON (preferível: o leitor próprio do porte preserva os dígitos de números grandes, que o `JSON.parse` arredonda acima de 2^53) ou um valor já lido. Texto que não é JSON lança `SyntaxError`, e o leitor recusa aninhamento acima de 512 níveis; o .NET recebe um documento já lido (o `JsonDocument` padrão do chamador para em 64 níveis).
+- Em JavaScript `\b` e `\d` só entendem ASCII; no .NET são Unicode. Dígito de outra escrita (por exemplo `١٢٣`) ou palavra com letra acentuada colada ao padrão pode dar resultado diferente. Os vetores só têm casos em que os três concordam.
+- Chave JSON repetida: vale o último valor, na posição da primeira.

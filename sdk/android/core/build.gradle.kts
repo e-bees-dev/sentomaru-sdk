@@ -34,6 +34,7 @@ val vectorsDir: File = rootDir.resolve("../../verification/sdk/vectors").canonic
 tasks.test {
     systemProperty("sentomaru.vectors.dir", vectorsDir.path)
     inputs.dir(vectorsDir).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootDir.resolve("../../contracts/sdk/location-signature-v1-vectors.json")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Signs every positive vector with this core and a fresh JDK key and rewrites core-signed-v1.json, consumed by

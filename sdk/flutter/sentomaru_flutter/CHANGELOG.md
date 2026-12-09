@@ -1,7 +1,16 @@
 ## Não lançado
 
+- rc.3: tipo de recusa `updateRequired` e resultado `update` ("Atualize o app.") para a regra `appBuild` da política (`APP_BUILD_OUTDATED` ou `challengeKind: "app_update"`). Valor novo no fim: um `switch` exaustivo sobre o tipo precisa tratá-lo.
+- rc.3 (aditivo, nada publicado): `SentomaruVerdict` e `SentomaruOutcome` dizem o que fazer com cada resposta do gate (`fromResponse`) e com cada código de erro do SDK (`fromErrorCode` e `fromException`), sobre a mesma tabela do #638. Só a resposta do servidor decide; observe não bloqueia; código desconhecido bloqueia sem repetir. Quem não chama não muda.
+- #638: recusas do gate prontas no plugin: `SentomaruRefusal.fromResponse`, `SentomaruStrings`, `SentomaruRefusalInterceptor`, `RefusalDiagnosis`, `SentomaruRefusalOutbox` e telas opcionais (`sentomaru_refusal_widgets.dart`), sobre o contrato `gate-refusals-v1`. Aditivo, sem dependência nova. Nada em aparelho.
+
+- #638: `token-hardware-mismatch` vira o tipo `sessionMismatch`; tipo novo `presenceRequired` para operação marcada com `SentomaruRefusalInterceptor.requiresPresenceKey` e sem assinatura de presença (`recovery.resign`, uma repetição); a faixa `binding` sai quando o `rebind` termina.
+
+## 1.0.0-rc.2 (pré-release, 08/12/2026)
+
 - Plano 44: as marcas de tela do Android usam o `ScreenMarks` do núcleo compartilhado com as outras camadas (as mesmas regras; uma instância por plugin, como antes). O `SentomaruFlutterScreens` saiu. Nenhuma mudança de API Dart; nada em aparelho.
-- Plano 44 (paridade dos detectores de ameaça, Android): `collectSignalsSnapshot(deviceThreat: DeviceThreatSignals(...))` (parâmetro novo, opcional; quem implementa `SentomaruFlutterPlatform` acrescenta o parâmetro nomeado e os três métodos abaixo) acrescenta `a11y_risk`, `overlay`, `ime_untrusted`, `synthetic_input` e `known_malware`, com as listas do app (nunca num `detail`); `screen: true` passa a valer no Android (`screen_capture`, `screen_shared`); com `rasp`, 22 ms e 4 ms a mais de prazo. `markScreen`/`unmarkScreen` marcam a rota aberta (toques aos monitores de sobreposição, toque injetado e comportamento; `FLAG_SECURE` com `secure`), e `updateMalwareList` carrega a lista assinada do `known_malware`. Os três são `flutterOnly` no contrato do núcleo e não fazem nada fora do Android. Consultivo, só evidência; `screen_capture` precisa do `ScreenShield` instalado pelo host. Nada em aparelho. Versão do plugin não mudou: o trem `1.0.0-rc.2` do SDK, do plugin e do podspec é alinhado e sobe junto num lançamento.
+
+- Plano 44 (paridade dos detectores de ameaça, Android): `collectSignalsSnapshot(deviceThreat: DeviceThreatSignals(...))` (parâmetro novo, opcional; quem implementa `SentomaruFlutterPlatform` acrescenta o parâmetro nomeado e os três métodos abaixo) acrescenta `a11y_risk`, `overlay`, `ime_untrusted`, `synthetic_input` e `known_malware`, com as listas do app (nunca num `detail`); `screen: true` passa a valer no Android (`screen_capture`, `screen_shared`); com `rasp`, 22 ms e 4 ms a mais de prazo. `markScreen`/`unmarkScreen` marcam a rota aberta (toques aos monitores de sobreposição, toque injetado e comportamento; `FLAG_SECURE` com `secure`), e `updateMalwareList` carrega a lista assinada do `known_malware`. Os três são `flutterOnly` no contrato do núcleo e não fazem nada fora do Android. Consultivo, só evidência; `screen_capture` precisa do `ScreenShield` instalado pelo host. Nada em aparelho. Saiu na pré-release `1.0.0-rc.2`, com o SDK e o podspec do mesmo trem.
 
 - `collectSignalsSnapshot(session: true)` (parâmetro novo, padrão `false`; quem implementa `SentomaruFlutterPlatform` acrescenta o parâmetro nomeado): acrescenta por último as capacidades de sessão, consultivas e só evidência. Android: `location_mock` (só quando o app já tem permissão de localização) e `call_active` (modo de áudio), com `rasp` 6 ms a mais de prazo; iOS: só `call_active`, lido de `CXCallObserver` (`result=active`, catálogo 1.22.0). O núcleo híbrido Android e o iOS leem o argumento opcional `session`; as outras camadas (React Native, Capacitor, Cordova, .NET, KMP, Unity) ainda não o mandam. Catálogo 1.22.0.
 
@@ -19,15 +28,15 @@
   (`KeyUnavailable`, `StorageUnavailable`, `SignatureFormat`, `ServerRejected:INVALID`…). Os códigos que o enum não nomeia
   continuam virando `SentomaruErrorCode.unknown`, e antes disso nada dizia qual era (a tela do app mostrava "sentomaru unknown").
   Só um token curto passa; texto livre é descartado. Os valores do enum não mudam.
+
 - `SentomaruErrorCode.keyUnavailable` e `SentomaruErrorCode.storageUnavailable` (valores novos, **no fim do enum**: os ordinais
   antigos não mudam). `KeyUnavailable` e `StorageUnavailable` da plataforma deixam de virar `unknown`; `nativeCode` segue
   trazendo o token. `SentomaruException.userMessage()` dá o texto de `critical_operations_blocked` (situação
   `attestation_failed`, a mesma de `keyInvalidated`), como o mapa `mobileCodes` do `user-message-vectors-v1` já mandava.
   Quem fazia `switch` exaustivo no enum precisa tratar os dois valores novos.
+
 - Android: a falha inesperada de `enroll`/`rotate` (`ChannelError`) agora traz o nome da classe da exceção na mensagem
   (`Native error ProviderException`), sem texto da exceção.
-
-## 1.0.0-rc.2 (candidato, não publicado)
 
 - Os wrappers se nomeiam no `sdkModes.sdk` da inscrição (plano 43, lacuna 8): `sentomaru_android+flutter` e `sentomaru_ios+flutter`. O plugin manda `sdkWrapper` no `initialize` (`hybrid-bridge-v1`, `layerArgs`), o app não escolhe o nome e outro valor é `ConfigurationError`. Só informativo: a Prontidão conta as instalações por plataforma (`declaringByPlatform`). Sem mudança de API pública. Nada publicado. O núcleo Android (`hybrid-core`) e a ponte iOS do plugin leem o argumento.
 

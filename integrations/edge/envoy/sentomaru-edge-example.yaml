@@ -1,0 +1,43 @@
+# Plano 46 / W-B14 (#609, #624): example Envoy listener with the Sentomaru edge filter. The Lua filter strips every client-sent
+# x-sentomaru-edge-* header (only those); the route then adds x-sentomaru-edge-auth from the proxy's environment
+# (SENTOMARU_EDGE_SECRET), never from the request. use_remote_address with xff_num_trusted_hops 0: this edge is the first hop, so
+# Envoy takes the client address from the TCP peer and never from a client-sent x-forwarded-for (no multi-hop trust).
+# Behaviour test: verification/edge/run_edge_proxies.py (pinned Envoy image).
+static_resources:
+  listeners:
+    - name: edge
+      address: { socket_address: { address: 0.0.0.0, port_value: 10000 } }
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: edge
+                use_remote_address: true
+                xff_num_trusted_hops: 0
+                route_config:
+                  virtual_hosts:
+                    - name: origin
+                      domains: ["*"]
+                      routes:
+                        - match: { prefix: "/" }
+                          route: { cluster: origin }
+                          request_headers_to_add:
+                            - header: { key: x-sentomaru-edge-auth, value: "%ENVIRONMENT(SENTOMARU_EDGE_SECRET)%" }
+                              append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                http_filters:
+                  - name: envoy.filters.http.lua
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+                      default_source_code: { filename: /etc/sentomaru/sentomaru-edge-filter.lua }
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  clusters:
+    - name: origin
+      type: STRICT_DNS
+      load_assignment:
+        cluster_name: origin
+        endpoints:
+          - lb_endpoints:
+              - endpoint: { address: { socket_address: { address: origin, port_value: 8080 } } }

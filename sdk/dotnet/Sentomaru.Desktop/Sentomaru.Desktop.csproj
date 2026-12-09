@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DS2 (#556, docs/sdk/desktop-desenho.md §6): the third signing core, in C#, behind INativeSentomaru. Plain net8.0/net10.0 (not
+       -windows) so the core is tested on any host; only CngInstallationKeys and DpapiStateProtector are Windows-only. No new package. -->
+  <PropertyGroup>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Sentomaru.Desktop</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sentomaru.Hybrid/Sentomaru.Hybrid.csproj" />
+  </ItemGroup>
+</Project>

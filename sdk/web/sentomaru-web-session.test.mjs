@@ -71,8 +71,17 @@ test('the bytes signed are the bytes sent', () => {
   assert.equal(bodyForSigning('raw').send, 'raw');
   const bytes = new Uint8Array([1, 2, 3]);
   assert.equal(bodyForSigning(bytes).bytes, bytes);
-  assert.throws(() => bodyForSigning(new Blob(['a'])), TypeError);
-  assert.throws(() => bodyForSigning(new URLSearchParams('a=1')), TypeError);
+  assert.throws(() => bodyForSigning(new Blob(['a'])), e => e instanceof TypeError && e.code === 'unsignable-body');
+  const form = new FormData();
+  form.append('a', '1');
+  assert.throws(() => bodyForSigning(form), e => e.code === 'unsignable-body');
+  assert.throws(() => bodyForSigning('x'.repeat(32_769)), e => e.code === 'body-too-large');
+  // #621: URLSearchParams is signed as the urlencoded text fetch sends, and sent as that same text with that content type.
+  const params = bodyForSigning(new URLSearchParams({ a: '1 2', b: 'ç' }));
+  assert.deepEqual([params.send, params.contentType], ['a=1+2&b=%C3%A7', 'application/x-www-form-urlencoded;charset=UTF-8']);
+  assert.deepEqual(params.bytes, new TextEncoder().encode(params.send));
+  const view = new Uint16Array([1, 2]);
+  assert.deepEqual([...bodyForSigning(view).bytes], [1, 0, 2, 0]);
 });
 
 test('the signer fetches one nonce per request and its headers verify over the RFC 9421 base', async () => {

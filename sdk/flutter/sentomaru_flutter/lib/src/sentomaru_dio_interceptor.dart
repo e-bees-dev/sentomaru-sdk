@@ -86,7 +86,7 @@ class SentomaruDioInterceptor extends Interceptor {
   final Dio _dio;
   Dio? _followDio;
 
-  /// Geo rule, opt-in, null (off) by default: the unsigned header `x-sentomaru-location` on the signed operations.
+  /// Geo rule, opt-in, null (off) by default: the signed header `x-sentomaru-location` on the signed operations.
   final SentomaruLocationSharing? location;
 
   SentomaruDioInterceptor(this.client, {required Dio dio, this.onRiskEvent, this.routes, this.location}) : _dio = dio;
@@ -232,6 +232,18 @@ class SentomaruDioInterceptor extends Interceptor {
         optional[txSignatureHeader] = txSignature.toString();
       }
 
+      // Geo (opt-in): the SDK owns the header, so a caller's copy is replaced (or removed without a position). With
+      // sharing off, the caller's own header is covered as sent. One value per signature, never an old one.
+      final sharing = location;
+      if (sharing != null) _removeHeaders(options.headers, const [SentomaruLocationSharing.headerName]);
+      final locationValue = sharing != null
+          ? await sharing.headerFor(operation)
+          : _findHeaderCaseInsensitive(options.headers, SentomaruLocationSharing.headerName);
+      if (locationValue != null) {
+        _removeHeaders(options.headers, const [SentomaruLocationSharing.headerName]);
+        optional[SentomaruLocationSharing.headerName] = locationValue.toString();
+      }
+
       // Sign the request via native SDK (Decision E1).
       final signed = await client.sign(
         method: options.method.toUpperCase(),
@@ -245,15 +257,6 @@ class SentomaruDioInterceptor extends Interceptor {
       signed.headers.forEach((name, value) {
         options.headers[name] = value;
       });
-
-      // Geo (opt-in): added after signing, outside Signature-Input; the SDK owns the header, so a caller's copy is
-      // replaced (or removed without a position). With sharing off nothing is touched.
-      final sharing = location;
-      if (sharing != null) {
-        _removeHeaders(options.headers, const [SentomaruLocationSharing.headerName]);
-        final value = await sharing.headerFor(operation);
-        if (value != null) options.headers[SentomaruLocationSharing.headerName] = value;
-      }
 
       // Ensure Content-Type is strictly exact application/json.
       options.headers['content-type'] = profileContentType;
@@ -544,7 +547,7 @@ extension SentomaruDioExtension on Dio {
   /// first, so the redirect follow-ups of the interceptor share the pinned adapter. Android only; elsewhere [pins] is
   /// ignored (call `addSentomaruPinning` to get the [SentomaruPinningInstall] outcome).
   ///
-  /// Geo rule: [location], off by default, adds the unsigned header `x-sentomaru-location` to the signed operations
+  /// Geo rule: [location], off by default, adds the signed header `x-sentomaru-location` to the signed operations
   /// (see [SentomaruLocationSharing]); the app's own source decides whether a position exists.
   SentomaruDioInterceptor addSentomaru(
     SentomaruClient client, {

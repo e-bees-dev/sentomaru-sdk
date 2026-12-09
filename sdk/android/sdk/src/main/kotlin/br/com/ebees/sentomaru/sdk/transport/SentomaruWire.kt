@@ -52,22 +52,25 @@ internal object SentomaruWire {
      * value; the signals come from the request header or else from the [SentomaruOperation].
      */
     fun optionalHeaders(signalsValues: List<String>, operationSignals: String?, operationIdValues: List<String>,
-        txSignatureValues: List<String> = emptyList()): Map<String, String> {
+        txSignatureValues: List<String> = emptyList(), locationValues: List<String> = emptyList()): Map<String, String> {
         if (signalsValues.size > 1) throw SentomaruException(SentomaruError.InvalidRequest(SentomaruError.Reason.HEADER_VALUE))
         val signalsJson = (signalsValues.firstOrNull() ?: operationSignals)?.let(SignalsHeader::encode)
         if (operationIdValues.size > 1) throw SentomaruException(SentomaruError.InvalidRequest(SentomaruError.Reason.HEADER_VALUE))
         // D-25: the transaction signature, made by the app after the person authenticated; one value at most.
         if (txSignatureValues.size > 1) throw SentomaruException(SentomaruError.InvalidRequest(SentomaruError.Reason.HEADER_VALUE))
+        // Geo: the position (the SDK's own or the caller's) is covered when sent; one value at most.
+        if (locationValues.size > 1) throw SentomaruException(SentomaruError.InvalidRequest(SentomaruError.Reason.HEADER_VALUE))
         return buildMap {
             signalsJson?.let { put(Profile.SIGNALS_HEADER, it) }
             operationIdValues.firstOrNull()?.let { put(Profile.OPERATION_ID_HEADER, it) }
             txSignatureValues.firstOrNull()?.let { put(Profile.TX_SIGNATURE_HEADER, it) }
+            locationValues.firstOrNull()?.let { put(Profile.LOCATION_HEADER, it) }
         }
     }
 
     /**
      * Geo: the `x-sentomaru-location` value for a signed [operation] when the app turned location sharing on
-     * ([br.com.ebees.sentomaru.sdk.SentomaruConfig.locationSharing]), else null. Unsigned by design (see
+     * ([br.com.ebees.sentomaru.sdk.SentomaruConfig.locationSharing]), else null. Covered by the request signature (see
      * [br.com.ebees.sentomaru.sdk.SentomaruLocationSharing]). With sharing on the SDK owns the header: a caller's own
      * copy is replaced, or removed when there is no position. With sharing off nothing is touched.
      */

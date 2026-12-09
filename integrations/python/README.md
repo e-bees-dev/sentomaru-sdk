@@ -106,6 +106,13 @@ Casos neutros, que todos os portes leem: `contracts/sdk/server-adapter-vectors-v
 | `OperationRules`, mensagem ao usuário, heartbeat, fraude, web, offline, reatestação, chaves transacionais | **fora desta onda** |
 | Integração pronta para Django/Flask/FastAPI (dependência, decorador, `Depends`) | não existe; WSGI/ASGI neutros |
 
+## Lugar declarado (`x-sentomaru-location`, #507)
+
+Quando o app manda `x-sentomaru-location`, o adaptador o repassa à avaliação **como chegou**: sem validar, sem normalizar e sem
+reescrever, para que um valor coberto pela assinatura (opcional, `Signature-Input`) continue conferindo no servidor. Sem o cabeçalho,
+nada é inventado. Valor malformado também passa: quem decide é o servidor. O valor nunca vai ao log do adaptador. A coordenada é
+declarada pelo app e não é prova de lugar, assinada ou não (`contracts/policy/geo-condition-v1.md`). Teste: `tests/test_integration.py`.
+
 ## Métrica local de recusas
 
 Cada decisão chama o gancho de métrica uma vez com rótulos fechados: operação (da rota), resultado (`refused` ou o motivo de seguir), status e, **só na recusa**, o código da recusa (`"code": None` quando segue). O código é um dos que o adaptador emite ou que o servidor documenta para a avaliação (`DECISION_CODES`); qualquer outro, inclusive um `reasonCode` de política, vira `other`. O evento nunca leva sujeito, tenant, token, caminho nem corpo, e uma falha no gancho nunca muda a decisão.
@@ -126,6 +133,45 @@ sentomaru = create_sentomaru(..., on_decision=on_decision)  # o resto como em "U
 ```
 
 Uma alta de `proof-required` quer dizer chamadas que chegam **sem a assinatura do app** (sem `Signature`/`Signature-Input`): um script, um agente de IA ou outro cliente chamando a sua API sem passar pelo aplicativo. Junto com `proof-invalid` (assinatura que o Sentomaru recusou), é o primeiro sinal para investigar quem está chamando a rota.
+
+## Avaliação web: leitura da resposta
+
+Leitura da resposta de `web/evaluations` (Plano 46 / W-B02, regra do `Sentomaru.AspNetCore`): a resposta consultiva (`advisory: true`, `mode: "shadow"`, `recommendation` não vazia) vale sempre; a imposta (`advisory: false`, `mode: "enforce"`, `recommendation: "challenge"`, `challengeKind: "step_up"`) só numa chamada v2 (`Sentomaru-Web-Contract: 2`, com `accept_enforce`); qualquer outro 2xx vira `invalid_response`, status 502, sem resposta, e a resiliência da operação decide `requires_step_up`. O servidor não manda campo `enforced`. Funções: `is_advisory_answer`, `is_enforced_answer`. 
+
+### Recibo de presença: conferência offline (Plano 46 / W-B02)
+
+`verify_presence_receipt(receipt, pem_or_lookup)` confere o recibo de presença que o servidor emitiu (`sentomaru-web-presence-receipt/2`) com a chave pública do Trust do `keyId` dele (`/.well-known/sentomaru-trust-keys/keys/{keyId}.pub`): ECDSA P-256 com SHA-256, assinatura IEEE P1363 de 64 bytes em base64url canônico, sobre as 12 linhas de `presence_receipt_message`. O segundo argumento é o PEM ou uma função `keyId -> PEM | None`. Entrada ruim dá `False`, nunca exceção. Prova que o Sentomaru emitiu o recibo, não que é recente nem desta operação: compare `verifiedAt` com a sua janela e use `presence_receipt_matches`.
+
+A assinatura precisa do extra opcional `receipt` (`cryptography==50.0.2`): instale com `pip install --require-hashes -r requirements-receipt.lock` (hashes fixados) ou `sentomaru-verifier-prov[receipt]`. Sem o extra, `verify_presence_receipt` lança `ReceiptDependencyMissing`; a mensagem, a comparação e o base64url continuam só na biblioteca padrão, e a instalação base não ganha dependência. Provado pelos 19 casos de `contracts/web/web-presence-receipt-vectors-v1.json` (`tests/test_presence_receipt.py`; o CI os roda com o lock instalado).
+
+## Anti-ATO e cabeçalhos da borda (#608/#609, porte #635)
+
+Os membros Anti-ATO do contrato do Fraud v1.2 (`leakedCredentialHit`, `ja4Automation`, `ja4Fingerprint`, `asnDatacenterOrTor`, `cdpAutomation`) passam pelo filtro `anti_ato_web_signals`: nulo ou de outro tipo fica fora (nunca vira `False`) e JA4 fora do formato é descartado. `leaked_credential_signal` só declara quando a consulta k-anônima terminou (fail-open: não terminou, nada é declarado). `edge_web_signals(headers, trust_edge_headers=..., shared_secret=..., trusted_providers=..., datacenter_or_tor_asns=...)` lê os cabeçalhos `X-Sentomaru-Edge-*` dos conectores de `integrations/edge/*` (um mapeamento nome → valor ou lista, sem diferenciar maiúsculas, ou um objeto com `get_all`) **só** com a chave ligada (padrão desligado: sem a borda, o cliente forja os cabeçalhos), exatamente um `X-Sentomaru-Edge-Auth` igual (tempo fixo) ao segredo do conector (16 a 512 ASCII visível; sem segredo válido não lê nada) e provedor listado (`cloudflare`, `aws-cloudfront`, `fastly-compute`, `envoy`, `nginx`; `cloudfront` e `fastly` são apelidos); cabeçalho repetido ou com vírgula é descartado, e ASN fora da lista do integrador não declara nada (nenhuma lista é baixada). `WebShieldClient.report_web_login_fraud(..., anti_ato_signals=...)` junta o resultado em `webSignals`. No servidor os códigos têm 0 ponto (só observação). Mesmo comportamento do porte Node e do adaptador .NET 4.37.0, provado pelos casos neutros de `contracts/sdk/web-anti-ato-vectors-v1.json` (`tests/test_web_anti_ato_vectors.py`).
+
+## Guardrail de LLM/MCP (Plano 46 / W-B17, só SDK)
+
+Porte do `SentomaruLlmGuardrailEngine` do adaptador .NET (`integrations/aspnetcore/SentomaruLlmGuardrails.cs`), para o backend que chama um LLM ou uma ferramenta MCP externa. Só biblioteca padrão, sem rede.
+
+```python
+from sentomaru_verifier import inspect_llm_text, inspect_llm_json, evaluate_mcp_tool_call
+
+texto = inspect_llm_text(pergunta)                            # observa: allowed sempre True
+corpo = inspect_llm_json(corpo_cru, enforce=True)             # str, bytes (UTF-8) ou valor já lido
+mcp = evaluate_mcp_tool_call("buscar_pedido", args_cru, ["buscar_pedido"])  # enforce=True por padrão
+if not mcp.allowed:
+    return recusa(422, codigos=mcp.findings)                  # só os códigos, nunca o texto
+chamar_llm(corpo.redacted_text)
+```
+
+`LlmGuardrailResult(allowed, prompt_injection_suspected, findings, redacted_text)` (imutável) traz os mesmos códigos do .NET (`prompt_injection_suspected`, `pii_email_redacted`, `pii_cpf_redacted`, `pii_cpf_shape_redacted`, `pii_cnpj_redacted`, `pii_cnpj_shape_redacted`, `pii_pan_redacted`, `json_too_deep`, `json_too_large`, `mcp_tool_not_allowed`). No JSON, o nome das propriedades é conferido contra injeção mas não é mascarado; número JSON de 11 a 19 dígitos com CPF, CNPJ ou cartão vira texto mascarado; acima de `MAX_JSON_DEPTH` (32) ou de `MAX_JSON_STRINGS` (10000) a resposta é recusa com `redacted_text` vazio.
+
+**Limites, sem rodeio:** é lista de padrões, não modelo nem detector. Não pega injeção reescrita, indireta (num documento ou página que o LLM lê), codificada, partida em campos ou em outro idioma. Só mascara CPF, CNPJ, e-mail e cartão (este só com Luhn válido); todo número no formato de CPF ou CNPJ é mascarado e o dígito verificador só escolhe o achado (`pii_cpf_redacted` ou `pii_cpf_shape_redacted`, o mesmo para CNPJ). Nome, endereço, telefone e dado pessoal em texto livre passam. Resultado limpo quer dizer "nenhum padrão da lista", nunca "seguro". Não é sinal do Sentomaru, não entra no Nível de Garantia e nada chama o servidor: roda só no backend do integrador.
+
+**Paridade com o .NET:** os casos neutros de `contracts/sdk/llm-guardrail-vectors-v1.json` foram gerados executando o motor .NET; o teste .NET (`SentomaruLlmGuardrailTests`), este porte (`tests/test_llm_guardrails.py`) e o porte Node os leem, e qualquer divergência falha o teste. Divergências deliberadas:
+
+- Texto que não é JSON (inclusive `NaN` e `Infinity`, que o `json` do Python aceitaria) lança `ValueError`, e aninhamento acima de 512 níveis também; o .NET recebe um documento já lido (o `JsonDocument` padrão do chamador para em 64 níveis). Números são lidos com os dígitos originais.
+- `\b` e `\d` são Unicode, como no .NET (o porte Node difere aqui).
+- Chave JSON repetida: vale o último valor, na posição da primeira.
 
 ## Testes
 

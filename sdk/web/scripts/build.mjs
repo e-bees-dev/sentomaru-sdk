@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { integrity } from './sri.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-// 1.0.0-rc.2: the session helpers ship next to the signer (they import it by relative path).
-const FILES = ['sentomaru-web-signer.mjs', 'sentomaru-web-session.mjs'];
+// 1.0.0-rc.4: presence/step-up and opt-in LGPD DOM guard ship next to signer, session, and adapters.
+const FILES = ['sentomaru-web-signer.mjs', 'sentomaru-web-session.mjs', 'sentomaru-web-adapters.mjs', 'sentomaru-web-presence.mjs', 'sentomaru-dom-guard.mjs'];
 const check = process.argv.includes('--check');
 
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;

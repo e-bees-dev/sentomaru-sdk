@@ -173,7 +173,7 @@ public final class SentomaruURLSession: Sendable {
     let session: URLSession
     /// D-10e: collects the snapshot signed in `x-sentomaru-signals` when the request has none; nil = no signals.
     let signals: SignalsCollector?
-    /// Geo: the opt-in `x-sentomaru-location` header (unsigned); nil = off, the default.
+    /// Geo: the opt-in `x-sentomaru-location` header (signed when sent); nil = off, the default.
     let location: SentomaruLocationSharing?
 
     /// `signals` (D-10e), off by default like the Android OkHttp interceptor (review R M2): pass `SignalsCollector()` to
@@ -182,7 +182,7 @@ public final class SentomaruURLSession: Sendable {
     /// unless the request carries one.
     ///
     /// `location` (geo rule), off by default: pass `SentomaruLocationSharing.system()` and the signed requests carry the
-    /// unsigned header `x-sentomaru-location` with the approximate position, only while the app holds the location
+    /// signed header `x-sentomaru-location` with the approximate position, only while the app holds the location
     /// permission. The SDK never asks for it. See the SDK location guide delivered with the integrator documentation.
     public init(client: SentomaruClient, transport: SentomaruTransport? = nil,
                 configuration: URLSessionConfiguration = .default, signals: SignalsCollector? = nil,
@@ -195,7 +195,7 @@ public final class SentomaruURLSession: Sendable {
     }
 
     /// A copy of `request` with the Sentomaru headers, signed for `operation`. The caller may set
-    /// `x-sentomaru-operation-id` and `x-sentomaru-signals` (signed when present); `content-type`, when set, must be
+    /// `x-sentomaru-operation-id`, `x-sentomaru-signals` and `x-sentomaru-location` (signed when present); `content-type`, when set, must be
     /// exactly `application/json` (it is set when absent). Any other `x-sentomaru-*` or signature header is refused.
     /// D-10e: without a caller `x-sentomaru-signals` and with a `signals` collector, its snapshot goes in it, signed (H3).
     public func signed(_ request: URLRequest, operation: String, expectedSession: String? = nil) async throws -> URLRequest {
@@ -221,15 +221,15 @@ public final class SentomaruURLSession: Sendable {
         if optional[Profile.signalsHeader] == nil, let signals {
             optional[Profile.signalsHeader] = try signals.snapshot().headerValue()
         }
+        // Geo (opt-in): the SDK owns the header, so a caller's copy is replaced, or dropped without a position.
+        // Read anew for every signature, so a revoked permission never leaves an old value behind.
+        if let location { optional[Profile.locationHeader] = location.headerValue(for: operation) }
         let message = try await client.sign(method: request.httpMethod ?? "GET", targetURI: url.absoluteString,
                                             operation: operation, body: request.httpBody ?? Data(), optional: optional,
                                             expectedSession: expectedSession)
         var out = request
+        if location != nil { out.setValue(nil, forHTTPHeaderField: SentomaruLocationHeader.name) }
         for (name, value) in message.headers { out.setValue(value, forHTTPHeaderField: name) }
-        // Geo (opt-in): added after signing, outside Signature-Input; a position read anew for every signature.
-        if let location {
-            out.setValue(location.headerValue(for: operation), forHTTPHeaderField: SentomaruLocationHeader.name)
-        }
         // No body on the wire when the signed body is empty (a GET carries none; the digest is of the empty body).
         out.httpBody = message.body.isEmpty ? nil : message.body
         return out

@@ -26,10 +26,12 @@ object Cli {
     // 0.6.2 (published 17/11/2026, run 44138346049): the same six controls; changes since cli-v0.6.1: APK input (G-03b3) for runtime-injection and
     // ui-shield, `sentomaru scope` and `sentomaru policy` subcommands, DEX obfuscation measurement (D-21a3), `policy study` template.
     // 0.6.3 (prepared, not published): the same six controls; asset-encryption also edits an APK (a real run on an APK was control-failed for it).
-    // 0.6.4 (prepared, not published): seven controls; device-signals left the laboratory (decided on 23/11/2026; `controls --json` lists it).
+    // 0.6.4 (published 01/12/2026, tag cli-v0.6.4): seven controls; device-signals left the laboratory (decided on 23/11/2026; `controls --json` lists it).
     //   Plano 37 (01/12/2026), still 0.6.4: the `declare`, `sbom` and `profile fetch` commands and the GitHub OIDC credential
     //   (CiCredential); actions/shield needs a published CLI with them (cli-v0.6.4 or later).
-    const val BUILD = "0.6.4"
+    // 0.6.5 (prepared, not published): `ci login` with the pairing code (CiLogin, --pair / SENTOMARU_CI_PAIR, 02/12/2026) and the
+    //   UI-shield runtime changes after cli-v0.6.4 (1968bb806, e8d380b2e); the Action gains the `pair:` input (ExampleBackend#1748).
+    const val BUILD = "0.6.5"
     /** D-16-lab-gate: the stable `detail` of the `usage` refusal of SENTOMARU_LAB=1 in a registered run (cli-v1.md). */
     const val LAB_GATE_REGISTERED = "lab-gate-registered: SENTOMARU_LAB=1 needs --lab-unregistered"
     // The injected runtime (:protect-runtime). G-03b2 ships the init runtime only; the SDK client joins with G-03c.

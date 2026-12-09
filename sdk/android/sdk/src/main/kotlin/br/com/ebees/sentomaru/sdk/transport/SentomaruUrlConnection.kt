@@ -122,8 +122,6 @@ object SentomaruUrlConnection {
         SentomaruWire.requireCanonical(urlString)
         if (declared == null) return exchange(open, Hop(method, target, caller, payload ?: emptyFor(method)), pins, url)
 
-        val optional = SentomaruWire.optionalHeaders(listOfNotNull(caller[SignalsHeader.NAME]), operation?.resolvedSignalsJson(),
-            listOfNotNull(caller[Profile.OPERATION_ID_HEADER]), listOfNotNull(caller[Profile.TX_SIGNATURE_HEADER]))
         SentomaruWire.requireProfileContentType(caller["content-type"])
         // Decision E2 / SIGN-2 / SIGN-8: the bytes signed are the bytes sent.
         val frozen = payload ?: ByteArray(0)
@@ -132,8 +130,11 @@ object SentomaruUrlConnection {
 
         // J-04r: renew the grant before it expires (signed by the installation key, no new attestation).
         if (client.needsRenewal()) tryRenew(client, open, pins, ifDue = true)
-        // Geo (opt-in, off by default): the SDK-owned, unsigned x-sentomaru-location header, read once per operation.
+        // Geo (opt-in, off by default): the SDK-owned x-sentomaru-location header, read once per operation.
         val callerWithLocation = SentomaruWire.withLocation(client, declared, caller)
+        val optional = SentomaruWire.optionalHeaders(listOfNotNull(caller[SignalsHeader.NAME]), operation?.resolvedSignalsJson(),
+            listOfNotNull(caller[Profile.OPERATION_ID_HEADER]), listOfNotNull(caller[Profile.TX_SIGNATURE_HEADER]),
+            listOfNotNull(callerWithLocation[Profile.LOCATION_HEADER]))
         var signedSession: String? = null
         fun sign(hopUrl: HttpUrl, expectedSession: String? = null): SignedMessage =
             client.sign(method, hopUrl.toString(), declared, frozen, optional, expectedSession).also { signedSession = it.signedSession() }

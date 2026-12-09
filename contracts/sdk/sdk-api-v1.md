@@ -52,7 +52,7 @@ class SentomaruConfig @JvmOverloads constructor(
 - **`playIntegrityCloudProjectNumber`**: liga o token Play Integrity consultivo na inscrição (§2.1.1); `null` desliga.
 - **`renewalUrl`**: ver §2.1.0. **`declaredEnforce` / `declaredInstallationResponse`**: o que o app declara sobre a própria
   integração, enviado como `sdkModes` na inscrição e na reatestação, só informativo. **`locationSharing`**: regra geo
-  (`x-sentomaru-location`, sem assinatura), só com a permissão de localização que o app já tem.
+  (`x-sentomaru-location`, coberto pela assinatura quando presente; integridade em trânsito, não prova de lugar, `../policy/geo-condition-v1.md`), só com a permissão de localização que o app já tem.
 - **`wrapper`** (plano 43, lacuna 8; a partir de `1.0.0-rc.2`): preenchido só pela camada híbrida, nunca pelo app (`flutter`,
   `react_native`, `unity`, `kmp`, `capacitor` ou `cordova`; outro valor é erro de configuração). Muda só o campo informativo
   `sdkModes.sdk` para `sentomaru_android+<wrapper>` ou `sentomaru_ios+<wrapper>`; ausente, o SDK nativo declara `sentomaru_android`

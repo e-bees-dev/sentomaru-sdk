@@ -96,9 +96,22 @@ public sealed class SentomaruClientOptions
     internal TimeSpan EnrollmentDeadline =>
         Bounded(Timeout) && Bounded(EnrollmentTimeout) && EnrollmentTimeout > Timeout ? EnrollmentTimeout : Timeout;
 
+    /// <summary>
+    /// 4.43.0 (ExampleBackend#1837): deadline of the web session guard's calls (session key registration and deletion, nonce, proof), set by the
+    /// multi-site router from <c>SentomaruWebSitesOptions.SessionGuardTimeoutMilliseconds</c>. Null (default) = <see cref="Timeout"/>, as
+    /// before. Ignored when <see cref="Timeout"/> sets no deadline.
+    /// </summary>
+    internal TimeSpan? WebSessionTimeout { get; set; }
+
+    /// <summary>The web session guard calls' deadline: <see cref="WebSessionTimeout"/> when set and bounded, else <see cref="Timeout"/>.</summary>
+    internal TimeSpan WebSessionDeadline =>
+        Bounded(Timeout) && WebSessionTimeout is { } session && Bounded(session) ? session : Timeout;
+
     /// <summary>What the underlying <c>HttpClient.Timeout</c> is set to: the longest deadline plus 1 s, so each call's
     /// own deadline always fires first (a TimeoutException); zero = leave the HttpClient's own timeout.</summary>
-    internal TimeSpan ClientTimeout => Bounded(Timeout) ? EnrollmentDeadline + TimeSpan.FromSeconds(1) : TimeSpan.Zero;
+    internal TimeSpan ClientTimeout => Bounded(Timeout)
+        ? (WebSessionDeadline > EnrollmentDeadline ? WebSessionDeadline : EnrollmentDeadline) + TimeSpan.FromSeconds(1)
+        : TimeSpan.Zero;
 
     /// <summary>
     /// Development only. When true, and only when the request carries non-empty Signature and Signature-Input

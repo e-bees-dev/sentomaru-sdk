@@ -400,14 +400,15 @@ public class SentomaruEventLab : MonoBehaviour
         using var req = new UnityWebRequest(labBase + "/" + route, "POST") { uploadHandler = new UploadHandlerRaw(body), downloadHandler = new DownloadHandlerBuffer() };
         req.SetRequestHeader("Content-Type", "application/json");
         req.SetRequestHeader("X-Demo-User", demoUser);
-        // O lugar declarado vai como cabecalho comum (nao assinado): o SDK so aceita assinar x-sentomaru-signals e x-sentomaru-operation-id
-        // (InvalidRequest:HEADER_NAME). O contrato de geo aceita o cabecalho sem assinatura; so a prova de origem fica de fora.
-        if (location != null) req.SetRequestHeader("x-sentomaru-location", location);
+        // Lugar declarado: em requisicao assinada vai em `optional` e a assinatura o cobre (integridade em transito, nunca prova de lugar);
+        // o proprio SignAsync poe o cabecalho. Sem assinatura, vai como cabecalho comum.
+        if (location != null && !signed) req.SetRequestHeader("x-sentomaru-location", location);
         if (signed)
         {
             var opt = new Dictionary<string, string>();
             if (signals != null) opt["x-sentomaru-signals"] = signals;
             if (operationId != null) opt["x-sentomaru-operation-id"] = operationId;
+            if (location != null) opt["x-sentomaru-location"] = location;
             await SentomaruUnityWebRequest.SignAsync(Sdk(), req, operation, opt.Count > 0 ? opt : null);
         }
         var op = req.SendWebRequest();
@@ -444,8 +445,10 @@ public class SentomaruEventLab : MonoBehaviour
         Log(id + " " + what + " -> " + got + " (esperado: " + expected + ")");
     }
 
-    // Alerta geografico (regra rule_alert_geo, stage observe): o lugar vai no cabecalho assinado x-sentomaru-location. Em observe a regra
-    // so conta (rulesMatched no Console); a resposta HTTP nao muda. O app declara a coordenada; o laboratorio usa pontos fixos.
+    // Alerta geografico (regra rule_alert_geo, stage observe): o lugar vai em x-sentomaru-location, coberto pela assinatura. Em observe
+    // a regra so conta (rulesMatched no Console); a resposta HTTP nao muda. A avaliacao registra em reasonCodes GEO_COORDINATE_SIGNED
+    // (ou GEO_COORDINATE_UNSIGNED, se vier fora da assinatura). O app declara a coordenada; o laboratorio usa pontos fixos. Precisa de um
+    // SDK nativo que cubra este cabecalho; um anterior recusa a assinatura (InvalidRequest:HEADER_NAME).
     private async Task RunGeoAlert()
     {
         Log("== ALERTA GEOGRAFICO: area permitida = Sao Paulo, 50 km; confira rule_alert_geo no Console (Politicas/Confianca) ==");

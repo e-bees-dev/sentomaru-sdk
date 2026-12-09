@@ -10,6 +10,12 @@ export 'src/pinning/pinning_install.dart' show SentomaruPinningDioExtension, Sen
 export 'src/pinning/sentomaru_pins.dart'
     show SentomaruPins, SentomaruPinnedDomain, SentomaruTransportEvent, SentomaruTransportEventReason;
 export 'src/reattestation.dart';
+export 'src/refusal/refusal.dart';
+export 'src/refusal/refusal_diagnosis.dart';
+export 'src/refusal/refusal_interceptor.dart';
+export 'src/refusal/refusal_outbox.dart';
+export 'src/refusal/refusal_strings.dart';
+export 'src/refusal/verdict.dart';
 export 'src/sentomaru_capabilities.dart';
 export 'src/sentomaru_client.dart';
 export 'src/sentomaru_dio_interceptor.dart';

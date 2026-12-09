@@ -17,8 +17,8 @@ typedef SentomaruLocationSource = Future<SentomaruLocationFix?> Function();
 
 /// Geo rule (the geo condition of the Sentomaru policy contract), opt-in and OFF by default: pass it as `location:` to
 /// [SentomaruDioInterceptor] and the signed operations carry the header `x-sentomaru-location` with the approximate
-/// position of the device. The header is a declaration of the app: it is NOT part of the RFC 9421 signature (the
-/// server's closed list of covered components does not include it yet) and it never proves where the user is. A
+/// position of the device. The header is a declaration of the app: the request signature covers it (integrity in
+/// transit only) and it never proves where the user is. A
 /// simulated location is not detected by the server.
 ///
 /// The plugin has no native location code, never asks for the location permission and never declares it: [source] is

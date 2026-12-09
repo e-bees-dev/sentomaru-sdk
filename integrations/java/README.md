@@ -108,6 +108,13 @@ Diferenças deliberadas (acordadas com o porte Node; registradas em `docs/sdk/de
 * **Proxy de balanceador que reescreve o host**: use `public-base-url`.
 * A hipótese de mercado (financeiro brasileiro) continua sem dado de cliente (desenho, risco R8).
 
+## Lugar declarado (`x-sentomaru-location`, #507)
+
+Quando o app manda `x-sentomaru-location`, o adaptador o repassa à avaliação **como chegou**: sem validar, sem normalizar e sem
+reescrever, para que um valor coberto pela assinatura (opcional, `Signature-Input`) continue conferindo no servidor. Sem o cabeçalho,
+nada é inventado. Valor malformado também passa: quem decide é o servidor. O valor nunca vai ao log do adaptador. A coordenada é
+declarada pelo app e não é prova de lugar, assinada ou não (`contracts/policy/geo-condition-v1.md`). Teste: `VectorsTest.locationHeaderIsForwardedUnchangedAndNeverLogged`.
+
 ## Métrica local de recusas
 
 Cada decisão chama o gancho de métrica uma vez com rótulos fechados: operação (da rota), resultado (`refused` ou o motivo de seguir), status e, **só na recusa**, o código da recusa (`code()` é `null` quando segue). O código é um dos que o adaptador emite ou que o servidor documenta para a avaliação (`DecisionEvent.CODES`); qualquer outro, inclusive um `reasonCode` de política, vira `other`. O evento nunca leva sujeito, tenant, token, caminho nem corpo, e uma falha no gancho nunca muda a decisão.
@@ -158,3 +165,28 @@ Os vetores compartilhados são entregues pela sessão do porte Node (S0); sem o 
 ## Publicação
 
 Nada é publicado. `publishAllPublicationsToLocalRepoRepository` escreve só em `build/local-repo` para conferir o POM (sem BOM do Spring nem dependência do Spring). Registro (CodeArtifact) é a fatia S3e/S8 e depende do dono (Q2/Q3).
+
+## Shield Web
+
+`HttpWebShieldClient` (`sentomaru-core`) chama as mesmas 7 rotas de base dos clientes .NET e Node: `web/csp-reports`, `web/evaluations`, `web/session-keys` (POST e DELETE), `web/session-nonces`, `web/session-proofs` e `fraud/evaluate`. Sem redirecionamentos e com prazo por chamada; o resultado é consultivo. Não cobre `web/passkey-*`, `web/dbsc/refreshes` nem `web/reauth-checks`. `webDeviceId` é `web-` + 32 hex, igual ao .NET (`contracts/sdk/server-adapter-vectors-v1.json`; o pseudônimo de referência são 43 caracteres base64url, como o `SentomaruWebPseudonym.Derive`). O limitador de contexto é **por processo**.
+
+### Presença transacional, recibo e DBSC (Plano 46 / W-B02, w191)
+
+O `HttpWebShieldClient` também chama as rotas de presença (`createPresenceRegistrationChallenge`, `registerPresenceCredential`,
+`getPresenceCredentialStatus`, `revokePresenceCredentials`, `createPresenceChallenge`) e de DBSC (`issueDbscChallenge`, `registerDbscSession`,
+`deleteDbscSession`, `refreshDbscSession`). Elas devolvem `WebCallResult(status, data, code, reason)`: 400 `web-presence-format` quando o corpo
+estava fora do formato e nada foi enviado, 502 `invalid-response` quando a resposta não segue o contrato, como no `Sentomaru.AspNetCore`.
+
+- `WebPresence.buildAssertion` monta o membro `presence` (ou `null`) e `evaluateWebPolicy(op, signals, presence)` o envia como contrato v2.
+- `WebPresence.verifyReceipt(receipt, pem)` (ou com `Function<String, String>` por `keyId`) confere offline o recibo de presença com a chave
+  pública do Trust publicada, pela JCA do JDK (`SHA256withECDSAinP1363Format`), sem dependência nova. Prova a emissão, não o tempo nem a operação:
+  use `WebPresence.receiptMatches` e a sua janela sobre `verifiedAt`. É a única verificação de assinatura do pacote.
+- `WebPresence.dbscWebSignals(refresh)` leva os dois sinais DBSC da renovação ao `webSignals` do Fraud v1.3 (`reportWebLoginFraud(…, dbscRefresh)`).
+- A resposta da avaliação segue a regra do .NET (`isAdvisoryAnswer`, `isEnforcedAnswer`): outro 2xx é `invalid_response` (502). Antes de w191 o
+  porte lia `enforced`/`isEnforced`, que o servidor não envia, e um desafio imposto nunca virava `requiresStepUp`.
+
+Vetores: os três de presença em `contracts/web/`, em `WebPresenceParityTest`. Matriz: `docs/web/PARIDADE_ADAPTADORES_WEB_2026-12-08.md`.
+
+### Anti-ATO e cabeçalhos da borda (#608/#609, porte #635)
+
+Os membros Anti-ATO do contrato do Fraud v1.2 (`leakedCredentialHit`, `ja4Automation`, `ja4Fingerprint`, `asnDatacenterOrTor`, `cdpAutomation`) passam pelo filtro `WebAntiAto.webSignals`: nulo ou de outro tipo fica fora (nunca vira `false`) e JA4 fora do formato é descartado. `WebAntiAto.leakedCredentialSignal` só declara quando a consulta k-anônima terminou (fail-open: não terminou, nada é declarado). `WebAntiAto.edgeWebSignals(name -> Collections.list(request.getHeaders(name)), options)` lê os cabeçalhos `X-Sentomaru-Edge-*` dos conectores de `integrations/edge/*` **só** com a chave ligada (padrão desligado: sem a borda, o cliente forja os cabeçalhos), exatamente um `X-Sentomaru-Edge-Auth` igual (tempo fixo) ao segredo do conector (16 a 512 ASCII visível; sem segredo válido não lê nada) e provedor listado (`cloudflare`, `aws-cloudfront`, `fastly-compute`, `envoy`, `nginx`; `cloudfront` e `fastly` são apelidos); cabeçalho repetido ou com vírgula é descartado, e ASN fora da lista do integrador não declara nada (nenhuma lista é baixada). a sobrecarga `reportWebLoginFraud(..., challengeResult, antiAtoSignals)` junta o resultado em `webSignals`. No servidor os códigos têm 0 ponto (só observação). Mesmo comportamento do porte Node e do adaptador .NET 4.37.0, provado pelos casos neutros de `contracts/sdk/web-anti-ato-vectors-v1.json` (`WebAntiAtoTest`).

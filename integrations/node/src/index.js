@@ -9,3 +9,10 @@ export { decide, CHALLENGE_KINDS, rawChallengeKind, isUsableCaller, DECISION_COD
 export { createRelay, answer } from './relay.js';
 export { protect, relay } from './express.js';
 export { protectHook } from './fastify.js';
+export { createWebShieldClient, isAdvisoryAnswer, isEnforcedAnswer, webDeviceId, pseudonymizeRef, antiAtoWebSignals, leakedCredentialSignal, edgeWebSignals, edgeAsn } from './web.js';
+export { createContextRateLimiter } from './ratelimit.js';
+export { LLM_GUARDRAIL_LIMITS, looksLikePromptInjection, inspectLlmText, inspectLlmJson, evaluateMcpToolCall } from './llm-guardrails.js';
+export {
+  PRESENCE_RECEIPT_SCHEMA, isValidPresenceRef, isValidPresenceOperation, canonicalBase64Url, presencePayloadDigest, validPresenceOrigins,
+  validPresenceRegistration, buildPresenceAssertion, presenceReceiptMessage, verifyPresenceReceipt, presenceReceiptMatches, dbscSignalPairs, dbscWebSignals,
+} from './web-presence.js';

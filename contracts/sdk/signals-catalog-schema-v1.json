@@ -46,7 +46,7 @@
           },
           "supportedPlatforms": {
             "type": "array",
-            "items": { "type": "string", "enum": ["android", "ios"] },
+            "items": { "type": "string", "enum": ["android", "ios", "windows", "macos"] },
             "minItems": 1,
             "uniqueItems": true
           },

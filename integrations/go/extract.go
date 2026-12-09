@@ -25,6 +25,8 @@ var forwardedHeaders = map[string]struct{}{
 	"x-sentomaru-session": {}, "x-sentomaru-operation": {},
 	"signature": {}, "signature-input": {}, "x-sentomaru-signals": {},
 	"x-sentomaru-operation-id": {}, "x-sentomaru-tx-signature": {},
+	// #507: the coordinate the app declares, forwarded as received (byte for byte, it may be covered by the signature) and never logged.
+	"x-sentomaru-location": {},
 }
 
 // IsForwardedHeader reports whether a header name is on the allowlist.

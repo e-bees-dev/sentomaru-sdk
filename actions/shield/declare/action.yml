@@ -57,7 +57,7 @@ inputs:
   cli-version:
     description: CLI release used when the protect step did not run in this job
     required: false
-    default: 0.6.4
+    default: 0.6.5
   release-repository:
     required: false
     default: e-bees-dev/sentomaru-shield

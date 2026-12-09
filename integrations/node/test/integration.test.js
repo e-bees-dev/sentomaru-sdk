@@ -77,6 +77,23 @@ test('rota protegida: envelope fiel, caminho cru, corpo cru e decisão aplicada'
   assert.ok(!s.logger.lines.join('\n').includes('end-user-secret'));
 });
 
+test('#507: x-sentomaru-location vai à avaliação byte a byte (presente, ausente, malformado) e nunca ao log', async (t) => {
+  const s = await scenario(t, { build: (sentomaru, ran) => router(sentomaru, ran) });
+  const h = { ...PROOF, 'x-test-user': 'user-1' };
+  const declared = '{"latitude": -23.5505,"longitude":-46.6333 , "accuracy":12.0}';
+  const malformed = 'nao-e-json;;  ';
+  await s.call('/orders/1', { headers: { ...h, 'x-sentomaru-location': declared } });
+  await s.call('/orders/1', { headers: h });
+  await s.call('/orders/1', { headers: { ...h, 'x-sentomaru-location': malformed } });
+  const sent = s.mock.seen.map((r) => JSON.parse(r.body).request.headers);
+  assert.deepEqual(sent[0]['x-sentomaru-location'], [declared]);
+  assert.ok(!('x-sentomaru-location' in sent[1]), 'ausente: o adaptador não inventa');
+  // fetch tira o espaço das pontas do valor (RFC 9110); o resto segue igual, sem validar nem normalizar.
+  assert.deepEqual(sent[2]['x-sentomaru-location'], [malformed.trim()]);
+  const logs = s.logger.lines.join('\n');
+  assert.ok(!logs.includes('-23.5505') && !logs.includes('nao-e-json'), 'a coordenada nunca vai ao log');
+});
+
 test('rota protegida: sem sessão 403, deny 403, challenge 401, replay 409, queda 503', async (t) => {
   let next = { body: evaluation() };
   const s = await scenario(t, { mockHandler: () => next, build: (sentomaru, ran) => router(sentomaru, ran) });

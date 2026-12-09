@@ -14,6 +14,9 @@ namespace Sentomaru.Gateway.Verifier;
 /// </summary>
 public sealed record JwtOutcome(string Reason, CallerContextDto? Caller)
 {
+    /// <summary>The validated token's <c>sid</c>, when it is a string of at most 512; only the route's rate limit reads it.</summary>
+    public string? Session { get; init; }
+
     public bool Valid => Caller is not null;
 }
 
@@ -161,7 +164,9 @@ public sealed class JwtCallerValidator(JwtCallerSettings settings, JwksSource ke
         // answer would still fail on the result headers).
         if (subject is null || tenant is null || !CallerValue(subject) || !CallerValue(tenant)) return Refused("caller");
         // Same shape trusted-header hands to the pipeline; IsUsable (placeholders, empty) is decided there.
-        return new JwtOutcome("valid", new CallerContextDto { Subject = subject, Tenant = tenant });
+        var session = claims.TryGetProperty("sid", out var sid) && sid.ValueKind == JsonValueKind.String &&
+            sid.GetString() is { Length: > 0 and <= MaxCallerLength } value ? value : null;
+        return new JwtOutcome("valid", new CallerContextDto { Subject = subject, Tenant = tenant }) { Session = session };
     }
 
     private static JwtOutcome Refused(string reason) => new(reason, null);
@@ -231,6 +236,7 @@ public sealed class JwtCallerValidator(JwtCallerSettings settings, JwksSource ke
 public sealed class JwtCallerResolver : ISentomaruContextResolver
 {
     public const string Item = "Sentomaru.Gateway.Verifier.JwtCaller";
+    public const string SessionItem = "Sentomaru.Gateway.Verifier.JwtSession";
 
     public CallerContextDto ResolveContext(HttpContext context) =>
         context.Items.TryGetValue(Item, out var value) && value is CallerContextDto caller

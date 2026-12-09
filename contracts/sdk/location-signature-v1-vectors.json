@@ -1,0 +1,111 @@
+{
+ "description": "Issue #507: x-sentomaru-location coberto (opcional) pelo Signature-Input. Contrato: contracts/policy/geo-condition-v1.md. Verifique cada caso no instante `created`.",
+ "publicKeySpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiRiGWv9SMMbRP+fqLzv3bIhpyTmzot4N0eil6goC8Izd/20oQ6VafwJS97SGBuHUEknxyHw1tNGpsDf1YXWiig==",
+ "created": 4102444800,
+ "method": "POST",
+ "uri": "https://consumer.example/v1/org-a/app-a/hml/evaluations",
+ "bodyBase64": "eyJvcGVyYXRpb24iOiJwYXkifQ==",
+ "cases": [
+  {
+   "name": "signed",
+   "headers": {
+    "content-digest": "sha-256=:8tBcRkxqp43TX0UkVFPIuWDqR78jEi6jz3QzXgt0BiA=:",
+    "content-type": "application/json",
+    "x-sentomaru-profile": "sentomaru-p0",
+    "x-sentomaru-org": "org-a",
+    "x-sentomaru-app": "app-a",
+    "x-sentomaru-environment": "hml",
+    "x-sentomaru-session": "0c8a5d2e-7b14-4f39-a6d8-2e91c4b7f053",
+    "x-sentomaru-operation": "pay",
+    "x-sentomaru-location": "{\"latitude\":-23.5505,\"longitude\":-46.6333,\"accuracyMeters\":25}",
+    "Signature-Input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"content-type\" \"x-sentomaru-profile\" \"x-sentomaru-org\" \"x-sentomaru-app\" \"x-sentomaru-environment\" \"x-sentomaru-session\" \"x-sentomaru-operation\" \"x-sentomaru-location\");created=4102444800;keyid=\"5f0c1f0e-3b1a-4d6e-9a53-0d9b6f1a2c34\";alg=\"ecdsa-p256-sha256\";expires=4102444860;nonce=\"9d2b7a10-6f4e-4c2b-8a11-3e5c7d9f0b21\";tag=\"sentomaru-p0\"",
+    "Signature": "sig1=:1Wdf8v7HtXORQT9UzssU29g7xRZovShzZIMw/jE1ulKU8Yydea+wl5xnuhHL1Z7ndm8KOebmOKfPyO0PB9dSvw==:"
+   },
+   "signatureBase": "\"@method\": POST\n\"@target-uri\": https://consumer.example/v1/org-a/app-a/hml/evaluations\n\"content-digest\": sha-256=:8tBcRkxqp43TX0UkVFPIuWDqR78jEi6jz3QzXgt0BiA=:\n\"content-type\": application/json\n\"x-sentomaru-profile\": sentomaru-p0\n\"x-sentomaru-org\": org-a\n\"x-sentomaru-app\": app-a\n\"x-sentomaru-environment\": hml\n\"x-sentomaru-session\": 0c8a5d2e-7b14-4f39-a6d8-2e91c4b7f053\n\"x-sentomaru-operation\": pay\n\"x-sentomaru-location\": {\"latitude\":-23.5505,\"longitude\":-46.6333,\"accuracyMeters\":25}\n\"@signature-params\": (\"@method\" \"@target-uri\" \"content-digest\" \"content-type\" \"x-sentomaru-profile\" \"x-sentomaru-org\" \"x-sentomaru-app\" \"x-sentomaru-environment\" \"x-sentomaru-session\" \"x-sentomaru-operation\" \"x-sentomaru-location\");created=4102444800;keyid=\"5f0c1f0e-3b1a-4d6e-9a53-0d9b6f1a2c34\";alg=\"ecdsa-p256-sha256\";expires=4102444860;nonce=\"9d2b7a10-6f4e-4c2b-8a11-3e5c7d9f0b21\";tag=\"sentomaru-p0\"",
+   "expect": {
+    "status": 200,
+    "locationSigned": true
+   }
+  },
+  {
+   "name": "signed-with-operation-id",
+   "headers": {
+    "content-digest": "sha-256=:8tBcRkxqp43TX0UkVFPIuWDqR78jEi6jz3QzXgt0BiA=:",
+    "content-type": "application/json",
+    "x-sentomaru-profile": "sentomaru-p0",
+    "x-sentomaru-org": "org-a",
+    "x-sentomaru-app": "app-a",
+    "x-sentomaru-environment": "hml",
+    "x-sentomaru-session": "0c8a5d2e-7b14-4f39-a6d8-2e91c4b7f053",
+    "x-sentomaru-operation": "pay",
+    "x-sentomaru-operation-id": "op-0123456789abcdef",
+    "x-sentomaru-location": "{\"latitude\":-23.5505,\"longitude\":-46.6333,\"accuracyMeters\":25}",
+    "Signature-Input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"content-type\" \"x-sentomaru-profile\" \"x-sentomaru-org\" \"x-sentomaru-app\" \"x-sentomaru-environment\" \"x-sentomaru-session\" \"x-sentomaru-operation\" \"x-sentomaru-operation-id\" \"x-sentomaru-location\");created=4102444800;keyid=\"5f0c1f0e-3b1a-4d6e-9a53-0d9b6f1a2c34\";alg=\"ecdsa-p256-sha256\";expires=4102444860;nonce=\"9d2b7a10-6f4e-4c2b-8a11-3e5c7d9f0b21\";tag=\"sentomaru-p0\"",
+    "Signature": "sig1=:/pT9RuoaDBL6geBmUAH7x3oP+k+W4Zj3z3w9p17+OeP5EMyneFfi96I6aYHcXYmk7s6slBBVA7DP242esG+jFA==:"
+   },
+   "signatureBase": "\"@method\": POST\n\"@target-uri\": https://consumer.example/v1/org-a/app-a/hml/evaluations\n\"content-digest\": sha-256=:8tBcRkxqp43TX0UkVFPIuWDqR78jEi6jz3QzXgt0BiA=:\n\"content-type\": application/json\n\"x-sentomaru-profile\": sentomaru-p0\n\"x-sentomaru-org\": org-a\n\"x-sentomaru-app\": app-a\n\"x-sentomaru-environment\": hml\n\"x-sentomaru-session\": 0c8a5d2e-7b14-4f39-a6d8-2e91c4b7f053\n\"x-sentomaru-operation\": pay\n\"x-sentomaru-operation-id\": op-0123456789abcdef\n\"x-sentomaru-location\": {\"latitude\":-23.5505,\"longitude\":-46.6333,\"accuracyMeters\":25}\n\"@signature-params\": (\"@method\" \"@target-uri\" \"content-digest\" \"content-type\" \"x-sentomaru-profile\" \"x-sentomaru-org\" \"x-sentomaru-app\" \"x-sentomaru-environment\" \"x-sentomaru-session\" \"x-sentomaru-operation\" \"x-sentomaru-operation-id\" \"x-sentomaru-location\");created=4102444800;keyid=\"5f0c1f0e-3b1a-4d6e-9a53-0d9b6f1a2c34\";alg=\"ecdsa-p256-sha256\";expires=4102444860;nonce=\"9d2b7a10-6f4e-4c2b-8a11-3e5c7d9f0b21\";tag=\"sentomaru-p0\"",
+   "expect": {
+    "status": 200,
+    "locationSigned": true
+   }
+  },
+  {
+   "name": "unsigned",
+   "headers": {
+    "content-digest": "sha-256=:8tBcRkxqp43TX0UkVFPIuWDqR78jEi6jz3QzXgt0BiA=:",
+    "content-type": "application/json",
+    "x-sentomaru-profile": "sentomaru-p0",
+    "x-sentomaru-org": "org-a",
+    "x-sentomaru-app": "app-a",
+    "x-sentomaru-environment": "hml",
+    "x-sentomaru-session": "0c8a5d2e-7b14-4f39-a6d8-2e91c4b7f053",
+    "x-sentomaru-operation": "pay",
+    "Signature-Input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"content-type\" \"x-sentomaru-profile\" \"x-sentomaru-org\" \"x-sentomaru-app\" \"x-sentomaru-environment\" \"x-sentomaru-session\" \"x-sentomaru-operation\");created=4102444800;keyid=\"5f0c1f0e-3b1a-4d6e-9a53-0d9b6f1a2c34\";alg=\"ecdsa-p256-sha256\";expires=4102444860;nonce=\"9d2b7a10-6f4e-4c2b-8a11-3e5c7d9f0b21\";tag=\"sentomaru-p0\"",
+    "Signature": "sig1=:gbSXJ4bgxmc7ZdVC49wwKZf0TeP5hEEQI6n9gzawt+NBjRavhLLkMMR5TrYeYRZbVbPwz1QOGH8WGNzCXMG5qg==:",
+    "x-sentomaru-location": "{\"latitude\":-23.5505,\"longitude\":-46.6333,\"accuracyMeters\":25}"
+   },
+   "signatureBase": "\"@method\": POST\n\"@target-uri\": https://consumer.example/v1/org-a/app-a/hml/evaluations\n\"content-digest\": sha-256=:8tBcRkxqp43TX0UkVFPIuWDqR78jEi6jz3QzXgt0BiA=:\n\"content-type\": application/json\n\"x-sentomaru-profile\": sentomaru-p0\n\"x-sentomaru-org\": org-a\n\"x-sentomaru-app\": app-a\n\"x-sentomaru-environment\": hml\n\"x-sentomaru-session\": 0c8a5d2e-7b14-4f39-a6d8-2e91c4b7f053\n\"x-sentomaru-operation\": pay\n\"@signature-params\": (\"@method\" \"@target-uri\" \"content-digest\" \"content-type\" \"x-sentomaru-profile\" \"x-sentomaru-org\" \"x-sentomaru-app\" \"x-sentomaru-environment\" \"x-sentomaru-session\" \"x-sentomaru-operation\");created=4102444800;keyid=\"5f0c1f0e-3b1a-4d6e-9a53-0d9b6f1a2c34\";alg=\"ecdsa-p256-sha256\";expires=4102444860;nonce=\"9d2b7a10-6f4e-4c2b-8a11-3e5c7d9f0b21\";tag=\"sentomaru-p0\"",
+   "expect": {
+    "status": 200,
+    "locationSigned": false
+   }
+  },
+  {
+   "name": "signed-altered",
+   "headers": {
+    "content-digest": "sha-256=:8tBcRkxqp43TX0UkVFPIuWDqR78jEi6jz3QzXgt0BiA=:",
+    "content-type": "application/json",
+    "x-sentomaru-profile": "sentomaru-p0",
+    "x-sentomaru-org": "org-a",
+    "x-sentomaru-app": "app-a",
+    "x-sentomaru-environment": "hml",
+    "x-sentomaru-session": "0c8a5d2e-7b14-4f39-a6d8-2e91c4b7f053",
+    "x-sentomaru-operation": "pay",
+    "x-sentomaru-location": "{\"latitude\":40.7128,\"longitude\":-74.006,\"accuracyMeters\":10}",
+    "Signature-Input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"content-type\" \"x-sentomaru-profile\" \"x-sentomaru-org\" \"x-sentomaru-app\" \"x-sentomaru-environment\" \"x-sentomaru-session\" \"x-sentomaru-operation\" \"x-sentomaru-location\");created=4102444800;keyid=\"5f0c1f0e-3b1a-4d6e-9a53-0d9b6f1a2c34\";alg=\"ecdsa-p256-sha256\";expires=4102444860;nonce=\"9d2b7a10-6f4e-4c2b-8a11-3e5c7d9f0b21\";tag=\"sentomaru-p0\"",
+    "Signature": "sig1=:1Wdf8v7HtXORQT9UzssU29g7xRZovShzZIMw/jE1ulKU8Yydea+wl5xnuhHL1Z7ndm8KOebmOKfPyO0PB9dSvw==:"
+   },
+   "expect": {
+    "status": 401
+   }
+  },
+  {
+   "name": "signed-removed",
+   "headers": {
+    "content-digest": "sha-256=:8tBcRkxqp43TX0UkVFPIuWDqR78jEi6jz3QzXgt0BiA=:",
+    "content-type": "application/json",
+    "x-sentomaru-profile": "sentomaru-p0",
+    "x-sentomaru-org": "org-a",
+    "x-sentomaru-app": "app-a",
+    "x-sentomaru-environment": "hml",
+    "x-sentomaru-session": "0c8a5d2e-7b14-4f39-a6d8-2e91c4b7f053",
+    "x-sentomaru-operation": "pay",
+    "Signature-Input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"content-type\" \"x-sentomaru-profile\" \"x-sentomaru-org\" \"x-sentomaru-app\" \"x-sentomaru-environment\" \"x-sentomaru-session\" \"x-sentomaru-operation\" \"x-sentomaru-location\");created=4102444800;keyid=\"5f0c1f0e-3b1a-4d6e-9a53-0d9b6f1a2c34\";alg=\"ecdsa-p256-sha256\";expires=4102444860;nonce=\"9d2b7a10-6f4e-4c2b-8a11-3e5c7d9f0b21\";tag=\"sentomaru-p0\"",
+    "Signature": "sig1=:1Wdf8v7HtXORQT9UzssU29g7xRZovShzZIMw/jE1ulKU8Yydea+wl5xnuhHL1Z7ndm8KOebmOKfPyO0PB9dSvw==:"
+   },
+   "expect": {
+    "status": 401
+   }
+  }
+ ]
+}

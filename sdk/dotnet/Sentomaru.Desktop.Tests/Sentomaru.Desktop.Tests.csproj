@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- The calls under test use fakes that never block; cancellation plumbing is tested explicitly. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sentomaru.Desktop/Sentomaru.Desktop.csproj" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+  <!-- The lab probe's checks, run here with in-memory keys so its JSON shape is tested without Windows. -->
+  <ItemGroup>
+    <Compile Include="../../../ops/lab-desktop-tpm/ds2-probe/Probe.cs" Link="Probe.cs" />
+  </ItemGroup>
+</Project>

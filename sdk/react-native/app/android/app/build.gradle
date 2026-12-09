@@ -74,9 +74,9 @@ def enableProguardInReleaseBuilds = false
  */
 // Sem JSC: a versão dinâmica (`+`) não é reprodutível; este app é só Hermes.
 
-// Os AARs do SDK trazem metadados Kotlin 2.2; o Kotlin 1.9 fixado pelo RN 0.76 só os lê com esta flag (limitação conhecida). O KGP 2.x não convive com o plugin do RN 0.76 ("KotlinTopLevelExtension").
+// Os AARs do SDK trazem metadados Kotlin 2.2; o Kotlin 2.1 fixado pelo RN 0.83 só os lê com esta flag (limitação conhecida).
 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-    kotlinOptions.freeCompilerArgs += ["-Xskip-metadata-version-check"]
+    compilerOptions.freeCompilerArgs.add("-Xskip-metadata-version-check")
 }
 
 android {
@@ -97,8 +97,8 @@ android {
     }
     sourceSets {
         main {
-            // the module under test is compiled INTO this app (its own library build uses a newer AGP than the one React
-            // Native 0.76 pins, so the two cannot share a Gradle build): the Kotlin of sdk/react-native/android and the bridge core.
+            // the module under test is compiled INTO this app (its own library build uses another AGP than the one React
+            // Native 0.83 pins, so the two cannot share a Gradle build): the Kotlin of sdk/react-native/android and the bridge core.
             java.srcDirs += ["../../../android/src/main/kotlin", "../../../../hybrid-core/src/main/kotlin"]
         }
     }

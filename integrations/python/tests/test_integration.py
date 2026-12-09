@@ -134,6 +134,22 @@ class WsgiProtected(unittest.TestCase):
         self.assertNotIn("end-user-secret", seen["body"] + s.logger.text())
         self.assertNotIn("sid=1", seen["body"] + s.logger.text())
 
+    def test_location_header_reaches_the_evaluation_byte_for_byte_and_never_the_log(self):
+        # #507: presente, ausente e malformado; o adaptador não valida, não normaliza, não inventa e não registra.
+        s = WsgiScenario(self)
+        h = {**PROOF, "x-test-user": "user-1"}
+        declared = '{"latitude": -23.5505,"longitude":-46.6333 , "accuracy":12.0}'
+        malformed = "nao-e-json;;"
+        s.call("/orders/1", {**h, "x-sentomaru-location": declared})
+        s.call("/orders/1", h)
+        s.call("/orders/1", {**h, "x-sentomaru-location": malformed})
+        sent = [json.loads(r["body"])["request"]["headers"] for r in s.mock.seen]
+        self.assertEqual([declared], sent[0]["x-sentomaru-location"])
+        self.assertNotIn("x-sentomaru-location", sent[1])
+        self.assertEqual([malformed], sent[2]["x-sentomaru-location"])
+        self.assertNotIn("-23.5505", s.logger.text())
+        self.assertNotIn("nao-e-json", s.logger.text())
+
     def test_no_session_deny_challenge_replay_and_outage(self):
         s = WsgiScenario(self)
         h = {**PROOF, "x-test-user": "user-1"}

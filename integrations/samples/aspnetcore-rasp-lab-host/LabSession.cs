@@ -28,7 +28,12 @@ public sealed partial class LabSession(IOptionsMonitor<AuthenticationSchemeOptio
         var claims = new List<Claim> { new("sub", Subject), new("tenant", Tenant) };
         // The lab "IdP session id": one per app login (the app sends it on every call). It is the `sid` the session binding hashes.
         if (Request.Headers.TryGetValue(SessionHeader, out var sid) && SessionIdShape().IsMatch(sid.ToString()))
+        {
             claims.Add(new Claim("sid", sid.ToString()));
+            // Device matrix (#507): each app install is a new lab user, because the server limits installations per user.
+            if (Environment.GetEnvironmentVariable("Lab__SubjectPerSession") == "true")
+                claims[0] = new Claim("sub", $"{Subject}-{sid.ToString()[..8]}");
+        }
         if (Request.Headers.TryGetValue(AgeHeader, out var age))
         {
             if (!int.TryParse(age.ToString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,

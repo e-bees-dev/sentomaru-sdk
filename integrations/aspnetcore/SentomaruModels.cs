@@ -99,6 +99,15 @@ public sealed record EvaluationRequestDto
     [JsonPropertyName("externalTokenBindingHash")]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ExternalTokenBindingHash { get; init; }
+
+    /// <summary>
+    /// Contract v1.24 (Geo, contracts/policy/geo-condition-v1.md): optional ISO 3166-1 alpha-2 upper-case country code
+    /// resolved by the consumer backend (e.g. from CDN header <c>CF-IPCountry</c> or GeoIP). Evaluated in memory only
+    /// for <c>conditions.geo.countries</c> and never persisted. Omitted when null.
+    /// </summary>
+    [JsonPropertyName("clientCountry")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ClientCountry { get; init; }
 }
 
 /// <summary>E-06: registers the binding between a live grant and the hash of the user's IdP token (POST session-bindings).</summary>
@@ -451,6 +460,10 @@ public sealed record SentomaruClientResult<T>
     /// absent, negative or unreadable. Filled by the transaction key methods (another <see cref="ISentomaruClient"/> sets it with
     /// <c>with</c>); the controller base relays it to the app.</summary>
     public int? RetryAfterSeconds { get; init; }
+
+    /// <summary>4.40.0 (ExampleBackend#1837): type name of the exception the call ended in (for example <c>HttpRequestException</c>), <c>null</c> for
+    /// an answer, even a malformed one. Only the type name. Filled by the web session routes (key, nonce, proof, deletion).</summary>
+    public string? ExceptionType { get; init; }
 
     public static SentomaruClientResult<T> Success(T value, int statusCode = 200, bool isDegraded = false) =>
         new()

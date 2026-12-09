@@ -63,6 +63,18 @@ test('same native calls and results as the Capacitor facade, for every method', 
   }
 });
 
+// Geo: Cordova has no location collection. A position the app passes in `optional` reaches the native core as given (the core
+// covers it with the request signature on Android and iOS); without it, nothing is added and no earlier value is reused.
+test('sign passes x-sentomaru-location through, and adds none when the app omits it', async () => {
+  const { calls, sdk } = fake();
+  const request = { method: 'POST', targetUri: 'https://api.example.test/x', operation: 'op' };
+  const position = { 'x-sentomaru-location': '{"latitude":1,"longitude":2}' };
+  await sdk.sign({ ...request, optional: position });
+  await sdk.sign(request);
+  assert.deepEqual(calls[0].args.optional, position);
+  assert.equal(calls[1].args.optional, undefined);
+});
+
 test('body goes as Base64 and sealedLoad comes back as bytes', async () => {
   const { calls, sdk } = fake();
   await sdk.sign({ method: 'GET', targetUri: 'https://api.example.test/x', operation: 'op', body: new Uint8Array([0, 255, 16]) });

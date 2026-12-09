@@ -30,7 +30,9 @@ public final class EnvelopeBuilder {
         "x-sentomaru-profile", "x-sentomaru-org", "x-sentomaru-app", "x-sentomaru-environment",
         "x-sentomaru-session", "x-sentomaru-operation",
         "signature", "signature-input", "x-sentomaru-signals",
-        "x-sentomaru-operation-id", "x-sentomaru-tx-signature");
+        "x-sentomaru-operation-id", "x-sentomaru-tx-signature",
+        // #507: a coordenada que o app declara, repassada como chegou (byte a byte, pode estar coberta pela assinatura) e nunca registrada.
+        "x-sentomaru-location");
 
     // request-target: só caracteres que um cliente correto já envia codificados. Qualquer outro (espaço, não-ASCII, '\', '[', '|', '"',
     // '{', '#') é recusado em vez de normalizado: a prova foi assinada sobre uma forma só e a API não normaliza por nós.

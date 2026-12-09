@@ -38,9 +38,12 @@ public enum Profile {
     /// D-25: the transaction signature (a person was present at signing time), made with the transaction key.
     public static let txSignatureHeader = "x-sentomaru-tx-signature"
 
+    /// Geo: the position the app declares. Covered when sent: integrity in transit only, never proof of place.
+    public static let locationHeader = "x-sentomaru-location"
+
     /// Optional headers signed when present, after `components` and in this order (H3 signals, J-01f operation id, D-25
-    /// transaction signature).
-    public static let optionalHeaders: [String] = [signalsHeader, operationIdHeader, txSignatureHeader]
+    /// transaction signature, location).
+    public static let optionalHeaders: [String] = [signalsHeader, operationIdHeader, txSignatureHeader, locationHeader]
 
     /// The covered components for a request with these headers: `components` plus the optional ones present.
     public static func components(for headers: [String: String]) -> [String] {
