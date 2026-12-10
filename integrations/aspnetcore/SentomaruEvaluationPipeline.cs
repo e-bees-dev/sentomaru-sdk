@@ -427,7 +427,7 @@ public static class SentomaruEvaluationPipeline
                 {
                     ChallengeKind = value.Verdict == EvaluationVerdict.Challenge ? SentomaruChallengeKinds.Raw(value.ChallengeKind) : null
                 }
-                : new SentomaruObservation(result.StatusCode, result.ErrorCode, null, Guid.Empty);
+                : new SentomaruObservation(result.StatusCode, result.ErrorCode, null, Guid.Empty) { AttestationReason = result.AttestationReason };
 
     /// <summary>4.19.0: the body is read through the extractor's buffer (once per request, same 64 KiB limit); over the
     /// limit it is "unreadable", which picks the first rule's operation.</summary>

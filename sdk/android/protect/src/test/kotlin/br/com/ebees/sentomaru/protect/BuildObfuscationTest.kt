@@ -6,6 +6,8 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
@@ -339,10 +341,8 @@ class BuildObfuscationTest {
             assertEquals(normalized(without), normalized(with))
             assertEquals(listOf("build-obfuscation-sdk-not-renamed", "build-obfuscation-debuggable"),
                 warnings(with).filter { it.startsWith("build-obfuscation-") })
-            // Nothing to apply alone; the lab run takes no check-only control. G-03b3: an APK is protected now, and the
-            // check-only control keeps its `checked` status next to the runtime injection.
-            refused(6, "control-failed", "nothing to apply",
-                run("--input", input.path, "--profile", profile(section).path, "--out", work.resolve("real-alone").path, env = env))
+            // The lab run takes no check-only control. G-03b3: an APK is protected now, and the check-only control keeps
+            // its `checked` status next to the runtime injection. Alone, the control is a verification (cli 0.6.6, next test).
             val apkOut = work.resolve("real-apk")
             val apkRun = run("--input", apk.getValue("r8").path, "--profile", profile("$runtime,$section").path, "--out", apkOut.path, "--sign", "none", env = env)
             assertEquals(apkRun.third, 0, apkRun.first)
@@ -351,6 +351,70 @@ class BuildObfuscationTest {
         }
         refused(6, "control-failed", "build-obfuscation: not applicable by this build", run("--input", aab.getValue("r8").path,
             "--profile", profile("$runtime,$section").path, "--out", work.resolve("lab-run").path, "--lab-unregistered"))
+    }
+
+
+    // ---- ExampleBackend#1748 (cli 0.6.6): a profile whose controls all only check ends green, nothing applied
+
+    @Test fun aProfileOfCheckOnlyControlsIsAVerifiedRunWithNoOutputFile() {
+        FakeRegistry().use { registry ->
+            val env = mapOf("SENTOMARU_BUILDER_TOKEN" to "builder-token-fixture", "SENTOMARU_API" to registry.address.toString())
+            val input = aab.getValue("d8-debug")
+            val out = work.resolve("verified")
+            val result = run("--input", input.path, "--profile", profile(section).path, "--out", out.path, env = env)
+            assertEquals(result.third, 0, result.first)
+            val report = report(out)
+            assertEquals("verified", report.get("outcome").asString)
+            assertEquals("checked", control(out).get("status").asString)
+            assertEquals(0, control(out).getAsJsonArray("changes").size())
+            assertTrue(warnings(out).contains("nothing-applied"))
+            assertEquals(listOf("report.json"), out.list()!!.toList())                    // no artifact to sign or upload
+            assertTrue(report.getAsJsonObject("output").get("sha256").isJsonNull)
+            assertEquals("skipped", report.getAsJsonObject("signing").get("status").asString)
+            assertEquals("registered", report.getAsJsonObject("registration").get("status").asString)
+            // The run is registered as for any run: the input is the build (outputSha256 = inputSha256, unsigned).
+            val close = registry.calls.single { it.path.endsWith("/close") }.body
+            assertEquals("verified", close.get("result").asString)
+            assertEquals(close.get("inputSha256").asString, close.get("outputSha256").asString)
+            assertEquals(false, close.get("signed").asBoolean)
+        }
+        // A binary-changing profile keeps its output; the dry run of the check-only profile is the same verification, nothing registered.
+        val dryOut = work.resolve("verified-dry")
+        assertEquals(0, dry(aab.getValue("d8-debug"), dryOut).first)
+        assertEquals("verified", report(dryOut).get("outcome").asString)
+        assertEquals("checked", control(dryOut).get("status").asString)
+        val withRuntime = work.resolve("verified-runtime")
+        assertEquals(0, dry(aab.getValue("d8-debug"), withRuntime, "$runtime,$section").first)
+        assertFalse(report(withRuntime).has("outcome"))
+    }
+
+    @Test fun aVerifiedRunWhoseCloseFailedIsRegisteredAgainFromItsReportWithNoArtifact() {
+        FakeRegistry().use { registry ->
+            val env = mapOf("SENTOMARU_BUILDER_TOKEN" to "builder-token-fixture", "SENTOMARU_API" to registry.address.toString())
+            registry.close = 503 to """{"code":"store-unavailable"}"""
+            val out = work.resolve("verified-retry")
+            assertEquals(8, run("--input", aab.getValue("d8-debug").path, "--profile", profile(section).path, "--out", out.path, env = env).first)
+            assertEquals("not-registered", report(out).getAsJsonObject("registration").get("status").asString)
+            assertEquals("verified", report(out).getAsJsonObject("closing").get("result").asString)
+            registry.close = null
+            val again = run("register", "--report", out.resolve("report.json").path, env = env)
+            assertEquals(again.third, 0, again.first)
+            assertEquals("registered", report(out).getAsJsonObject("registration").get("status").asString)
+            assertEquals("verified", registry.calls.last().body.get("result").asString)
+        }
+    }
+
+    @Test fun anEmptyProfileOrAControlThisBuildDoesNotKnowStillFails() {
+        FakeRegistry().use { registry ->
+            val env = mapOf("SENTOMARU_BUILDER_TOKEN" to "builder-token-fixture", "SENTOMARU_API" to registry.address.toString())
+            val input = aab.getValue("d8-debug")
+            val empty = run("--input", input.path, "--profile", profile("").path, "--out", work.resolve("empty").path, env = env)
+            assertNotEquals(0, empty.first)
+            assertTrue(empty.third, empty.third.contains("\"code\""))
+            val unknown = run("--input", input.path, "--profile", profile(""""no-such-control":{"version":"1"}""").path,
+                "--out", work.resolve("unknown").path, env = env)
+            assertNotEquals(0, unknown.first)
+        }
     }
 
     // ---- the readers

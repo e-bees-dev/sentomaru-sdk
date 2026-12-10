@@ -61,7 +61,7 @@ inputs:
   cli-version:
     description: Release of the tools bundle (verify_sdk.py and the release key) in the distribution repository
     required: false
-    default: 0.6.5
+    default: 0.6.6
   release-repository:
     description: Public distribution repository of the tools (attestation identity)
     required: false

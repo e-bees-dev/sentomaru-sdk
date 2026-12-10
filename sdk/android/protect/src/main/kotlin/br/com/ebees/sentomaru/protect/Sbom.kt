@@ -35,6 +35,11 @@ object Sbom {
     const val MAX_COMPONENTS = 5000
     const val PLUGIN = "org.cyclonedx:cyclonedx-gradle-plugin:2.3.1"
 
+    /** Printed to stderr before Gradle runs: the plugin and its dependencies come from the network on a cold cache. */
+    const val NETWORK_NOTICE = "sbom-notice: network-required: Gradle resolves $PLUGIN and its dependencies from the " +
+        "Gradle Plugin Portal unless they are already in the Gradle cache; a runner without network " +
+        "access fails at this step. To skip the Gradle run, pass --gradle-bom with a CycloneDX SBOM your build already produced."
+
     const val USAGE = "usage: sentomaru sbom --project DIR --out FILE [--platform android|flutter] [--gradle-bom FILE] " +
         "[--pub-deps FILE] [--module :app] [--configuration releaseRuntimeClasspath]"
 
@@ -90,7 +95,7 @@ object Sbom {
             val target = File(o.getValue("--out"))
 
             val maven = o["--gradle-bom"]?.let { readJson(File(it), "--gradle-bom") }
-                ?: gradleBom(if (platform == "flutter") File(project, "android") else project, module, configuration)
+                ?: gradleBom(if (platform == "flutter") File(project, "android") else project, module, configuration, err)
             var pub = 0
             if (platform == "flutter") {
                 val deps = o["--pub-deps"]?.let { readJson(File(it), "--pub-deps") } ?: pubDeps(project)
@@ -136,13 +141,16 @@ object Sbom {
     }
 
     /** Runs the plugin through the init script; the output directory and the script are private and removed after. */
-    private fun gradleBom(gradleDir: File, module: String, configuration: String): JsonObject {
+    private fun gradleBom(gradleDir: File, module: String, configuration: String, err: (String) -> Unit): JsonObject {
         val wrapper = File(gradleDir, "gradlew")
         if (!wrapper.isFile) throw ProtectException(ErrorCode.USAGE, "no gradlew in ${if (gradleDir.name == "android") "<project>/android" else "--project"}")
         val work = Files.createTempDirectory("sentomaru-sbom-").toFile()
         try {
             val init = File(work, "sbom.init.gradle").apply { writeText(INIT_SCRIPT) }
             val dir = File(work, "out").apply { mkdirs() }
+            // The build has no offline mode here: say so before Gradle starts, so a runner without egress fails with the
+            // reason on screen (medida de 09/12/2026, atrito F3). Text only; the exit codes do not change.
+            err(NETWORK_NOTICE)
             // --rerun: the task inputs are only its options, so an old bom.json would otherwise be kept.
             val (code, _) = exec(listOf(wrapper.path, "--no-daemon", "--init-script", init.path, "$module:cyclonedxBom", "--rerun"), gradleDir,
                 mapOf("SENTOMARU_SBOM_MODULE" to module, "SENTOMARU_SBOM_CONFIGURATION" to configuration, "SENTOMARU_SBOM_DIR" to dir.path), false)

@@ -495,7 +495,12 @@ def run(args, today=None, retries=2, backoff=0.5):
     vuln = {"status": "pass", "components": len(packages), "withoutKnownPurl": unmatched, "findings": [], "excepted": []}
     report["checks"]["vulnerabilities"] = vuln
     if not packages and not unmatched:
-        fail(GateError("sbom-no-components", "the SBOM lists no components: nothing could be checked"))
+        fail(GateError("sbom-no-components",
+                       "the SBOM lists no components: nothing could be checked. An app with no dependency on the "
+                       "scanned configuration (a new project with only platform classes, for example) produces "
+                       "this; the gate never passes an empty SBOM. Check that the SBOM was generated over the "
+                       "configuration that ships (releaseRuntimeClasspath on Android); if the app really has no "
+                       "dependencies yet, run the gate again once it declares the first one"))
         vuln["status"] = "fail"
         return finish(report, errors)
     if unmatched:

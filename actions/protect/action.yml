@@ -140,8 +140,9 @@ runs:
         }
         if [[ -z "$DIST" ]]; then
           # No caller download. Untrusted bytes into a fresh directory; verify_cli.py below judges them.
-          DIST="$RUNNER_TEMP/sentomaru-dl-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$RANDOM"
-          derr="$RUNNER_TEMP/sentomaru-dl-$GITHUB_RUN_ID-$RANDOM.err"
+          # mktemp -u, not $RANDOM: two steps of one run drew the same $RANDOM (nightly of 10/12/2026, dest-exists). The path must not exist yet.
+          DIST="$(mktemp -u "$RUNNER_TEMP/sentomaru-dl-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-XXXXXXXXXX")"
+          derr="$(mktemp "$RUNNER_TEMP/sentomaru-dl-$GITHUB_RUN_ID-err-XXXXXXXXXX")"
           if ! python3 "$GITHUB_ACTION_PATH/../../tools/devsecops/download_cli.py" --version "$VERSION" \
             --repository "$RELEASE_REPOSITORY" --api-url "$RELEASE_API_URL" --dest "$DIST" > /dev/null 2> "$derr"; then
             fail_verify "$(tail -n 1 "$derr")"
@@ -154,8 +155,8 @@ runs:
           curl -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-amd64 -o "$COSIGN"
           chmod +x "$COSIGN"
         fi
-        dest="$RUNNER_TEMP/sentomaru-cli-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$RANDOM"
-        errors="$RUNNER_TEMP/sentomaru-verify-$GITHUB_RUN_ID-$RANDOM.err"
+        dest="$(mktemp -u "$RUNNER_TEMP/sentomaru-cli-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-XXXXXXXXXX")"
+        errors="$(mktemp "$RUNNER_TEMP/sentomaru-verify-$GITHUB_RUN_ID-err-XXXXXXXXXX")"
         if ! launcher=$(python3 "$GITHUB_ACTION_PATH/../../tools/devsecops/verify_cli.py" --dist "$DIST" --version "$VERSION" \
           --key "$KEY" --key-sha256 "$KEY_SHA256" --cosign "$COSIGN" --cosign-sha256 "$COSIGN_SHA256" --dest "$dest" \
           --expect-repository "$EXPECT_REPOSITORY" --expect-ref "$EXPECT_REF" --expect-workflow-path "$EXPECT_WORKFLOW_PATH" 2> "$errors"); then

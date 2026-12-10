@@ -8,7 +8,7 @@
       "thirdpartyapi": {
         "type": "Project",
         "dependencies": {
-          "Sentomaru.AspNetCore": "[4.44.1, )"
+          "Sentomaru.AspNetCore": "[4.45.0, )"
         }
       }
     }

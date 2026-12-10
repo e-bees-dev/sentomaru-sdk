@@ -132,7 +132,7 @@ inputs:
   cli-version:
     description: The CLI release to use (cli-v<version> of release-repository); the default is the one this Action release was tested with
     required: false
-    default: 0.6.5
+    default: 0.6.6
   release-repository:
     description: Public distribution repository of the CLI and the tools (attestation identity)
     required: false
@@ -149,8 +149,14 @@ inputs:
     default: build/sentomaru
 outputs:
   protected-file:
-    description: The protected artifact (unsigned in private mode, and in play mode without an upload key)
+    description: The protected artifact (unsigned in private mode, and in play mode without an upload key); empty when outcome is verified
     value: ${{ steps.protect.outputs.file }}
+  outcome:
+    description: >-
+      protected (the protect step wrote an artifact) | verified (every control of the profile only checks: nothing was applied,
+      protected-file is empty and the input app-file is the build that was registered; the Action then neither declares
+      nor attests: do that with your own build, as in signing private)
+    value: ${{ steps.protect.outputs.outcome }}
   build-id:
     description: Id of the build record in the Shield registry (empty in private mode until the declare action runs)
     value: ${{ steps.declare.outputs.build-id }}
@@ -444,9 +450,17 @@ runs:
           [[ -n "$BAO_AUDIENCE_IN" ]] && args+=(--openbao-audience "$BAO_AUDIENCE_IN")
         elif [[ -n "$KEY_SOURCE" ]]; then args+=(--sign keystore --keystore "$KEYSTORE" --key-alias "$KEY_ALIAS"); else args+=(--sign none); fi
         "$LAUNCHER" "${args[@]}" > /dev/null
-        file=$(find "$OUT/protect" -maxdepth 1 -type f \( -name '*.protected.apk' -o -name '*.protected.aab' \) | head -1)
-        [[ -n "$file" ]] || { echo "::error::sentomaru protect produced no artifact"; exit 1; }
-        echo "file=$file" >> "$GITHUB_OUTPUT"
+        # cli 0.6.6: a profile whose every control only checks ends exit 0 with `outcome: verified` and no output file.
+        # Nothing to sign, upload or attest then; the run is registered with the input as the build.
+        outcome=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("outcome") or "protected")' "$OUT/protect/report.json")
+        echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+        if [[ "$outcome" == verified ]]; then
+          echo "file=" >> "$GITHUB_OUTPUT"
+        else
+          file=$(find "$OUT/protect" -maxdepth 1 -type f \( -name '*.protected.apk' -o -name '*.protected.aab' \) | head -1)
+          [[ -n "$file" ]] || { echo "::error::sentomaru protect produced no artifact"; exit 1; }
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+        fi
         python3 -c 'import json,sys
         r = json.load(open(sys.argv[1])); reg = r.get("registration") or {}; o = r.get("output") or {}
         print("sentomaru protect: run", r.get("runId"), "registration", reg.get("status"), "output", o.get("sha256"), "signed", o.get("signed"))' "$OUT/protect/report.json"
@@ -475,7 +489,7 @@ runs:
 
     - name: Declare the build and send the SBOM
       id: declare
-      if: inputs.signing != 'private'
+      if: inputs.signing != 'private' && steps.protect.outputs.outcome != 'verified'
       shell: bash
       env:
         LAUNCHER: ${{ steps.cli.outputs.launcher }}
@@ -515,7 +529,7 @@ runs:
         } >> "$GITHUB_ENV"
 
     - name: Attest the artifact with the SBOM
-      if: inputs.attest == 'true'
+      if: inputs.attest == 'true' && steps.protect.outputs.outcome != 'verified'
       uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
       with:
         subject-path: ${{ steps.protect.outputs.file }}
@@ -528,6 +542,7 @@ runs:
         SCOPE: ${{ inputs.scope }}
         SIGNING: ${{ inputs.signing }}
         FILE: ${{ steps.protect.outputs.file }}
+        OUTCOME: ${{ steps.protect.outputs.outcome }}
         BUILD_ID: ${{ steps.declare.outputs.build-id }}
         PROFILE_SHA256: ${{ steps.profile.outputs.sha256 }}
         KEY_SOURCE: ${{ steps.inputs.outputs.key-source }}
@@ -535,17 +550,23 @@ runs:
         {
           echo "### Sentomaru Shield ($SCOPE)"
           echo
-          echo "- Artefato protegido: \`$(basename "${FILE:-}")\` (${SIGNING})"
-          echo "- Perfil aplicado: \`${PROFILE_SHA256:-}\`"
-          if [[ "$SIGNING" == private ]]; then
-            echo "- Falta: assinar e rodar \`e-bees-dev/sentomaru-shield/declare\` com o arquivo assinado"
+          if [[ "$OUTCOME" == verified ]]; then
+            echo "- **Nada foi aplicado: verificado.** Todos os controles do perfil só conferem (\`checked\`); o app-file de entrada é o build registrado, sem artefato de saída, sem assinatura e sem attestation desta Action."
+            echo "- Perfil conferido: \`${PROFILE_SHA256:-}\`"
+            echo "- Falta: declarar o seu build final com \`e-bees-dev/sentomaru-shield/declare\` (como em \`signing: private\`)"
           else
-            echo "- Build declarado no Shield: \`${BUILD_ID:-}\`"
-          fi
-          if [[ "$SIGNING" == transit ]]; then
-            echo "- Assinado pela chave Transit do seu OpenBao (a chave não saiu do cofre)"
-          fi
-          if [[ "$SIGNING" == play && -z "$KEY_SOURCE" ]]; then
-            echo "- Falta: assinar o AAB com a sua chave de upload antes de enviar à Play (a Play assina o que instala)"
+            echo "- Artefato protegido: \`$(basename "${FILE:-}")\` (${SIGNING})"
+            echo "- Perfil aplicado: \`${PROFILE_SHA256:-}\`"
+            if [[ "$SIGNING" == private ]]; then
+              echo "- Falta: assinar e rodar \`e-bees-dev/sentomaru-shield/declare\` com o arquivo assinado"
+            else
+              echo "- Build declarado no Shield: \`${BUILD_ID:-}\`"
+            fi
+            if [[ "$SIGNING" == transit ]]; then
+              echo "- Assinado pela chave Transit do seu OpenBao (a chave não saiu do cofre)"
+            fi
+            if [[ "$SIGNING" == play && -z "$KEY_SOURCE" ]]; then
+              echo "- Falta: assinar o AAB com a sua chave de upload antes de enviar à Play (a Play assina o que instala)"
+            fi
           fi
         } >> "$GITHUB_STEP_SUMMARY"

@@ -81,6 +81,18 @@ bool ok = SentomaruWebPresence.VerifyReceipt(receipt, publishedPem)
 - O verificador não lê o relógio nem sabe qual operação você esperava: a janela de `VerifiedAt` e `ReceiptMatches` são do consumidor.
 - Vetores compartilhados com o verificador do servidor: `contracts/web/web-presence-receipt-vectors-v1.json` (`WebPresenceReceiptVectorsTests`).
 
+## 4.45.0: motivo na observação e tipo na falha (só acréscimos, ExampleBackend#1837)
+- **`SentomaruObservation.AttestationReason`** (`init`, fora dos membros posicionais, então a desconstrução da 4.44.0 compila): o `attestationReason` de uma recusa que o Sentomaru respondeu na avaliação (por exemplo 422 `hardware-not-proven` com `app_id_mismatch`). Nulo em veredito (2xx) e em recusa sem motivo. Uma rota `[SentomaruIntegrity]` pode repassá-lo em `SentomaruApiError.AttestationReason`.
+- **`SentomaruClientResult<T>.ChallengeKind`** (`init`): na falha 401 `challenge-required` que o próprio Sentomaru respondeu, o tipo bruto de `SentomaruApiError.ChallengeKind` (token de 1 a 32 caracteres, conhecido ou não pelo adaptador). Nulo em qualquer outra falha, em corpo sem tipo e em sucesso.
+- **Por qual caminho chega o `app_update`:** pelo veredito 2xx `challenge` (a regra `appBuild` produz `challenge` na avaliação), lido em `EvaluationResponseDto.ChallengeKind` e devolvido ao app pelo filtro como 401 do próprio adaptador (4.44.0). O servidor Sentomaru não responde 401 `challenge-required` hoje (o 401 é do adaptador); `Failure.ChallengeKind` cobre o caso de ele responder, sem perder o tipo.
+- **Prova:** `ObservationReasonAndFailureKindTests`.
+
+## 4.44.2: o tempo decorrido também decide o `timeout` (correção)
+
+A 4.44.1 olhava só o cancelamento do prazo do avaliador. Quando o prazo do cliente disparava primeiro, o do avaliador podia
+faltar alguns milissegundos e a avaliação ainda voltava como `http_error`. Agora o tempo medido desde antes de armar o prazo
+também conta: passou do prazo, é `timeout`. Nada mais muda.
+
 ## 4.44.1: prazo da política web vencido conta como `timeout` (correção)
 
 O avaliador da política web e o cliente armam o mesmo prazo por chamada. Com o pool de threads disputado, o do cliente podia

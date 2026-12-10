@@ -34,7 +34,7 @@ O que ela não confere: se o agente segue as instruções. Quem protege é o por
 Tarefa: configurar o Sentomaru DevSecOps no CI deste repositório (app Android que gera AAB de release).
 Escopo do app no Sentomaru: {{org}}/{{app}}/{{env}}.
 
-Fontes (leia antes de escrever qualquer arquivo), no repositório público e-bees-dev/sentomaru-sdk, no SHA de main que o operador indicar (cli-v0.6.3 é a tag do repositório de origem; na medição de 29/11/2026 o público tinha um commit e nenhuma tag cli-v*, confira com git ls-remote --tags):
+Fontes (leia antes de escrever qualquer arquivo), no repositório público e-bees-dev/sentomaru-sdk, no SHA de main que o operador indicar (cli-v0.6.5 é a tag do repositório de origem e, desde 09/12/2026, também o release do público, em main c9555ac15; confira com git ls-remote --tags):
 - docs/devsecops/CLI_PIPELINE.md §1a, §2, §3, §3b, §3c e §5 (CLI verificada, perfil, CI, Action, portões, saídas)
 - docs/devsecops/GUIA_TERCEIRO.md, seção "Só pós-build (sem SDK)" (app sem o SDK)
 - contracts/devsecops/cli-v1.md e contracts/devsecops/cli-distribution-v1.md (contratos da CLI e da distribuição)
@@ -55,13 +55,13 @@ Faça, nesta ordem:
 2. Crie .github/workflows/sentomaru-protect.yml seguindo o bloco "github-actions" do guia, o caminho principal
    (docs/devsecops/CLI_PIPELINE.md §3 e §1a). Depois do build do AAB de release:
    - instale a CLI pelo bloco "install-release" do guia, salvo em .sentomaru/install-cli.sh: ele baixa o release
-     cli-v0.6.3 com curl do bucket S3 público
-     https://sentomaru-cli-releases-hml.s3.sa-east-1.amazonaws.com/cli/v0.6.3/ (sem token) e o confere com
+     cli-v0.6.5 com curl do bucket S3 público
+     https://sentomaru-cli-releases-hml.s3.sa-east-1.amazonaws.com/cli/v0.6.5/ (sem token) e o confere com
      verify_cli.py antes de extrair;
    - a chave pública de release fica no repositório em .sentomaru/release-key.pub, copiada de
      contracts/devsecops/keys/shield-cli-release-hml-g1.pub do repositório público; o pino da chave vai na variável
      SENTOMARU_RELEASE_KEY_SHA256 e chega por outro canal, que eu entrego: nunca o tire do mesmo download;
-   - confira os verificadores pelos pinos da versão 0.6.3: verify_cli.py
+   - confira os verificadores pelos pinos da versão 0.6.5: verify_cli.py
      443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b e verify_release.py
      66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2;
    - rode sentomaru protect com --dry-run e guarde report.json como artefato, inclusive quando falhar.
@@ -70,8 +70,8 @@ Faça, nesta ordem:
    marcador de e-bees-dev/sentomaru-sdk/actions/protect@<SHA-DO-RELEASE>; nunca use um SHA copiado de outro lugar. Com
    ela, mantenha expect-repository e-bees-dev/Sentomaru (o repositório que construiu e assinou o release, campo
    repository do statement; não é o repositório público de distribuição) e dry-run "true". O espelho no GitHub (o
-   release cli-v0.6.3 do repositório público, baixado pela Action com o GITHUB_TOKEN) ainda não está publicado: não
-   omita o download do bucket.
+   release cli-v0.6.5 do repositório público, baixado pela Action com o GITHUB_TOKEN) está publicado desde 09/12/2026,
+   mas o canal principal é o bucket: não omita o download do bucket.
 3. Crie .github/workflows/sentomaru-policy-gate.yml com os portões de política (docs/devsecops/CLI_PIPELINE.md §3c).
    Eles conferem o perfil, o SBOM CycloneDX (gerado pelo plugin org.cyclonedx.bom do Gradle) e as dependências
    vulneráveis. Enquanto a Action não estiver publicada, rode tools/devsecops/policy_gate.py da revisão do repositório
@@ -89,7 +89,7 @@ Regras:
   .sentomaru/policy-exceptions.json e não ligue nenhuma opção allow-*. Se o portão falhar, me mostre o motivo.
 - Não troque osv-api sem me perguntar. Com osv-api "true", os nomes e as versões das bibliotecas do app, inclusive as
   internas, vão para a API do OSV (docs/devsecops/CLI_PIPELINE.md §3c).
-- A execução real da CLI publicada (`cli-v0.6.3`) aceita AAB e APK; com APK `runtime-injection`, `ui-shield` e `asset-encryption` (`network-pinning` dá `control-failed`; na 0.6.2 e antes o `asset-encryption` em APK também dava), sem relatório de proteção e sem prova em aparelho. O runtime injetado só inicializa: não escreva que
+- A execução real da CLI publicada (`cli-v0.6.5`) aceita AAB e APK; com APK `runtime-injection`, `ui-shield` e `asset-encryption` (`network-pinning` dá `control-failed`; na 0.6.2 e antes o `asset-encryption` em APK também dava), sem relatório de proteção e sem prova em aparelho. O runtime injetado só inicializa: não escreva que
   o app passa a ter proteção em tempo de execução, anti-debug ou detecção de root.
 - A CLI confere só que o SDK ou o plugin está linkado. Quem recusa a chamada sem assinatura é o backend.
 

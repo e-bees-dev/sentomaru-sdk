@@ -99,7 +99,10 @@ internal sealed class SentomaruWebPolicyEvaluator(
             // 4.42.0 (w191): the ASN goes only to a v2 site (the client also drops it from a v1 call).
             if (asn is { } declaredAsn && site.AcceptEnforce) request = request with { Asn = declaredAsn };
 
-            using var timeout = new CancellationTokenSource(Math.Clamp(cfg.PolicyTimeoutMilliseconds, 100, 30_000));
+            var deadlineMs = Math.Clamp(cfg.PolicyTimeoutMilliseconds, 100, 30_000);
+            // 4.44.2: started BEFORE the deadline is armed, so it can never read less than the client's own deadline once that fired.
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            using var timeout = new CancellationTokenSource(deadlineMs);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
 
             var result = await site.Client.EvaluateWebAsync(
@@ -111,7 +114,8 @@ internal sealed class SentomaruWebPolicyEvaluator(
             {
                 // 4.44.1: the client arms its own per-call deadline at the same instant; on a starved thread pool its timer can fire
                 // first and come back as a 503 failure. Once this evaluator's deadline has passed, the outcome is a timeout either way.
-                if (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                // 4.44.2: the evaluator's timer can still be a few ms from firing when the client's has fired (CI, 10/12/2026); the elapsed time decides too.
+                if ((timeout.IsCancellationRequested || elapsed.ElapsedMilliseconds >= deadlineMs) && !cancellationToken.IsCancellationRequested)
                 {
                     telemetry.OnWebPolicy("timeout", operation, app);
                     return new WebPolicyEvaluationOutcome("timeout", 0, null, IsFailClosed(cfg, operation));

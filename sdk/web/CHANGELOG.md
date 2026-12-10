@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2
+
+Republicação da 1.0.1 com os módulos. A 1.0.1 foi para o npm em 10/12/2026 sem a pasta `dist/` (só `package.json`, `SRI.json`, `README.md` e os `.d.ts`): `dist/` não é versionada e o job `package` do `web-sdk-release.yml` empacotava sem o build. O TypeScript compilava, mas o import em tempo de execução não resolvia (relato do Onigashima em e-bees-dev/ExampleBackend#1759). **Não use a 1.0.1.**
+
+- Código idêntico ao da 1.0.1: o SRI de cada `.mjs` é o mesmo da 1.0.1.
+- O job `package` roda `node scripts/build.mjs --check` antes do `npm pack` e confere o tarball com `ops/ci/check_npm_tarball.py`: falha se faltar qualquer arquivo de `files`, `main`, `types` ou `exports`.
+- `typesVersions` para os subcaminhos `session`, `adapters`, `presence` e `dom-guard`: um projeto com `moduleResolution: node` (clássico), que não lê `exports`, encontra os tipos sem mapear `paths` no `tsconfig`.
+
 ## 1.0.1
 
 `publishConfig.provenance` passa a `false`, igual ao `--provenance=false` do `web-sdk-release.yml` (runner próprio; o pacote publicado não leva atestado de proveniência). O interceptor Angular passa a ser testado também com o `rxjs` real (devDependency da raiz; o pacote segue sem dependência), e há um workflow manual `web-sdk-browsers` para Chromium, Firefox e WebKit (#637).

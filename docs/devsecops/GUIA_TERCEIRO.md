@@ -29,10 +29,11 @@ executado nesse repositório.
   `SentomaruUrlConnection.send` e o Dio com `addSentomaru`. Um `url.openConnection()` direto, outro cliente HTTP,
   WebView e Cronet não são. A CLI confere só que o SDK ou o plugin está linkado no app, não que a linha foi chamada
   com as rotas certas (aviso `network-signing-install-line`). Quem recusa uma chamada sem assinatura é o backend.
-- **A execução real da CLI publicada (`cli-v0.6.3`) aceita AAB e APK.** Com APK: `runtime-injection`, `ui-shield` e
+- **A execução real da CLI publicada (`cli-v0.6.5`, de 09/12/2026) aceita AAB e APK.** Com APK: `runtime-injection`, `ui-shield` e
   `asset-encryption`; `network-pinning` dá `control-failed`; o relatório de proteção só cobre AAB. Um APK de
   laboratório protegido com `asset-encryption` foi instalado e lido em aparelho Android em 21/11/2026 (prova aprovada
-  com a CLI 0.6.3, evidência por tamanho lido, não por hash). Versões anteriores: [histórico do estado da CLI](CLI_PIPELINE_HISTORICO.md).
+  com a CLI 0.6.3, evidência por tamanho lido, não por hash). A 0.6.5 não foi provada em aparelho: o dono dispensou
+  essa prova em 08/12/2026. Versões anteriores: [histórico do estado da CLI](CLI_PIPELINE_HISTORICO.md).
 - **O registro da build é declaração.** O Sentomaru não vê o binário: os digests e o `signed` da corrida são o que a
   CLI declarou com a credencial `shield-builder`.
 
@@ -84,6 +85,19 @@ chave de release, a credencial `shield-builder` e o endereço da API (seção 1)
 SDK. O portão de política confere o perfil, o SBOM e as dependências vulneráveis conhecidas
 ([CLI_PIPELINE §3c](CLI_PIPELINE.md#3c-portões-de-política-g-02)). **Não há extração de SBOM a partir de um APK pronto:**
 quem entrega só o binário, sem o projeto Gradle, tem a primeira etapa e não tem esta.
+
+**Dois jeitos de gerar o SBOM, com o mesmo resultado.** (a) O plugin no `build.gradle.kts`, como abaixo: fica versionado no seu
+repositório. (b) `sentomaru sbom --project . --out bom.json`, a partir da `cli-v0.6.4`: não pede edição do Gradle; a CLI aplica o mesmo
+plugin `2.3.1` por um init script. **Nos dois, o Gradle baixa o plugin na primeira vez** (portal de plugins do Gradle). O `sentomaru
+sbom` não tem modo offline: num runner sem saída de rede ele falha nesse passo (saída 3, `gradle cyclonedxBom exited ...`), a menos que
+o cache do Gradle já tenha o `org.cyclonedx:cyclonedx-gradle-plugin:2.3.1` e as dependências dele, ou que você passe um SBOM já gerado
+com `--gradle-bom`. A partir da versão seguinte à 0.6.5 a CLI imprime o aviso `sbom-notice: network-required` no stderr antes de chamar o Gradle.
+
+**App novo, sem dependências, reprova o portão.** Um app que só usa classes da plataforma gera um SBOM com 0 componentes, e o portão
+sai 4 (`sbom-no-components`), mesmo com perfil e SBOM válidos: SBOM vazio nunca é aprovado, porque nada foi conferido, e não há opção
+para aprová-lo. Não é erro de configuração. Confira se o SBOM cobre
+`releaseRuntimeClasspath`; se o app não tem mesmo dependência, o portão passa quando a primeira entrar (o modelo do Android Studio já
+traz `androidx`).
 
 Configuração medida em 29/11/2026 (plugin `2.3.1`, Gradle 8.14, AGP 8.9.1), no `build.gradle.kts` do módulo do app:
 

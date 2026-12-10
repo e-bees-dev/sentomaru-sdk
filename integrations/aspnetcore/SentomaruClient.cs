@@ -106,8 +106,8 @@ public sealed class SentomaruClient : ISentomaruClient
                 return SentomaruClientResult<EnrollmentResponseDto>.Success(value, (int)response.StatusCode);
             }
 
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<EnrollmentResponseDto>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<EnrollmentResponseDto>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex))
         {
@@ -138,8 +138,8 @@ public sealed class SentomaruClient : ISentomaruClient
                 return SentomaruClientResult<SessionRenewalResponseDto>.Success(value, (int)response.StatusCode);
             }
 
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<SessionRenewalResponseDto>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<SessionRenewalResponseDto>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex))
         {
@@ -180,8 +180,8 @@ public sealed class SentomaruClient : ISentomaruClient
                 return SentomaruClientResult<T>.Success(value, (int)response.StatusCode);
             }
 
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<T>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<T>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex))
         {
@@ -224,8 +224,8 @@ public sealed class SentomaruClient : ISentomaruClient
                 return SentomaruClientResult<T>.Success(value, (int)response.StatusCode);
             }
 
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<T>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<T>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex))
         {
@@ -283,8 +283,8 @@ public sealed class SentomaruClient : ISentomaruClient
             using var response = await PostJsonStrictAsync(path, envelope, cancellationToken,
                 endpoint == "transaction-keys" ? _options.EnrollmentDeadline : null);
             if (response.IsSuccessStatusCode) return await success(response);
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<T>.Failure((int)response.StatusCode, code, reason) with { RetryAfterSeconds = RetryAfter(response) };
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<T>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind) with { RetryAfterSeconds = RetryAfter(response) };
         }
         catch (Exception ex) when (IsTransientException(ex))
         {
@@ -325,8 +325,8 @@ public sealed class SentomaruClient : ISentomaruClient
                     : SentomaruClientResult<FraudEvaluationResponseDto>.Success(value, (int)response.StatusCode);
             }
 
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<FraudEvaluationResponseDto>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<FraudEvaluationResponseDto>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
         {
@@ -357,8 +357,8 @@ public sealed class SentomaruClient : ISentomaruClient
                     : SentomaruClientResult<FraudOutcomeBatchResponseDto>.Success(value, (int)response.StatusCode);
             }
 
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<FraudOutcomeBatchResponseDto>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<FraudOutcomeBatchResponseDto>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
         {
@@ -424,8 +424,8 @@ public sealed class SentomaruClient : ISentomaruClient
                 return SentomaruClientResult<WebPresenceRegistrationResponseDto>.Failure(422, "web-presence-registration-refused");
             }
 
-            var (errorCode, errorReason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<WebPresenceRegistrationResponseDto>.Failure((int)response.StatusCode, errorCode, errorReason);
+            var (errorCode, errorReason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<WebPresenceRegistrationResponseDto>.Failure((int)response.StatusCode, errorCode, errorReason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
         {
@@ -469,8 +469,8 @@ public sealed class SentomaruClient : ISentomaruClient
                 return SentomaruClientResult<int>.Failure(502, "invalid-response", message: "Upstream web/presence-credentials missing required contract fields");
             }
 
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<int>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<int>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
         {
@@ -518,8 +518,8 @@ public sealed class SentomaruClient : ISentomaruClient
                     : SentomaruClientResult<WebEvaluationResponseDto>.Success(value, (int)response.StatusCode);
             }
 
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<WebEvaluationResponseDto>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<WebEvaluationResponseDto>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
         {
@@ -622,8 +622,8 @@ public sealed class SentomaruClient : ISentomaruClient
         {
             using var response = await SendAsync(HttpMethod.Delete, path, null, timeout ?? _options.Timeout, cancellationToken);
             if (response.IsSuccessStatusCode) return SentomaruClientResult<bool>.Success(true, (int)response.StatusCode);
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
         {
@@ -654,8 +654,8 @@ public sealed class SentomaruClient : ISentomaruClient
                     : SentomaruClientResult<TResponse>.Success(value, (int)response.StatusCode);
             }
 
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<TResponse>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<TResponse>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
         {
@@ -680,8 +680,8 @@ public sealed class SentomaruClient : ISentomaruClient
         {
             using var response = await PostJsonStrictAsync(path, heartbeat, cancellationToken);
             if (response.IsSuccessStatusCode) return SentomaruClientResult<bool>.Success(true, (int)response.StatusCode);
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex) && !cancellationToken.IsCancellationRequested)
         {
@@ -715,8 +715,8 @@ public sealed class SentomaruClient : ISentomaruClient
 
             // The client never fabricates an allow: outages are reported as failures and only the filter may apply
             // FailOpen (Development only, after a proof was presented).
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<EvaluationResponseDto>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<EvaluationResponseDto>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (IsTransientException(ex))
         {
@@ -767,8 +767,8 @@ public sealed class SentomaruClient : ISentomaruClient
         {
             using var response = await SendAsync(HttpMethod.Delete, path, null, _options.Timeout, cancellationToken);
             if (response.IsSuccessStatusCode) return SentomaruClientResult<bool>.Success(true, (int)response.StatusCode);
-            var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, reason);
+            var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -785,8 +785,8 @@ public sealed class SentomaruClient : ISentomaruClient
         {
             using var response = await SendAsync(HttpMethod.Post, path, null, _options.Timeout, cancellationToken);
             if (response.IsSuccessStatusCode) return SentomaruClientResult<bool>.Success(true, (int)response.StatusCode);
-            var (code, attestationReason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, attestationReason);
+            var (code, attestationReason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, attestationReason, challengeKind: challengeKind);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -830,8 +830,8 @@ public sealed class SentomaruClient : ISentomaruClient
                 return SentomaruClientResult<bool>.Success(true, (int)response.StatusCode);
             }
 
-            var (code, attestationReason) = await ParseErrorAsync(response, cancellationToken);
-            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, attestationReason);
+            var (code, attestationReason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+            return SentomaruClientResult<bool>.Failure((int)response.StatusCode, code, attestationReason, challengeKind: challengeKind);
         }
         catch (Exception ex)
         {
@@ -854,11 +854,11 @@ public sealed class SentomaruClient : ISentomaruClient
             return SentomaruClientResult<T>.Success(value, (int)response.StatusCode);
         }
 
-        var (code, reason) = await ParseErrorAsync(response, cancellationToken);
-        return SentomaruClientResult<T>.Failure((int)response.StatusCode, code, reason);
+        var (code, reason, challengeKind) = await ParseErrorAsync(response, cancellationToken);
+        return SentomaruClientResult<T>.Failure((int)response.StatusCode, code, reason, challengeKind: challengeKind);
     }
 
-    private static async Task<(string Code, string? Reason)> ParseErrorAsync(
+    private static async Task<(string Code, string? Reason, string? ChallengeKind)> ParseErrorAsync(
         HttpResponseMessage response,
         CancellationToken cancellationToken)
     {
@@ -867,7 +867,10 @@ public sealed class SentomaruClient : ISentomaruClient
             var error = await response.Content.ReadFromJsonAsync<SentomaruApiError>(JsonOptions, cancellationToken);
             if (error is not null && !string.IsNullOrWhiteSpace(error.Code))
             {
-                return (error.Code, error.AttestationReason);
+                // 4.45.0: the kind of a 401 challenge-required that Sentomaru itself answered, the same guard as the app-facing body.
+                var kind = response.StatusCode == System.Net.HttpStatusCode.Unauthorized && error.Code == "challenge-required"
+                    ? SentomaruChallengeKinds.Raw(error.ChallengeKind) : null;
+                return (error.Code, error.AttestationReason, kind);
             }
         }
         catch
@@ -886,7 +889,7 @@ public sealed class SentomaruClient : ISentomaruClient
             System.Net.HttpStatusCode.TooManyRequests => "rate-limited",
             System.Net.HttpStatusCode.ServiceUnavailable => "store-unavailable",
             _ => "internal-error"
-        }, null);
+        }, null, null);
     }
 
     private async Task<HttpResponseMessage> PostJsonStrictAsync<T>(

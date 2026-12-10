@@ -96,7 +96,7 @@ sentomaru policy study (--scope <org>/<app>/<env> --operations <op,op,...> --sen
   conferência do direito (403 `module-*` → `entitlement-denied`; credencial de outro escopo → `scope-mismatch`;
   credencial recusada ou de outro tipo → `credential-missing`; API inacessível, 429 ou 5xx → `registry-unavailable`).
   Ao fim **fecha** em `POST …/runs/{runId}/close` com o resultado: `protected` (digests de entrada e saída, `signed`,
-  `signingCertSha256`) ou `failed` (o código do erro e, se a entrada já foi lida, o digest dela). O fechamento **não**
+  `signingCertSha256`), `verified` (0.6.6: nada aplicado, saída = entrada, sem assinatura) ou `failed` (o código do erro e, se a entrada já foi lida, o digest dela). O fechamento **não**
   passa pela porta do módulo: uma corrida admitida pelo direito sempre registra o resultado (só quem abriu fecha). O
   `buildId` do relatório é o `runId`. Uma corrida fechada é imutável (nem apagada); reabrir ou refechar com a mesma
   declaração é idempotente. Uma corrida aberta há mais de 24 h é fechada como `failed`/`run-expired`, de forma
@@ -112,8 +112,9 @@ sentomaru policy study (--scope <org>/<app>/<env> --operations <op,op,...> --sen
   desligado. Parâmetro de cursor inválido ou `limit` fora da faixa: 400 `run-query` (um `limit` que não é inteiro recebe o 400 do próprio framework). As linhas são declaração de quem tem a credencial, como acima.
 - **Refazer o registro:** se o fechamento falhar (`register-failed`, `registry-unavailable`), o relatório guarda o
   fechamento em `closing` e `sentomaru protect register --report <report.json>` o reenvia (mesma credencial e API);
-  antes, confere o escopo e o `runId` do relatório, aceita só as chaves de um fechamento `protected` e exige que o
-  único `*.protected.aab` ao lado do relatório tenha o SHA-256 declarado. O relatório é atualizado no lugar, e só os
+  antes, confere o escopo e o `runId` do relatório, aceita só as chaves de um fechamento `protected` ou `verified`; no `protected` exige que o
+  único `*.protected.aab` ao lado do relatório tenha o SHA-256 declarado, no `verified` (sem artefato) exige `outputSha256` igual a
+  `inputSha256` e `signed: false`. O relatório é atualizado no lugar, e só os
   erros de registro (`register-failed`, `registry-unavailable`) saem de `errors`.
 - **`--dry-run`:** valida entrada, perfil e compatibilidade e calcula tudo o que mudaria; grava só o relatório
   (`output.sha256` e as medições ficam `null`); **não faz chamada de rede** (sem direito, registro, assinatura nem
@@ -266,7 +267,7 @@ etapa `inject` → `instrument` → `harden`, e dentro da etapa por `order`; dep
 | `dex-obfuscation` | D-21a (onda 2) | harden / 30 | ofuscação de DEX | — |
 | `network-pinning` | D-07 (onda 2; seção do perfil fechada na D-07a) | harden / 40 | `network_security_config` com pinos SHA-256 do SPKI, pino de backup e expiração, gerado como recurso XML do módulo `base` e ligado no `<application>`; com o SDK no app, uma meta-data com os hosts fixados (ver [`network-pinning`](#network-pinning-d-07)). No código da CLI (`Controls.all`) desde a D-07f, depois da prova em aparelho e emulador (D-07e/C-03b); está na release `cli-v0.5.0` (publicada em 30/10/2026) (da D-07b à D-07e, só com `SENTOMARU_LAB=1`) | — |
 | `ui-shield` | G-10 (HU-05, onda épicos; seção do perfil fechada na G-10a) | harden / 50 | **só o manifesto**: três `meta-data` no provider de inicialização do `runtime-injection` (`UI_SHIELD_MODE`, `UI_SHIELD_ACTIVITIES`, `UI_SHIELD_HIDE_OVERLAY`) e, se o perfil pede e o app não declara, `<uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>` antes de `<application>`. O DEX do app não é reescrito; quem protege as telas é o runtime injetado (ver [`ui-shield`](#ui-shield-g-10)). Está em `Controls.all` desde a G-10c (código da CLI 0.6.0; entra na release `cli-v0.6.0`, a publicar), sem depender do gate; `controls --json` o lista por último. Ainda não tem linha no relatório de proteção (BPR/D-16): a corrida registrada com ele aplicado não gera relatório até essa linha existir | `runtime-injection` (ausente → `control-prerequisite`) |
-| `device-signals` | 20/11/2026 (seção do perfil fechada) | harden / 60 | **só o manifesto**: uma `meta-data` (`br.com.ebees.sentomaru.runtime.DEVICE_SIGNALS`) no provider de inicialização do `runtime-injection`, com os ids dos sinais opcionais da D-05 que o perfil nomeia (de `debugger_attached`, `app_debuggable`, `dev_settings_enabled`, `root_artifacts`, `emulator_indicated`, `hook_framework_java`; 1 a 6, sem repetição). **O runtime injetado não coleta nem envia nada**; quem lê a lista é o SDK, se o app o linkar (`SentomaruDeviceSignals.fromManifest`), e o app anexa o snapshot à requisição. Está em `Controls.all` desde o código da CLI 0.6.4 (decidido em 23/11/2026; a `cli-v0.6.4` está preparada e **não publicada**); `controls --json` o lista por último, sem depender do gate. Sem prova em aparelho do fluxo inteiro; um aviso `device-signals-needs-sdk` em toda corrida. Tem linha no relatório de proteção desde o gerador 1.0.19 (a lista de detectores está no manifesto; não diz que o app coleta nem que um sinal é confiável); toda corrida da build 0.6.4 é `cli-build-unknown` no relatório até a release | `runtime-injection` (ausente → `control-prerequisite`) |
+| `device-signals` | 20/11/2026 (seção do perfil fechada) | harden / 60 | **só o manifesto**: uma `meta-data` (`br.com.ebees.sentomaru.runtime.DEVICE_SIGNALS`) no provider de inicialização do `runtime-injection`, com os ids dos sinais opcionais da D-05 que o perfil nomeia (de `debugger_attached`, `app_debuggable`, `dev_settings_enabled`, `root_artifacts`, `emulator_indicated`, `hook_framework_java`; 1 a 6, sem repetição). **O runtime injetado não coleta nem envia nada**; quem lê a lista é o SDK, se o app o linkar (`SentomaruDeviceSignals.fromManifest`), e o app anexa o snapshot à requisição. Está em `Controls.all` desde a `cli-v0.6.4` (decidido em 23/11/2026; publicada em 01/12/2026; segue na `cli-v0.6.5`); `controls --json` o lista por último, sem depender do gate. Sem prova em aparelho do fluxo inteiro; um aviso `device-signals-needs-sdk` em toda corrida. Tem linha no relatório de proteção desde o gerador 1.0.19 (a lista de detectores está no manifesto; não diz que o app coleta nem que um sinal é confiável); toda corrida da build 0.6.4 é `cli-build-unknown` no relatório até a release | `runtime-injection` (ausente → `control-prerequisite`) |
 
 **O que `network-signing` afirma (aceito pelo dono, 17/10/2026):** só que o SDK ou o plugin de assinatura está
 linkado no app. A CLI **não afirma** que o app chama a linha de instalação, nem com quais rotas: isso não aparece no
@@ -504,7 +505,7 @@ sem mudar a versão do controle (o valor já existe).
 | campo desconhecido na seção | 4 | `profile-format` | `build-obfuscation.<campo>` |
 | `version` que esta CLI não tem | 4 | `control-version-unsupported` | `build-obfuscation <versão>` |
 | APK de entrada com `network-pinning` (execução real) | 6 | `control-failed` | o controle só edita AAB (precisa da tabela de recursos do AAB; no APK seria o `resources.arsc`, não feito); `runtime-injection` e `ui-shield` editam APK desde a 0.6.2, `asset-encryption` desde a 0.6.3 (publicada em 21/11/2026) |
-| execução real só com `build-obfuscation` (nada a aplicar) | 6 | `control-failed` | `nothing to apply` |
+| execução real só com controles que apenas conferem (`build-obfuscation`, `network-signing`) | 0 | — | até a 0.6.5: 6, `control-failed`, `nothing to apply`; a partir da 0.6.6 é uma verificação (seção "Perfil só com controles que conferem"). Perfil **sem** controle continua 6, `nothing to apply` |
 | execução de laboratório (`--lab-unregistered`) com a seção | 6 | `control-failed` | `build-obfuscation: not applicable by this build` (como a `network-signing`) |
 | `sdkProbeRenamed` = `false` | 0 | — | aviso `build-obfuscation-sdk-not-renamed` |
 | `dartObfuscated` = `false` | 0 | — | aviso `build-obfuscation-dart-not-obfuscated` |
@@ -921,6 +922,31 @@ da D-08d, `build-obfuscation`), na execução real e no `--dry-run`. `cli.runtim
 vocabulário fechado por controle (lista em `controls --json`). O relatório nunca contém segredos, chaves, tokens nem
 conteúdo do app além dos nomes e digests listados.
 
+### Perfil só com controles que conferem (0.6.6)
+
+A partir da **0.6.6** (preparada em 10/12/2026, não publicada), uma execução cujos controles **todos** só conferem
+(`build-obfuscation`, `network-signing`: `changesBinary = false`) termina com saída **0**, em vez de `control-failed`
+`nothing to apply` (saída 6, até a 0.6.5). É uma **verificação**: nada é aplicado.
+
+- `report.json` ganha `"outcome": "verified"` (campo aditivo; ausente quando o binário muda, como sempre), cada controle sai
+  `checked` com `changes: []`, `output` fica com `sha256`, `signed` e `signingCertSha256` nulos, `signing.status` é `skipped` e
+  o aviso `nothing-applied` diz que não há artefato de saída. `<out>/` recebe só o `report.json`: não há `*.protected.*` para
+  assinar nem enviar. `--sign` diferente de `none` não é usado (aviso `check-only-not-signed`).
+- **Registro como em qualquer execução real:** a corrida é aberta e fechada na API. O fechamento usa `result: verified` (migração 0302) com
+  `outputSha256` **igual** a `inputSha256` e `signed: false`: **o artefato de entrada é o build registrado**. A API recusa o
+  `verified` (400 `run-format`) se o `outputSha256` difere do `inputSha256`, se `signed` não é `false` ou se há certificado, e o
+  recusa (422 `run-not-verifiable`) quando o perfil guardado no servidor para aquele `profileId`/`profileSha256` planeja um controle
+  que muda o binário (um perfil que só existe como arquivo do repositório do cliente o servidor não conhece: vale o declarado, como
+  em todo o resto da corrida, ver 0034). Tudo o que conta build protegido segue contando só `protected`: a medição
+  `devsecops.pipelines`, o resumo do Console, a prontidão, a elegibilidade do selo e o uso; o Console lista a corrida como
+  "Verificada (nada aplicado)". A falha de registro segue o contrato (`registry-unavailable`, `register-failed`,
+  `protect register` refaz o fechamento).
+- `--dry-run` do mesmo perfil dá a mesma verificação (`outcome: verified`, controles `checked`) e nada é registrado.
+- Continuam saindo 6: perfil **sem controle** (`nothing to apply`) e qualquer controle que o build não conhece (`control-not-available`,
+  saída 4, como antes); a execução de laboratório (`--lab-unregistered`) continua recusando o controle que só confere
+  (`not applicable by this build`).
+- O relatório de proteção (`protection-report-v1`) é de um artefato produzido: uma corrida `verified` não gera esse relatório.
+
 **Proveniência da corrida (D-16d):** a CLI não assina o relatório nem monta proveniência; depois de uma corrida
 registrada, o CI do cliente monta o statement `protect-run/v1` com the vendor's protect provenance tool e o assina
 com a chave dele ([protect-run-provenance-v1.md](protect-run-provenance-v1.md)); o relatório de proteção da corrida é o
@@ -1046,6 +1072,8 @@ sentomaru profile fetch --scope ORG/APP/ENV --id ID --out FILE
 
 ## `sentomaru ci login` (plano 41, acréscimo; não é parte de `protect`)
 
+Publicado na `cli-v0.6.5` (09/12/2026), com o código de pareamento; a `cli-v0.6.4` não tem este comando.
+
 ```text
 sentomaru ci login --scope ORG/APP/ENV [--pair CÓDIGO]      # o código, de preferência, em SENTOMARU_CI_PAIR
 ```
@@ -1088,7 +1116,7 @@ para os comandos seguintes do job. Endereço em `SENTOMARU_API`, como nos outros
 | 7 | `sign-failed`, `signer-unavailable` | assinatura falhou ou OpenBao inacessível |
 | 8 | `credential-missing`, `entitlement-denied`, `registry-unavailable`, `register-failed` | sem credencial; módulo DevSecOps desligado para a organização (`module-disabled`, B-06); API inacessível; registro recusado |
 
-**Não publicado (próximo `cli-v*`): `sentomaru verify receipt|audit-export --strict`.** Com `--strict`, o resultado válido mas não vinculado (sem os `--expect-*` e o pino, ou dossiê sem `--mappings`) sai com **3**; antes a CLI só aceitava 0, 1 e 2 do verificador e tratava qualquer outro como `verify-unavailable`. Sem `--strict` nada muda, e o 3 sem `--strict` continua sendo `verify-unavailable`. Decisão D1-C do dono, 30/11/2026; o código está em `Verify.kt` (ainda sem o teste Kotlin rodado em CI) e a tag `cli-v*` é do dono.
+**Publicado desde a `cli-v0.6.4` (01/12/2026; segue na `cli-v0.6.5`): `sentomaru verify receipt|audit-export --strict`.** Com `--strict`, o resultado válido mas não vinculado (sem os `--expect-*` e o pino, ou dossiê sem `--mappings`) sai com **3**; antes a CLI só aceitava 0, 1 e 2 do verificador e tratava qualquer outro como `verify-unavailable`. Sem `--strict` nada muda, e o 3 sem `--strict` continua sendo `verify-unavailable`. Decisão D1-C do dono, 30/11/2026; o código está em `Verify.kt` (ainda sem o teste Kotlin rodado em CI) e a tag `cli-v*` é do dono.
 
 Precedência: o primeiro erro na ordem de execução (argumentos → leitura do perfil e do seu `scope` → gate de
 laboratório numa execução real (`lab-gate-registered`, saída 2, D-16-lab-gate) → credencial e direito → entrada → validação completa do perfil →
@@ -1102,7 +1130,7 @@ ler a entrada) e **fechado** com o resultado. Sem direito (`entitlement-denied`)
 medido. Controle novo não cria unidade de cobrança sem decisão do fornecedor (D-F2).
 
 **Como está implementado (G-03e1, migração 0034):** o registro é a linha de `platform.protect_run`, e a medição deriva
-dela pelo rollup (B-05): a métrica `devsecops.pipelines` conta as corridas `protected` pelo instante do fechamento.
+dela pelo rollup (B-05): a métrica `devsecops.pipelines` conta as corridas `protected` pelo instante do fechamento (as `verified`, de 0.6.6, não entram).
 **Desvio:** corridas `failed`, expiradas (`run-expired`, abertas há mais de 24 h) e nunca fechadas **não** são medidas
 (ficam no registro, consultáveis, mas não entram no consumo). Franquia e preço seguem a decisão D-F2. Como toda
 métrica derivada, a franquia de um trial (B-12a) só barra depois do rollup seguinte (até 5 min), não na mesma corrida.

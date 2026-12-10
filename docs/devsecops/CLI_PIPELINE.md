@@ -21,11 +21,11 @@ O que o terceiro precisa para decidir. Datas, fatias e versões anteriores de ca
 | Pinning da chave do servidor (`network-pinning`, D-07) | **disponível** em AAB: a CLI gera o `network_security_config` com os pinos SHA-256 do SPKI, o backup e a expiração do perfil; no Flutter, a parte Dart é uma linha no app (§2d). Antes de fixar, leia [onde pode fixar e como rodar a chave](../shield/NETWORK_PINNING.md) |
 | Cifragem de assets (`asset-encryption`, D-14) | **disponível**: a CLI troca os arquivos de `assets/` marcados no perfil por arquivos selados que o app lê por chamada explícita do SDK ou do plugin; até **1 MiB por arquivo** (maior sai 5, `asset-too-large`). É ofuscação de dados, **não sigilo**: a chave vai no próprio app ([segredo não vai no app](../shield/NO_SECRETS_IN_APP.md); limites no [contrato](../../contracts/devsecops/cli-v1.md#asset-encryption-d-14)) |
 | Proteção de telas (`ui-shield`, G-10) | **disponível**: a CLI só edita o manifesto; quem age nas telas é o runtime injetado, e o controle exige `runtime-injection` |
-| Lista de sinais do SDK (`device-signals`) | **preparada, não publicada**: a `cli-v0.6.3` responde 4 `control-not-available`. Grava só a lista dos sinais opcionais que o SDK Android lê; a CLI e o runtime não coletam nem enviam sinal |
-| O que ainda falta | pinning com APK de entrada (`control-failed`); prova em aparelho do APK de saída só com a cifragem de assets (21/11/2026, evidência por tamanho lido, não por hash); plugin Gradle (G-03h) |
+| Lista de sinais do SDK (`device-signals`) | **disponível** desde a `cli-v0.6.4` (publicada em 01/12/2026). Grava só a lista dos sinais opcionais que o SDK Android lê; a CLI e o runtime não coletam nem enviam sinal |
+| O que ainda falta | pinning com APK de entrada (`control-failed`); prova em aparelho do APK de saída só com a cifragem de assets (21/11/2026, evidência por tamanho lido, não por hash; na `cli-v0.6.5` a prova em aparelho foi dispensada pelo dono em 08/12/2026, então nada novo foi provado em aparelho); plugin Gradle (G-03h) |
 | Injeção do runtime em laboratório (`--lab-unregistered` com `SENTOMARU_LAB=1`) | **fora do contrato**, só laboratório: saída `*.lab.aab`, sem registro, nunca para distribuição. Não use no pipeline do app; a execução real registrada recusa `SENTOMARU_LAB=1` (saída 2, `usage`) |
-| Distribuição da CLI (pacote verificado) | **publicada**: release **`cli-v0.6.3`** no bucket S3 público, com o zip reproduzível, `SHA256SUMS`, o statement in-toto e a assinatura pela chave de HML `shield-cli-release-hml-g1` pinada no [contrato da distribuição](../../contracts/devsecops/cli-distribution-v1.md). O download é com `curl`, sem token, e o verificador do cliente confere tudo antes de extrair (§1a). Uma futura chave de produção exigirá novo pino e nova chave pública |
-| Action e espelho no GitHub | **ainda não publicados** no repositório público `e-bees-dev/sentomaru-sdk`: na medição de 29/11/2026 ele tinha um commit e nenhuma tag `cli-v*`. Até o operador anunciar a publicação, o caminho que funciona é o da §1a e da §3 (`curl` e `verify_cli.py`); os exemplos da Action (§3b, §3c) trazem `<SHA-DO-RELEASE>` no lugar do SHA |
+| Distribuição da CLI (pacote verificado) | **publicada**: release **`cli-v0.6.5`** no bucket S3 público, com o zip reproduzível, `SHA256SUMS`, o statement in-toto e a assinatura pela chave de HML `shield-cli-release-hml-g1` pinada no [contrato da distribuição](../../contracts/devsecops/cli-distribution-v1.md). O download é com `curl`, sem token, e o verificador do cliente confere tudo antes de extrair (§1a). Uma futura chave de produção exigirá novo pino e nova chave pública |
+| Action e espelho no GitHub | **espelho publicado**: o repositório público `e-bees-dev/sentomaru-sdk` tem os releases `cli-v0.6.4` (01/12/2026) e `cli-v0.6.5` (09/12/2026, main `c9555ac15`), com os mesmos quatro arquivos do bucket. **Action**: os diretórios `actions/protect`, `actions/policy-gate` e `actions/shield` estão no main público, mas os exemplos (§3b, §3c) seguem com `<SHA-DO-RELEASE>` até o operador indicar o SHA a fixar; o caminho principal continua o da §1a e da §3 (`curl` e `verify_cli.py`) |
 | Portões de política (G-02) | **disponível** pelo script `policy_gate.py` e, quando publicada, pela Action (§3c): sem perfil válido, sem SBOM CycloneDX válido ou com dependência vulnerável conhecida (OSV), a build falha; não usa a CLI nem a credencial. O SBOM vem do build Gradle do app, não do APK |
 | `SENTOMARU_BUILDER_TOKEN` e `SENTOMARU_API` | **só na execução real**. O `--dry-run` não lê nenhum dos dois; os exemplos de CI deste guia são o portão de compatibilidade (`--dry-run`) e não levam a credencial |
 
@@ -41,16 +41,16 @@ Cada release `cli-v<versão>` traz o zip da CLI, `SHA256SUMS`, `statement.json` 
 release do cofre) e `signature.sigstore.json`. Desde a `cli-v0.5.0` o canal principal é o bucket S3 público
 `https://sentomaru-cli-releases-hml.s3.sa-east-1.amazonaws.com/cli/v<versão>/` (leitura sem conta nem token, sem
 listagem), com os quatro arquivos e os dois verificadores do commit da release. O espelho no GitHub (release
-`cli-v<versão>` do repositório público, baixado pelo `download_cli.py` com o `GITHUB_TOKEN` do workflow) **ainda não
-está publicado**: use o bucket. O verificador do cliente confere tudo **antes**
+`cli-v<versão>` do repositório público, baixado pelo `download_cli.py` com o `GITHUB_TOKEN` do workflow) existe desde a
+`cli-v0.6.4`; o bucket continua o canal principal. O verificador do cliente confere tudo **antes**
 de extrair: cosign e chave iguais aos pinos, repositório/ref/workflow/versão assinados, tipo de build da CLI,
 `SHA256SUMS` — e só então extrai ([contrato](../../contracts/devsecops/cli-distribution-v1.md)). O **pino da chave**
 (`SENTOMARU_RELEASE_KEY_SHA256`) vem por um canal diferente do que serve os arquivos (contrato com o Sentomaru, Console).
-A versão atual é `cli-v0.6.3` (publicada em 21/11/2026); a §1b fica para quem prefere construir do repositório.
+A versão atual é `cli-v0.6.5` (publicada em 09/12/2026); a §1b fica para quem prefere construir do repositório.
 
-**Quais tags existem onde.** As versões citadas neste guia (`cli-v0.6.3` e anteriores) são as do repositório de origem, onde o release
+**Quais tags existem onde.** As versões citadas neste guia (`cli-v0.6.5` e anteriores) são as do repositório de origem, onde o release
 é construído e assinado, e são as que o bucket serve. No repositório público `e-bees-dev/sentomaru-sdk` só existem as tags que alguém
-criou lá, e na medição de 29/11/2026 não havia nenhuma `cli-v*`: confira com
+criou lá: em 09/12/2026 eram `cli-v0.6.4` e `cli-v0.6.5` (as anteriores não foram espelhadas); confira com
 `git ls-remote --tags https://github.com/e-bees-dev/sentomaru-sdk.git`. O caminho do bucket (o bloco abaixo) não depende de tag nenhuma.
 O download pelo GitHub (`download_cli.py`, `GET /releases/tags/cli-v<versão>`) exige um **release publicado** com os quatro
 arquivos; uma tag sem release dá `cli-download-failed:http-404`.
@@ -76,9 +76,9 @@ for f in verify_cli.py verify_release.py; do
 done
 cp .sentomaru/release-key.pub sentomaru-verify/release-key.pub
 # The verifiers come from the same channel as the zip: their digests are pinned per version (contract table).
-# These are the pins of 0.6.3; for another version use its row of contracts/devsecops/cli-distribution-v1.md.
-[[ "$SENTOMARU_CLI_VERSION" == 0.6.3 ]] || { echo "use the verifier pins of ${SENTOMARU_CLI_VERSION} (contract table)"; exit 1; }
-printf '%s  %s\n' 443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b sentomaru-verify/verify_cli.py 66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2 sentomaru-verify/verify_release.py | sha256sum -c -
+# Pins of 0.6.1 to 0.6.5 (same files). A version with other verifiers fails here: use its row of the contract table.
+printf '%s  %s\n' 443b68e437f42400a43e0881797ee7dff1b7e56f2351eb62e51720086f4c237b sentomaru-verify/verify_cli.py 66192c65c6eb256be60a84f1c4ce3bd6ade97a4ffef6986a036c762fd91263b2 sentomaru-verify/verify_release.py | sha256sum -c - \
+  || { echo "verifier pins differ for ${SENTOMARU_CLI_VERSION}: use its row (contract table)"; exit 1; }
 curl -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-amd64 -o sentomaru-verify/cosign
 chmod +x sentomaru-verify/cosign
 python3 sentomaru-verify/verify_cli.py --dist sentomaru-dist --version "$SENTOMARU_CLI_VERSION" \
@@ -91,7 +91,8 @@ sentomaru protect --version --json
 
 O `verify_cli.py` e o `verify_release.py` vêm do mesmo canal do zip (o bucket, ou uma tag do espelho, que é mutável):
 por isso o pino deles **vale para a versão** — cada release lista os SHA-256 nas notas e o [contrato](../../contracts/devsecops/cli-distribution-v1.md)
-mantém uma tabela por versão, append-only. O bloco acima traz os pinos da 0.6.3 e recusa outra versão; o CI do
+mantém uma tabela por versão, append-only. O bloco acima traz os pinos da 0.6.1 à 0.6.5 e não recusa versão pelo
+número; com outros verificadores a conferência falha, fechada. O CI do
 Sentomaru confere que eles são os do contrato. A conferência é feita numa cópia privada dos quatro arquivos (diretório
 0700): trocar um arquivo no meio não muda o que é extraído.
 
@@ -237,8 +238,10 @@ build (como ligar sem quebrar o SDK e como guardar o mapeamento: [BUILD_OBFUSCAT
 No relatório, `status: checked`, `changes: []` e as evidências `sdkProbeRenamed`, `sdkNamesKept`, `dartObfuscated` e
 `debuggable` ([contrato](../../contracts/devsecops/cli-v1.md#build-obfuscation-d-08)). Falta de ofuscação **não** muda
 o código de saída: vira aviso (`build-obfuscation-sdk-not-renamed`, `build-obfuscation-dart-not-obfuscated`,
-`build-obfuscation-debuggable`). Uma execução real só com essa seção sai 6 (`nothing to apply`): ela entra junto da
-`runtime-injection`. Medido nos apps de exemplo (D-08e): tamanho,
+`build-obfuscation-debuggable`). Uma execução real só com essa seção (ou só com ela e a `network-signing`) **não aplica nada**: a partir da CLI **0.6.6**
+(preparada em 10/12/2026, ainda não publicada) isso é uma **verificação** que sai 0, com `outcome: verified` no relatório, cada controle
+`checked` e nenhum artefato de saída; o app de entrada é o build registrado ([contrato](../../contracts/devsecops/cli-v1.md#perfil-só-com-controles-que-conferem-066)).
+Até a 0.6.5 ela saía 6 (`nothing to apply`): nessa versão, junte a `runtime-injection`. Medido nos apps de exemplo (D-08e): tamanho,
 arranque e fração renomeada, não de resistência.
 
 ### 2d. Pinning da chave do servidor (D-07f)
@@ -305,7 +308,7 @@ jobs:
 ```
 
 O passo da CLI reprova o job por qualquer saída diferente de 0 (o shell do Actions usa `-e`); o relatório sobe mesmo
-assim (`if: always()`). As duas variáveis do repositório são a versão da CLI (`0.6.3`) e o pino da chave de release
+assim (`if: always()`). As duas variáveis do repositório são a versão da CLI (`0.6.5`) e o pino da chave de release
 (§1a, "A chave e o pino"); nenhuma é segredo, e o download não usa token. O runner é Linux x86-64; num runner macOS,
 ajuste o `.sentomaru/install-cli.sh` como diz a §1a. Para um APK em vez do AAB, acrescente `--sign none` (no
 `--dry-run` nada é assinado; a escolha é obrigatória para APK pelo contrato; §3e).
@@ -422,6 +425,8 @@ antes da CLI, controle indisponível com saída 4. Desde 30/10/2026 esse job rod
 ferramentas dela (grupo `cli_dist`), em toda execução completa e na noturna.
 
 ### 3c. Portões de política (G-02)
+
+**Antes do primeiro pipe:** app sem dependências reprova (`sbom-no-components`) e o `sentomaru sbom` usa a rede: [guia para terceiros, "Só pós-build"](GUIA_TERCEIRO.md#só-pós-build-sem-sdk).
 
 A Action `e-bees-dev/sentomaru-sdk/actions/policy-gate` **reprova a build** sem perfil de proteção válido, sem SBOM
 CycloneDX válido ou com dependência vulnerável conhecida acima da severidade escolhida
@@ -701,8 +706,8 @@ perfil (aviso `network-signing-install-line`); essa prova é a requisição acei
 
 | Fatia | Muda neste pipeline |
 |---|---|
-| G-03b3 | APK de entrada na execução real (`runtime-injection` e `ui-shield`, na `cli-v0.6.2`; a cifragem de assets na `cli-v0.6.3`, publicada em 21/11/2026; o pinning segue só AAB) |
-| G-03f | **publicada** (§1a): `cli-v0.6.3`, pelo bucket S3 público com o espelho no GitHub (antes `cli-v0.6.2`, `cli-v0.6.1`, `cli-v0.6.0`, `cli-v0.5.0`, `cli-v0.4.0`, `cli-v0.3.1` e `cli-v0.3.0`); cada versão nova é um release `cli-v<versão>` com uma linha nova na tabela de pinos do contrato |
+| G-03b3 | APK de entrada na execução real (`runtime-injection` e `ui-shield`, na `cli-v0.6.2`; a cifragem de assets na `cli-v0.6.3`, publicada em 21/11/2026; o pinning segue só AAB; a versão atual é a `cli-v0.6.5`) |
+| G-03f | **publicada** (§1a): `cli-v0.6.5`, pelo bucket S3 público com o espelho no GitHub (antes `cli-v0.6.4`, `cli-v0.6.3`, `cli-v0.6.2`, `cli-v0.6.1`, `cli-v0.6.0`, `cli-v0.5.0`, `cli-v0.4.0`, `cli-v0.3.1` e `cli-v0.3.0`); cada versão nova é um release `cli-v<versão>` com uma linha nova na tabela de pinos do contrato |
 | G-01 | Action (§3b): roda no CI do Sentomaru; **a publicar** no repositório público, com a tag `cli-v*` e o release espelho |
 | G-02 | **disponível** (§3c): `actions/policy-gate` reprova sem perfil, sem SBOM válido ou com dependência vulnerável conhecida |
 

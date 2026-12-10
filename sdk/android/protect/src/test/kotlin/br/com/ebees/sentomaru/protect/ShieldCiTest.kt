@@ -330,6 +330,7 @@ class ShieldCiTest {
         val out = tmp.root.resolve("sbom/out.json")
         val r = cli("sbom", "--project", project.path, "--out", out.path)
         assertEquals(r.err, 0, r.exit)
+        assertTrue(r.err, r.err.startsWith("sbom-notice: network-required: ") && Sbom.PLUGIN in r.err && "--gradle-bom" in r.err)
         assertEquals(":app", calls.first { it.first.first() != "flutter" }.second["SENTOMARU_SBOM_MODULE"])
         assertEquals("releaseRuntimeClasspath", calls.first { it.first.first() != "flutter" }.second["SENTOMARU_SBOM_CONFIGURATION"])
         val components = JsonParser.parseString(out.readText()).asJsonObject.getAsJsonArray("components").map { it.asJsonObject }
@@ -349,6 +350,7 @@ class ShieldCiTest {
         val r = cli("sbom", "--project", project.path, "--out", out.path, "--gradle-bom", file("g.json", gradleBom).path,
             "--pub-deps", file("d.json", deps).path)
         assertEquals(r.err, 0, r.exit)
+        assertFalse(r.err, "sbom-notice" in r.err)   // no Gradle run, no network notice
         assertEquals(4, JsonParser.parseString(out.readText()).asJsonObject.getAsJsonArray("components").size())
     }
 

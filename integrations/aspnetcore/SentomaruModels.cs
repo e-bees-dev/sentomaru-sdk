@@ -273,6 +273,10 @@ public sealed record SentomaruObservation(int Status, string? Code, string? Acti
     /// known to this adapter or not; null on any other verdict, without a kind, or when the value is not a kind token. Outside the positional members, so 4.4.0 deconstruction still
     /// compiles.</summary>
     public string? ChallengeKind { get; init; }
+
+    /// <summary>4.45.0 (ExampleBackend#1837): the <c>attestationReason</c> of a refusal that Sentomaru itself answered for the evaluation (for example the 422 <c>hardware-not-proven</c> with <c>app_id_mismatch</c>), as the server sent it,
+    /// so a route can forward it as <see cref="SentomaruApiError.AttestationReason"/>. Null on a verdict (a 2xx answer carries none) and on a refusal without one. Outside the positional members, like <see cref="ChallengeKind"/>.</summary>
+    public string? AttestationReason { get; init; }
 }
 
 /// <summary>
@@ -465,6 +469,12 @@ public sealed record SentomaruClientResult<T>
     /// an answer, even a malformed one. Only the type name. Filled by the web session routes (key, nonce, proof, deletion).</summary>
     public string? ExceptionType { get; init; }
 
+    /// <summary>4.45.0 (ExampleBackend#1837): on a 401 <c>challenge-required</c> that Sentomaru itself answered, the raw kind of the challenge from
+    /// <see cref="SentomaruApiError.ChallengeKind"/> (<see cref="SentomaruChallengeKinds.Raw"/>: a token of 1 to 32 characters, known to this adapter or not);
+    /// null on any other failure, on a body without a kind, or on a success. A verdict of <c>challenge</c> in a 2xx answer is not here:
+    /// it stays in <see cref="EvaluationResponseDto.ChallengeKind"/>.</summary>
+    public string? ChallengeKind { get; init; }
+
     public static SentomaruClientResult<T> Success(T value, int statusCode = 200, bool isDegraded = false) =>
         new()
         {
@@ -474,14 +484,15 @@ public sealed record SentomaruClientResult<T>
             IsDegraded = isDegraded
         };
 
-    public static SentomaruClientResult<T> Failure(int statusCode, string errorCode, string? attestationReason = null, string? message = null) =>
+    public static SentomaruClientResult<T> Failure(int statusCode, string errorCode, string? attestationReason = null, string? message = null, string? challengeKind = null) =>
         new()
         {
             Succeeded = false,
             StatusCode = statusCode,
             ErrorCode = errorCode,
             AttestationReason = attestationReason,
-            ErrorMessage = message
+            ErrorMessage = message,
+            ChallengeKind = challengeKind
         };
 }
 

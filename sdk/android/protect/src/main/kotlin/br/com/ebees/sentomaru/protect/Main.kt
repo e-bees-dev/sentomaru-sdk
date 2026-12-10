@@ -29,9 +29,11 @@ object Cli {
     // 0.6.4 (published 01/12/2026, tag cli-v0.6.4): seven controls; device-signals left the laboratory (decided on 23/11/2026; `controls --json` lists it).
     //   Plano 37 (01/12/2026), still 0.6.4: the `declare`, `sbom` and `profile fetch` commands and the GitHub OIDC credential
     //   (CiCredential); actions/shield needs a published CLI with them (cli-v0.6.4 or later).
-    // 0.6.5 (prepared, not published): `ci login` with the pairing code (CiLogin, --pair / SENTOMARU_CI_PAIR, 02/12/2026) and the
+    // 0.6.5 (published 09/12/2026, tag cli-v0.6.5): `ci login` with the pairing code (CiLogin, --pair / SENTOMARU_CI_PAIR, 02/12/2026) and the
     //   UI-shield runtime changes after cli-v0.6.4 (1968bb806, e8d380b2e); the Action gains the `pair:` input (ExampleBackend#1748).
-    const val BUILD = "0.6.5"
+    //   0.6.6 (prepared, not published; ExampleBackend#1748, 10/12/2026): a profile whose every control only checks (build-obfuscation, network-signing) ends
+    //   exit 0 with `outcome: verified` and no output file (it was `control-failed` `nothing to apply`); the `sbom` warning change already on main.
+    const val BUILD = "0.6.6"
     /** D-16-lab-gate: the stable `detail` of the `usage` refusal of SENTOMARU_LAB=1 in a registered run (cli-v1.md). */
     const val LAB_GATE_REGISTERED = "lab-gate-registered: SENTOMARU_LAB=1 needs --lab-unregistered"
     // The injected runtime (:protect-runtime). G-03b2 ships the init runtime only; the SDK client joins with G-03c.
@@ -196,7 +198,17 @@ object Cli {
             val planned = resolved.map { (control, section) -> control.plan(section.fields, artifact, context) }
             if (planned.any { it.id == NetworkSigning.id }) warn("network-signing-install-line",
                 "the CLI checks that the SDK or plugin is linked, not that the app installs it in one line with the profile hosts and routes")
-            val plans = if (options.dryRun) planned else {
+            // ExampleBackend#1748: every control of the profile only checks (none changes the binary): the run verifies, it writes no artifact.
+            // An empty profile is not that: it still ends `nothing to apply`.
+            val checkOnly = resolved.isNotEmpty() && resolved.none { it.first.changesBinary }
+            if (checkOnly) report.addProperty("outcome", "verified")
+            val plans = if (options.dryRun) planned else if (checkOnly) {
+                for ((control, _) in resolved) if (options.lab || control !in Controls.checkOnly)
+                    throw ProtectException(ErrorCode.CONTROL_FAILED, "${control.id}: not applicable by this build")
+                warn("nothing-applied", "every control of the profile only checks: nothing was applied and no output artifact was written; the input is the build")
+                if (sign != "none") warn("check-only-not-signed", "--sign $sign was not used: there is no output artifact to sign")
+                planned
+            } else {
                 // Apply: every control that changes the binary edits the same AAB, in stage order (one write, one
                 // validation). network-signing (G-03c) is the SDK transport the app installs and build-obfuscation (D-08d)
                 // only reads the build, both already checked by plan(); the lab run takes neither. Anything else fails closed.
@@ -257,7 +269,10 @@ object Cli {
             if (options.lab) report.getAsJsonObject("registration").addProperty("status", "not-registered")
             registry?.let { api ->
                 val output = report.getAsJsonObject("output")
-                val closing = mapOf("result" to "protected", "outputSha256" to output.get("sha256").asString, "signed" to signed,
+                // Check-only: no artifact was written, so the input is the build that is registered (outputSha256 = inputSha256, unsigned).
+                val outputSha = output.get("sha256").takeIf { !it.isJsonNull }?.asString ?: inputFacts!!["inputSha256"]!!
+                // `verified` (0.6.6): nothing was applied; the server rejects it for a profile that plans a binary-changing control.
+                val closing = mapOf("result" to if (checkOnly) "verified" else "protected", "outputSha256" to outputSha, "signed" to signed,
                     "signingCertSha256" to output.get("signingCertSha256").takeIf { !it.isJsonNull }?.asString) + inputFacts!!
                 report.add("closing", gson.toJsonTree(closing)) // what `protect register` re-sends if the close fails
                 try {
@@ -326,15 +341,21 @@ object Cli {
             val runId = report.get("runId")?.takeIf { it.isJsonPrimitive }?.asString
                 ?.takeIf { runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false) }
                 ?: throw ProtectException(ErrorCode.USAGE, "the report runId is not a UUID")
-            if (!REGISTER_KEYS.containsAll(closing.keySet()) || closing.get("result")?.asString != "protected")
-                throw ProtectException(ErrorCode.USAGE, "the report closing is not a protected result")
+            if (!REGISTER_KEYS.containsAll(closing.keySet()) || closing.get("result")?.asString !in setOf("protected", "verified"))
+                throw ProtectException(ErrorCode.USAGE, "the report closing is not a protected or verified result")
             val body = closing.entrySet().associate { (k, v) -> k to (if (v.isJsonNull) null else if (v.asJsonPrimitive.isBoolean) v.asBoolean else v.asString) }
             // The artifact next to the report must be the one the closing declares.
             val outputSha = body["outputSha256"] as? String ?: throw ProtectException(ErrorCode.USAGE, "the report has no output digest")
-            val artifact = path.absoluteFile.parentFile.listFiles { f -> f.name.endsWith(".protected.aab") }?.singleOrNull()
-                ?: throw ProtectException(ErrorCode.USAGE, "no single protected artifact next to the report")
-            val actual = MessageDigest.getInstance("SHA-256").digest(artifact.readBytes()).joinToString("") { "%02x".format(it) }
-            if (actual != outputSha) throw ProtectException(ErrorCode.USAGE, "the artifact differs from the report")
+            if (closing.get("result").asString == "verified") {
+                // No artifact was produced: the input is the build, so the digests of the closing must agree.
+                if (outputSha != body["inputSha256"] || body["signed"] != false)
+                    throw ProtectException(ErrorCode.USAGE, "the verified closing is not consistent")
+            } else {
+                val artifact = path.absoluteFile.parentFile.listFiles { f -> f.name.endsWith(".protected.aab") }?.singleOrNull()
+                    ?: throw ProtectException(ErrorCode.USAGE, "no single protected artifact next to the report")
+                val actual = MessageDigest.getInstance("SHA-256").digest(artifact.readBytes()).joinToString("") { "%02x".format(it) }
+                if (actual != outputSha) throw ProtectException(ErrorCode.USAGE, "the artifact differs from the report")
+            }
             val registered = registry(env, scope).close(scope, runId, body)
             report.remove("closing")
             report.add("registration", gson.toJsonTree(mapOf("status" to "registered", "buildId" to registered.buildId)))
