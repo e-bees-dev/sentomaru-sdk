@@ -467,15 +467,15 @@ test('rc.1, contrato de treino: nada que o servidor deriva e o export descarta s
   for (const c of r.calls) assert.ok(!('attestedVersionCode' in c.args) && !('versionCode' in c.args), c.method);
 });
 
-test('rc.2, versões: facade, módulo Android do RN e app do lab em 1.0.0-rc.2, sem pacote publicado', () => {
+test('rc.3, versões: facade, módulo Android do RN e app do lab em 1.0.0-rc.3, sem pacote publicado', () => {
   const pkg = readJson('sdk/react-native/package.json');
-  assert.equal(pkg.version, '1.0.0-rc.2');
+  assert.equal(pkg.version, '1.0.0-rc.3');
   const gradle = readFileSync(new URL('sdk/react-native/app/android/app/build.gradle', REPO), 'utf8');
   const coords = [...gradle.matchAll(/br\.com\.ebees\.sentomaru:([a-z-]+):([^"]+)"/g)];
   assert.ok(coords.length >= 4, 'o app depende dos módulos Android do SDK');
-  for (const [, name, version] of coords) assert.equal(version, '1.0.0-rc.2', name);
+  for (const [, name, version] of coords) assert.equal(version, '1.0.0-rc.3', name);
   const lock = readFileSync(new URL('sdk/react-native/app/android/app/gradle.lockfile', REPO), 'utf8');
-  for (const [, name] of coords) assert.match(lock, new RegExp(`br\\.com\\.ebees\\.sentomaru:${name}:1\\.0\\.0-rc\\.2`), name);
+  for (const [, name] of coords) assert.match(lock, new RegExp(`br\\.com\\.ebees\\.sentomaru:${name}:1\\.0\\.0-rc\\.3`), name);
   assert.equal(pkg.private, true, 'nada publicado');
 });
 

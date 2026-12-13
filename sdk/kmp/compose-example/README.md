@@ -44,6 +44,8 @@ O SDK renova a sessão vencida antes de assinar. Uma instalação `KeyInvalidate
 **O `evaluate` não é chamada do cliente.** É o que o backend do consumidor faz, com o adaptador de servidor ([`server-adapter-v1`](../../../contracts/sdk/server-adapter-v1.md)),
 ao receber a requisição assinada. O `challenge` de inscrição também vem do backend. O exemplo não traz nenhum dos dois.
 
+**Versão configurada na árvore:** módulo KMP e SDK nativo `1.0.0-rc.3`.
+
 **Versões suportadas (as testadas, nenhuma faixa):** módulo KMP e SDK nativo `1.0.0-rc.2`; Kotlin 2.2.10; AGP 9.4.1; Gradle 9.8.1; Compose Multiplatform 1.10.3 (tabela acima);
 Android `minSdk` 28; iOS 15 ou mais novo ([`platform-matrix.json`](../platform-matrix.json)).
 

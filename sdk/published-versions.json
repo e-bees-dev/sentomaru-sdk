@@ -7,7 +7,7 @@
   "published": true,
   "evidence": [
     "publishedReleases[0]: conjunto assinado do sdk-release.yml run 47680087376 (commit d05ad928d) no CodeArtifact e pré-release v1.0.0-rc.2 em e-bees-dev/sentomaru-sdk (59ca37c7a), verify_sdk.py como terceiro em 08/12/2026",
-    "histórico: a 1.0.0-rc.1 (alvo até 08/12/2026) nunca foi assinada nem publicada (docs/devsecops/CLAIMS_DEVSECOPS_V1.md:53, docs/devsecops/sdk-rc1-1.0.0-roteiro.md)"
+    "histórico: a 1.0.0-rc.1 (alvo até 08/12/2026) nunca foi assinada nem publicada (docs/devsecops/CLAIMS_DEVSECOPS_V1.md:55, docs/devsecops/sdk-rc1-1.0.0-roteiro.md)"
   ],
   "publishedReleases": [
     {

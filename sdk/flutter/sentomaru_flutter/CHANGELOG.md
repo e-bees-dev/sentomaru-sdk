@@ -6,6 +6,10 @@
 
 - #638: `token-hardware-mismatch` vira o tipo `sessionMismatch`; tipo novo `presenceRequired` para operação marcada com `SentomaruRefusalInterceptor.requiresPresenceKey` e sem assinatura de presença (`recovery.resign`, uma repetição); a faixa `binding` sai quando o `rebind` termina.
 
+## 1.0.0-rc.3 (candidato interno)
+
+- No Android, `refreshMalwareList(fetcher)` persiste e atualiza a lista de malware conhecido. `malwareListStatus()` expõe a referência ativa e falhas tipadas (#733).
+
 ## 1.0.0-rc.2 (pré-release, 08/12/2026)
 
 - Plano 44: as marcas de tela do Android usam o `ScreenMarks` do núcleo compartilhado com as outras camadas (as mesmas regras; uma instância por plugin, como antes). O `SentomaruFlutterScreens` saiu. Nenhuma mudança de API Dart; nada em aparelho.

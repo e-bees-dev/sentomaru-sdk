@@ -6,6 +6,10 @@
 - rc.3 (aditivo, nada publicado): `SentomaruVerdict` e `SentomaruOutcome` dizem o que fazer com cada resposta do gate (`fromResponse`) e com cada código de erro do SDK (`fromErrorCode`), sobre a mesma tabela do #638. Só a resposta do servidor decide; observe não bloqueia; código desconhecido bloqueia sem repetir. Quem não chama não muda.
 - Depois da 1.0.0-rc.2 (código da `main` posterior a `d05ad928d`, ainda sob o rótulo `1.0.0-rc.2`; sai numa rc nova): recusas do gate classificadas (`SentomaruRefusal`, `SentomaruRefusalTable`, #638, e `challengeKind: "presence_signature"`, contrato v1.25) e a assinatura opcional da coordenada em `x-sentomaru-location` (#507).
 
+## 1.0.0-rc.3 (candidato interno)
+
+- A lista de malware conhecido pode ser restaurada e atualizada pelo SDK. Inclui pinos por ambiente e verificação da identidade assinada da chave (#733).
+
 ## 1.0.0-rc.2 (pré-release, 08/12/2026)
 
 - Plano 44, G10-1: `ScreenShield.protect(Dialog | Window | PopupWindow)` (API pública nova, no módulo `signals`) marca uma janela que a tela abre por conta própria (diálogo, bottom sheet, popup), que não herda as marcas da `Activity`: `FLAG_SECURE`, sobreposição escondida (API 31, com `HIDE_OVERLAY_WINDOWS`), filtro de toque e dado sensível (API 34). Devolve `ShieldedWindow` (o que foi aplicado). Opt-in: nada muda sem a chamada. Não medido em aparelho.

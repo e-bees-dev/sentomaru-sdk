@@ -123,6 +123,7 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
         detached = true
         current = nil
         eventHub.cancel()
+        SentomaruScreenShield.shared.reset()
     }
 
     private func keep(_ built: Native) {
@@ -222,6 +223,30 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
             transaction(method, args, send)
         case "offlineSeal", "offlineReconcileBody":
             offline(method, args, send)
+        case "markScreen":
+            guard let screen = args["screen"] as? String else {
+                send(.failure(SentomaruError.invalidRequest(.PARAMS).code))
+                return
+            }
+            let secure: Bool
+            switch args["secure"] {
+            case nil, is NSNull: secure = true
+            case let flag as Bool: secure = flag
+            default:
+                send(.failure(SentomaruError.invalidRequest(.PARAMS).code))
+                return
+            }
+            do {
+                try SentomaruScreenShield.shared.markScreen(screen, secure: secure)
+                send(.success(nil))
+            } catch {
+                send(.failure(SentomaruError.invalidRequest(.PARAMS).code))
+            }
+        case "unmarkScreen":
+            if let screen = args["screen"] as? String {
+                SentomaruScreenShield.shared.unmarkScreen(screen)
+            }
+            send(.success(nil))
         default:
             send(.notImplemented)
         }

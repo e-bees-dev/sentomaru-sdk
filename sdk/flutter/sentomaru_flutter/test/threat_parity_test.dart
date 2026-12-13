@@ -70,8 +70,22 @@ void main() {
     expect(calls, hasLength(3));
   });
 
-  test('on iOS the marks and the list are nothing (and never reach the channel)', () async {
+  test('on iOS markScreen/unmarkScreen reach the channel while updateMalwareList is a no-op', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    reply = (_) => null;
+    final client = SentomaruClient();
+    await client.markScreen('checkout');
+    await client.markScreen('cart', secure: false);
+    await client.unmarkScreen('checkout');
+    await client.updateMalwareList('{}', Uint8List(4));
+    expect(calls.map((c) => c.method), ['markScreen', 'markScreen', 'unmarkScreen']);
+    expect(calls[0].arguments, {'screen': 'checkout', 'secure': true});
+    expect(calls[1].arguments, {'screen': 'cart', 'secure': false});
+    expect(calls[2].arguments, {'screen': 'checkout'});
+  });
+
+  test('on desktop platforms the marks and the list are nothing (and never reach the channel)', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     final client = SentomaruClient();
     await client.markScreen('checkout');
     await client.unmarkScreen('checkout');

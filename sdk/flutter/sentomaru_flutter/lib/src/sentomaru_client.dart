@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'exceptions.dart';
+import 'malware_list_status.dart';
 import 'models.dart';
 import 'reattestation.dart';
 import 'sentomaru_flutter_platform_interface.dart';
@@ -192,13 +193,19 @@ class SentomaruClient {
     return _platform.collectSignalsSnapshot(rasp: rasp, appIntegrity: appIntegrity, screen: screen, session: session, deviceThreat: deviceThreat);
   }
 
-  /// Plan 44 (Android): marks the screen [screen] (`[a-z_]{1,32}`, e.g. `checkout`) while its route is open; call
-  /// [unmarkScreen] when it closes. While a screen is marked its touches go to the overlay, injected-input and behavior
-  /// monitors (enabling the behavior monitor with the accessibility probe), and with [secure] (default) the window gets
-  /// `FLAG_SECURE` and a blank recents snapshot. Observe only: the touch always reaches Flutter. Nothing on other platforms.
+  /// Plan 44 / #710 (Android and iOS): marks the screen [screen] (`[a-z_]{1,32}`, e.g. `checkout`) while its route is
+  /// open; call [unmarkScreen] when it closes.
+  /// - Android: touches go to the overlay, injected-input and behavior monitors, and with [secure] (default) the window
+  ///   gets `FLAG_SECURE` and a blank recents snapshot. Observe only: the touch always reaches Flutter.
+  /// - iOS: iOS does not block the screenshot gesture like Android `FLAG_SECURE`. With [secure] (default), the window
+  ///   content is hidden in screenshots and screen recordings via a secure layer (preserving touches, scrolling and
+  ///   keyboard) and the app-switcher thumbnail is blanked while marked; active capture (`UIScreen.isCaptured`) is
+  ///   reported through `screen_shared` when `collectSignalsSnapshot(screen: true)` is called. Reference-counted per
+  ///   screen id so marking twice and unmarking once keeps protection active.
+  /// - Other platforms: nothing.
   Future<void> markScreen(String screen, {bool secure = true}) => _platform.markScreen(screen, secure: secure);
 
-  /// Plan 44 (Android): removes the mark of [screen]. Nothing on other platforms.
+  /// Plan 44 / #710 (Android and iOS): removes one mark of [screen]. Nothing on other platforms.
   Future<void> unmarkScreen(String screen) => _platform.unmarkScreen(screen);
 
   /// Plan 44 / D-24d (Android): loads the signed malware list ([json], format `sentomaru-malware-list-v1`) that
@@ -206,6 +213,52 @@ class SentomaruClient {
   /// fetches the list; the SDK never touches the network for it. A list that is invalid, unsigned or older than the held one
   /// is refused ([SentomaruErrorCode.configurationError]) and the held one stays. Nothing on other platforms.
   Future<void> updateMalwareList(String json, Uint8List publicKeyX509) => _platform.updateMalwareList(json, publicKeyX509);
+
+  /// Restores the last verified Android list, then calls [fetcher] if this
+  /// installation has not attempted a fetch in the last 24 hours.
+  ///
+  /// Uses the SDK pins for the initialized environment, or [environment] if
+  /// supplied before initialization. [publicKeyX509] supports custom v1 publishers.
+  /// [fetcher] should enforce its own timeout and size limit,
+  /// return null only when the relay has no list, and throw on transport failure.
+  /// Other platforms return unsupported without invoking the callback.
+  Future<MalwareListStatus> refreshMalwareList(
+    Future<String?> Function() fetcher, {
+    Uint8List? publicKeyX509,
+    String? environment,
+  }) async {
+    final platform = _malwareListPlatform;
+    if (platform == null) return const MalwareListStatus.unsupported();
+    final attempt = await platform.prepareMalwareListRefresh(
+      publicKeyX509,
+      environment: _config?.environment ?? environment,
+    );
+    if (attempt == null) {
+      return platform.malwareListStatus();
+    }
+
+    String? document;
+    var networkFailure = true;
+    late MalwareListStatus status;
+    try {
+      document = await fetcher();
+      networkFailure = false;
+    } on Exception {
+      // Report a fixed code and keep the last verified list.
+    } finally {
+      status = await platform.completeMalwareListRefresh(attempt, document, networkFailure: networkFailure);
+    }
+    return status;
+  }
+
+  /// Reads status from the detector's current reference without disk or network access.
+  Future<MalwareListStatus> malwareListStatus() async =>
+      await _malwareListPlatform?.malwareListStatus() ?? const MalwareListStatus.unsupported();
+
+  MalwareListPlatform? get _malwareListPlatform => switch (_platform) {
+    final MalwareListPlatform platform => platform,
+    _ => null,
+  };
 
   /// Returns the active session ID, if enrolled.
   Future<String?> sessionId() async {

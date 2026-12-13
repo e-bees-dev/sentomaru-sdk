@@ -864,10 +864,10 @@ void main() {
     });
 
     test(
-      'versoes: plugin, modulos Android/iOS e sample em 1.0.0-rc.2; o sample usa o plugin local, nada publicado',
+      'versoes: plugin, modulos Android/iOS e sample em 1.0.0-rc.3; o sample usa o plugin local, nada publicado',
       () {
         String read(String rel) => File('$repo/$rel').readAsStringSync();
-        const v = '1.0.0-rc.2';
+        const v = '1.0.0-rc.3';
         expect(
           RegExp(
             r'^version: (\S+)',

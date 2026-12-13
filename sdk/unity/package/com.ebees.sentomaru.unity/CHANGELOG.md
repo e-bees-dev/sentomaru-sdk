@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.3
+
+Updates the Android SDK dependency to the internal 1.0.0-rc.3 candidate. The Unity package remains unpublished.
+
 ## 1.0.0-rc.2
 
 `x-sentomaru-location` passed in `optional` of `SignAsync` is covered by the request signature when the native SDK includes issue #507 front 2 (an older native SDK refuses it with `InvalidRequest:HEADER_NAME`). The package collects no location. The Event lab sample now signs it.

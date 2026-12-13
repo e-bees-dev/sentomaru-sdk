@@ -2,13 +2,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'exceptions.dart';
+import 'malware_list_status.dart';
 import 'models.dart';
 import 'reattestation.dart';
 import 'sentomaru_flutter_platform_interface.dart';
 import 'signals_snapshot.dart';
 
 /// An implementation of [SentomaruFlutterPlatform] that uses method channels.
-class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform {
+class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform implements MalwareListPlatform {
   /// The method channel used to interact with the native platform.
   @visibleForTesting
   final methodChannel = const MethodChannel('sentomaru_flutter');
@@ -196,13 +197,13 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform {
     if (!_screenId.hasMatch(screen)) {
       throw const SentomaruException(SentomaruErrorCode.configurationError, 'screen id must be [a-z_]{1,32}');
     }
-    if (!_android) return;
+    if (!_android && !_ios) return;
     await _invoke<void>('markScreen', {'screen': screen, 'secure': secure});
   }
 
   @override
   Future<void> unmarkScreen(String screen) async {
-    if (!_android) return;
+    if (!_android && !_ios) return;
     await _invoke<void>('unmarkScreen', {'screen': screen});
   }
 
@@ -210,6 +211,30 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform {
   Future<void> updateMalwareList(String json, Uint8List publicKeyX509) async {
     if (!_android) return;
     await _invoke<void>('updateMalwareList', {'json': json, 'publicKey': publicKeyX509});
+  }
+
+  static const _malwareListChannel = MethodChannel('sentomaru_flutter/malware_list');
+
+  @override
+  Future<int?> prepareMalwareListRefresh(Uint8List? publicKeyX509, {String? environment}) async =>
+      _android
+          ? _malwareListChannel.invokeMethod<int>(
+              'prepare',
+              publicKeyX509 == null ? {'environment': environment} : {'publicKey': publicKeyX509},
+            )
+          : null;
+
+  @override
+  Future<MalwareListStatus> completeMalwareListRefresh(int attempt, String? json, {required bool networkFailure}) =>
+      _readMalwareListStatus('complete', {'attempt': attempt, 'json': json, 'networkFailure': networkFailure});
+
+  @override
+  Future<MalwareListStatus> malwareListStatus() => _readMalwareListStatus('status');
+
+  Future<MalwareListStatus> _readMalwareListStatus(String method, [Map<String, Object?>? args]) async {
+    if (!_android) return const MalwareListStatus.unsupported();
+    final reply = await _malwareListChannel.invokeMapMethod<Object?, Object?>(method, args);
+    return MalwareListStatus.fromChannel(reply!);
   }
 
   /// The snapshot of a platform without native signals (neither Android nor, since the D-10e, iOS): the D-05 ids

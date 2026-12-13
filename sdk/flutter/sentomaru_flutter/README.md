@@ -212,7 +212,7 @@ que traz o `<queries>` dos gerenciadores de root), então o manifesto mesclado d
 
 ```kotlin
 // android/app/build.gradle.kts
-dependencies { implementation("br.com.ebees.sentomaru:signals-rasp:1.0.0-rc.2") }
+dependencies { implementation("br.com.ebees.sentomaru:signals-rasp:1.0.0-rc.3") }
 ```
 
 Sem ele a checagem não roda e `root_artifacts` nunca dá `NOT_DETECTED` (`UNKNOWN` com `partial=root_package`, ou
@@ -245,7 +245,70 @@ await client.unmarkScreen('checkout');
   `ScreenShieldHost.install(application, arrayOf(MainActivity::class.java.name), "marked")`.
   O `ScreenShield` põe `FLAG_SECURE` na Activity inteira ao criá-la; num app Flutter (uma Activity para todas as rotas) o
   host tira o flag logo depois do `super.onCreate` e deixa o `markScreen` pôr e tirar por rota, como a Loja Aurora faz.
-- No iOS os três métodos não fazem nada e `deviceThreat` é ignorado.
+- No iOS (`#710`): `markScreen` e `unmarkScreen` atuam com contagem por tela (marcar duas vezes e desmarcar uma mantém a proteção; desmarcar de novo libera). O iOS **não bloqueia** o gesto de captura como o `FLAG_SECURE` do Android: com `secure: true` (padrão), o SDK oculta o conteúdo da janela em capturas de tela e gravações mantendo toques, rolagem e teclado, e cobre a miniatura no seletor de apps; a captura ativa (`UIScreen.isCaptured`) sai no sinal `screen_shared` quando `screen: true`. `updateMalwareList` não faz nada e `deviceThreat` é ignorado no iOS.
+
+### Atualizar a lista de malware conhecido no Android (#733)
+
+Inicialize o cliente com o ambiente do app (`hml` ou `prod`) e chame `refreshMalwareList` antes da primeira coleta
+de `known_malware`. O SDK escolhe as chaves confiáveis desse ambiente, revalida a lista salva e consulta o relay
+somente se passaram 24 horas desde a última tentativa. A última referência verificada é preservada em caso de lista
+ausente ou falha de rede. Cada entrada vence individualmente. Sem entradas em vigor, o detector responde
+`UNKNOWN/no_reference`. A lista e o horário da última tentativa ficam no armazenamento privado, fora do backup Android.
+
+#### Backend ASP.NET Core
+
+Use a configuração existente de `AddSentomaruClient`, com o escopo e a credencial workload `consumer` do Shield.
+Na aplicação com autenticação configurada, adicione o relay depois de registrar o cliente. A rota exige autorização.
+
+```csharp
+builder.Services.AddSentomaruMalwareListRelay();
+// Após Build() e a configuração do pipeline de autenticação/autorização do app:
+app.MapSentomaruMalwareListRelay("/mobile/malware-list");
+```
+
+O relay devolve `200` com o JSON assinado, `404` sem corpo quando a publicação está ausente e `503` nas demais
+falhas de upstream. O cache privado respeita o `max-age` do upstream até 300 segundos. O limite de 512 KiB também
+se aplica a respostas sem `Content-Length`. A credencial workload fica no servidor.
+
+#### App Flutter
+
+O exemplo usa a instância Dio já autenticada no backend do app (`api`). Importe `dart:convert`, `dart:typed_data`,
+`package:dio/dio.dart` e `package:sentomaru_flutter/sentomaru_flutter.dart`.
+
+```dart
+final status = await client.refreshMalwareList(() async {
+  final response = await api.get<ResponseBody>(
+    '/mobile/malware-list',
+    options: Options(
+      responseType: ResponseType.stream,
+      receiveTimeout: const Duration(seconds: 5),
+      validateStatus: (code) => code == 200 || code == 404,
+    ),
+  );
+  final stream = response.data!.stream;
+  if (response.statusCode == 404) {
+    await stream.listen(null).cancel();
+    return null;
+  }
+  final bytes = BytesBuilder(copy: false);
+  await for (final chunk in stream) {
+    if (chunk.length > 512 * 1024 - bytes.length) {
+      throw const FormatException('malware-list-size');
+    }
+    bytes.add(chunk);
+  }
+  return utf8.decode(bytes.takeBytes());
+});
+```
+
+Se a chamada ocorrer antes de `initialize`, informe `environment: 'hml'` ou `environment: 'prod'`. Para publicadores
+customizados que usam o formato v1, passe `publicKeyX509` a partir da sua configuração confiável. Use um ambiente por
+instalação e uma forma de gerenciamento da lista. `updateMalwareList` continua disponível para integradores que mantêm
+a rede e o armazenamento próprios.
+
+`malwareListStatus()` consulta o estado em memória. `loaded` indica que há entrada em vigor, `entries` conta entradas em
+vigor e `expiresAt` indica quando vence a última entrada da lista verificada. `lastError` é um código fixo registrado no
+processo. Fora do Android, o SDK retorna `supported: false` sem chamar o fetcher.
 
 ## Integridade do app e reatestação por opção (0.13.0)
 

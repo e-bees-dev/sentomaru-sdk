@@ -31,7 +31,7 @@ object Cli {
     //   (CiCredential); actions/shield needs a published CLI with them (cli-v0.6.4 or later).
     // 0.6.5 (published 09/12/2026, tag cli-v0.6.5): `ci login` with the pairing code (CiLogin, --pair / SENTOMARU_CI_PAIR, 02/12/2026) and the
     //   UI-shield runtime changes after cli-v0.6.4 (1968bb806, e8d380b2e); the Action gains the `pair:` input (ExampleBackend#1748).
-    //   0.6.6 (prepared, not published; ExampleBackend#1748, 10/12/2026): a profile whose every control only checks (build-obfuscation, network-signing) ends
+    //   0.6.6 (published 10/12/2026, tag cli-v0.6.6; ExampleBackend#1748): a profile whose every control only checks (build-obfuscation, network-signing) ends
     //   exit 0 with `outcome: verified` and no output file (it was `control-failed` `nothing to apply`); the `sbom` warning change already on main.
     const val BUILD = "0.6.6"
     /** D-16-lab-gate: the stable `detail` of the `usage` refusal of SENTOMARU_LAB=1 in a registered run (cli-v1.md). */

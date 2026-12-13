@@ -3,8 +3,10 @@
 # Package.swift with a path-based binaryTarget (decision 3 of docs/sdk/kmp-desenho.md §12). Nothing is signed or uploaded here;
 # the signed package of docs/devsecops/adr-0004-sdk-registry.md carries the result. Usage: make-xcframework.sh <out-dir> (new/empty).
 set -euo pipefail
-cd "$(dirname "$0")"
 out="${1:?usage: make-xcframework.sh <out-dir>}"
+# a relative <out-dir> is the caller's, so it is resolved before the cd below
+case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+cd "$(dirname "$0")"
 [ -z "$(ls -A "$out" 2>/dev/null || true)" ] || { echo "make-xcframework: $out must be new or empty" >&2; exit 1; }
 mkdir -p "$out" build
 # The signed package must carry no build-machine path (scan_dist_names.py): no coverage counters (xcodebuild turns them on for a package

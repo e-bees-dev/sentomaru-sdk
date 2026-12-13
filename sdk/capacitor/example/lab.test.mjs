@@ -670,7 +670,7 @@ test('iOS do plugin: package.json aponta ios-bridge, o podspec tem o nome que o 
   }
 });
 
-// -------- versao: o lab anda junto com os plugins (1.0.0-rc.2) ------------------------------------------------------------------------
+// -------- versao: o lab anda junto com os plugins (1.0.0-rc.3) ------------------------------------------------------------------------
 test('os labs e os plugins hibridos tem a mesma versao; o que so aceita numero usa a base sem o sufixo rc', () => {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const version = JSON.parse(read('../package.json')).version;

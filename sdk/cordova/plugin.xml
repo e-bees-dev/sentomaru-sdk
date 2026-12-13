@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Cordova plugin over the Android and iOS SDKs. Not published to a public registry. iOS: SwiftPM package (Package.swift), cordova-ios 8+. -->
-<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0" id="br.com.ebees.sentomaru.cordova" version="1.0.0-rc.2">
+<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0" id="br.com.ebees.sentomaru.cordova" version="1.0.0-rc.3">
   <name>Sentomaru</name>
   <description>Sentomaru SDK for Cordova: thin layer over the Android and iOS SDKs.</description>
   <engines>

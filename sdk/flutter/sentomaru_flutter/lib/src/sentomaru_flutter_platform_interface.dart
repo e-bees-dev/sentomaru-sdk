@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
+import 'malware_list_status.dart';
 import 'models.dart';
 import 'reattestation.dart';
 import 'sentomaru_flutter_method_channel.dart';
@@ -142,4 +143,13 @@ abstract class SentomaruFlutterPlatform extends PlatformInterface {
   /// Subscribed only while the app listens to `SentomaruClient.signalEvents`. A platform without native signal events
   /// (iOS) gives an empty stream; this default does too, so an implementation that predates 0.14.0 keeps working.
   Stream<Object?> signalEvents() => const Stream.empty();
+}
+
+/// Optional native capability for managing the Android malware-list lifecycle.
+abstract interface class MalwareListPlatform {
+  Future<int?> prepareMalwareListRefresh(Uint8List? publicKeyX509, {String? environment});
+
+  Future<MalwareListStatus> completeMalwareListRefresh(int attempt, String? json, {required bool networkFailure});
+
+  Future<MalwareListStatus> malwareListStatus();
 }

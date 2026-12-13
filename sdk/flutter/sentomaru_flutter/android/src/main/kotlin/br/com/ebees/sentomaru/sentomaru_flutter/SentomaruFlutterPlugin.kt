@@ -50,6 +50,7 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
     private val bridge = SignalEventsBridge { mainHandler.post(it) }
     private val core = SentomaruBridge(bridge)
     private lateinit var eventChannel: EventChannel
+    private var malwareListChannel: MalwareListChannel? = null
     /** D-14b: `SentomaruSealed.load`/`string` of Dart, on its own worker thread (the sealed reader marker). */
     @Volatile internal var sealed: SentomaruFlutterSealed? = null
 
@@ -84,6 +85,7 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         sealed = SentomaruFlutterSealed(flutterPluginBinding.applicationContext) { mainHandler.post(it) }
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "sentomaru_flutter")
         channel.setMethodCallHandler(this)
+        malwareListChannel = MalwareListChannel(flutterPluginBinding.applicationContext, flutterPluginBinding.binaryMessenger)
         eventChannel = EventChannel(flutterPluginBinding.binaryMessenger, EVENT_CHANNEL)
         eventChannel.setStreamHandler(bridge)
     }
@@ -92,6 +94,8 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         eventChannel.setStreamHandler(null)
         bridge.onCancel(null)
         channel.setMethodCallHandler(null)
+        malwareListChannel?.detach()
+        malwareListChannel = null
         releaseSealed()
         offline?.shutdown()
         offline = null
