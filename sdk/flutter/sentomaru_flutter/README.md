@@ -128,7 +128,8 @@ Flutter cai no CocoaPods para plugin sem `Package.swift`, o que não foi testado
 | `collectSignals`, `collectSignalsSnapshot` | desde 0.19.0 as seis capacidades do catálogo 1.0.0 pelo SDK Swift: `debug_attached` por `P_TRACED`, `emulator_detected` `detected` no simulador, `root_indicated` por indícios de jailbreak só no aparelho, guardados 60 s (`unknown` no simulador e num Mac), `app_signing_digest` `unsupported`, `installer_source` `unknown`, `os_version`; com `rasp`/`appIntegrity`, os ids RASP e de integridade do app `UNSUPPORTED`. Antes, lista vazia (operação sensível saía `challenge` por `SIGNALS_MISSING`). Detalhes em `sdk/ios/README.md`, "Sinais" |
 | `reattestIfDue`, `reattest` | `ReattestationUnsupported` (sem chamar o canal) |
 | `signalEvents` | eventos `signal` só dos três ids de base (`root_indicated`, `debug_attached`, `emulator_detected`), pelo `EventChannel` `sentomaru_flutter/signal_events`, vindos das coletas que o app já faz (`signalEventsSupported` verdadeiro); códigos fixos (`jb_path`, `sandbox_write`, `hooking_library`, `debugger_connected`, `partial`), sem caminho nem texto. Só lógica: não provado em aparelho. `server_response` continua |
-| `SentomaruSealed`, `addSentomaruPinning` | não suportados (como antes) |
+| `SentomaruSealed` | desde o #753 (não lançado), lê o que `sentomaru seal-ios --flutter` selou no build do Xcode (vínculo `CFBundleIdentifier` + `CFBundleVersion` inteiro, escolhido pelo dono em 15/12/2026); mesmos códigos do Android; só Simulator, nada em iPhone. Ver "Leitura de assets selados" |
+| `addSentomaruPinning` | não suportado (como antes) |
 | argumento de tipo errado no canal (corpo que não é bytes, expiração não numérica) | `invalidRequest` (`InvalidRequest:PARAMS`); no Android, `channelError`. Só acontece com chamada direta ao canal, não pela API Dart |
 | ordem das chamadas | uma fila por engine, na ordem de chegada, uma de cada vez (como o executor do Android): `sign` renova e assina sem nada no meio; de dois `initialize` aceitos, vale o último. Respondem na hora, antes das chamadas já na fila: `ConfigurationError` da validação dos argumentos de `initialize`, `scaffoldInfo` e método não implementado; `collectSignals` e `collectSignalsSnapshot` rodam fora da fila e da thread principal (não leem estado do cliente) |
 
@@ -212,7 +213,7 @@ que traz o `<queries>` dos gerenciadores de root), então o manifesto mesclado d
 
 ```kotlin
 // android/app/build.gradle.kts
-dependencies { implementation("br.com.ebees.sentomaru:signals-rasp:1.0.0-rc.3") }
+dependencies { implementation("br.com.ebees.sentomaru:signals-rasp:1.0.0-rc.4") }
 ```
 
 Sem ele a checagem não roda e `root_artifacts` nunca dá `NOT_DETECTED` (`UNKNOWN` com `partial=root_package`, ou
@@ -455,6 +456,37 @@ No ASP.NET Core, o adaptador 4.19 traz essas quatro ações protegidas na `Sento
 `RevokeTransactionKeyAsync`. O controlador do consumidor declara as rotas e chama a ação da base, como já faz com
 desafio, inscrição e renovação.
 
+### Confirmação protegida e assinatura do resumo exibido (`confirmAndSign`, plano 44 F4, só Android)
+
+`SentomaruTransactionSigner().confirmAndSign(...)` abre a tela de confirmação do próprio SDK Android
+(`ProtectedTransactionConfirmation`) com o resumo da operação e, só depois de a pessoa tocar em "Confirmar" sem outra janela
+por cima, pede a chave transacional como o `sign` e devolve o valor `sentomaru-tx-v3` do `x-sentomaru-tx-signature`, sobre o
+corpo **e** o hash do resumo mostrado (contrato `transaction-summary-v1`). O servidor reconstrói o resumo a partir do corpo e
+recusa um corpo que diga outra coisa (`401 tx-summary-mismatch`); ele só aceita v3 onde o dono ligou a flag
+`SENTOMARU_TX_SIGNATURE_V3` (desligada em todo ambiente em 15/12/2026).
+
+```dart
+final header = await const SentomaruTransactionSigner().confirmAndSign(
+  operationId: operationId,
+  body: body, // os mesmos bytes que o Dio envia
+  summary: const SentomaruTransactionSummary(
+    amount: '1250.00', currency: 'BRL', recipientName: 'Nome do favorecido', recipientKey: 'chave-pix', recipientInstitution: 'Banco',
+  ),
+  texts: const SentomaruConfirmationTexts(title: 'Confirm the payment', confirm: 'Confirm', cancel: 'Cancel'), // opcional; padrão em português
+  biometricOnly: true,
+);
+```
+
+- Erros novos: `invalidSummary` (campo fora do formato; nada é mostrado) e `screenObscured` (toque encoberto; recuperável,
+  nada assinado). `cancelled` vale para a tela e para o prompt. Sem atividade em primeiro plano, `unavailable`.
+- O resumo é dado pessoal do favorecido: passa uma vez ao lado nativo e não é guardado, registrado nem enviado; só o hash sai,
+  no cabeçalho.
+- **iOS:** ainda não. No iOS a chamada lança `unsupported`: o SDK iOS tem a tela, mas a ponte Flutter do iOS não a abre.
+- Provado num aparelho Android de laboratório (API 35) em 15/12/2026, pelo canal do plugin: tela com `FLAG_SECURE`,
+  textos vindos do Dart, cancelar, toque encoberto, resumo inválido, sem chave e assinatura v3 verificada com PIN
+  (registro com o fornecedor, plano 44 F4). O que a assinatura **não** prova: que a pessoa leu a
+  tela; neste aparelho, biometria forte (só o caminho da credencial do aparelho foi medido).
+
 ## Play Integrity (C-04b, plugin 0.4.0)
 
 `SentomaruConfig(playIntegrityCloudProjectNumber: <número do projeto Google Cloud>)` liga o token consultivo do Play
@@ -494,8 +526,16 @@ reatesta de novo nesta operação. O plugin não reatesta nem repete sozinho.
 Para os arquivos que o controle `asset-encryption` da CLI sela (`contracts/devsecops/cli-v1.md`), o app troca
 `rootBundle.load(chave)` por `SentomaruSealed.load(chave)` (`Future<Uint8List>`, mesma chave do `pubspec.yaml`) e lê o
 arquivo de strings por `SentomaruSealed.string(chave)` (`null` para chave ausente). A decifração é no lado Android do
-plugin, pelo módulo `sealed` do SDK; não há criptografia em Dart. Falhas tipadas: `SentomaruSealedException` com
-`notSealed`, `integrity` ou `formatUnsupported`; no iOS, `UnsupportedError`. **`SentomaruSealedException` não estende
+plugin, pelo módulo `sealed` do SDK, e no lado iOS pelo `SentomaruSealed.Reader` do SDK Swift; não há criptografia em
+Dart. Falhas tipadas: `SentomaruSealedException` com `notSealed`, `integrity` ou `formatUnsupported`; fora de Android e
+iOS, `UnsupportedError`.
+
+**iOS (#753, não lançado; só lógica e Simulator, nada em iPhone):** quem sela é `sentomaru seal-ios --flutter`, numa
+fase Run Script do alvo `Runner` depois de "Thin Binary" e antes da assinatura que o Xcode faz no fim
+(`--bundle "$TARGET_BUILD_DIR/$WRAPPER_NAME" --source "$SRCROOT/.." --assets assets/dados/catalogo.json`). Os arquivos
+protegidos **não** entram nos `assets` do `pubspec.yaml` do release (senão o Flutter leva a cópia em claro ao
+`App.framework`, e a CLI recusa com `original-in-bundle`); o vínculo é `CFBundleIdentifier` + `CFBundleVersion` inteiro
+(um `CFBundleVersion` com ponto é recusado), proposta do #753 à espera da confirmação do dono. **`SentomaruSealedException` não estende
 `SentomaruException`**: um `on SentomaruException catch` não pega as falhas da leitura selada (são de outro domínio,
 os códigos do formato); trate as duas quando o código chamar `load`/`string`.
 
@@ -606,3 +646,21 @@ pins.events.listen((e) => log('${e.reason.wireName} ${e.host}')); // opcional, l
   linha foi instalada (outras instâncias, `HttpClient` cru, `package:http`, WebView ficam fora); só Android (no iOS a
   linha devolve `unsupportedPlatform` e não faz nada); não resiste a quem controla o processo (hooks, reempacotamento);
   sem kill switch remoto nem modo "só reportar".
+
+### Fora do `Dio`: `package:http` e `HttpClient` cru (G14, sem prova em aparelho)
+
+`sentomaruPinnedHttpClient(pins, {context, onBadCertificate})` devolve `(HttpClient, SentomaruPinningInstall)`: no
+Android, um `HttpClient` do `dart:io` com a mesma `connectionFactory` da linha do `Dio` (mesma conferência, mesmas
+recusas de proxy e `http`, mesmos eventos em `pins.events`, mesmo `context`/`onBadCertificate`); fora dele,
+`unsupportedPlatform` e um `HttpClient(context: context)` sem pino. O plugin não depende do `package:http`; quem usa
+embrulha o cliente:
+
+```dart
+final (httpClient, outcome) = sentomaruPinnedHttpClient(pins);
+final client = IOClient(httpClient); // import 'package:http/io_client.dart' (dependência do app)
+```
+
+Vale só para o cliente devolvido. **Testes:** `test/pinning_http_client_test.dart` (mesmo laboratório do
+`pinning_transport_test.dart`): chave fixada e backup aceitas; chave não fixada recusada com **zero** bytes no servidor
+e evento `pin_mismatch`; `http` recusado; host fora da seção passa; expiração volta à confiança; fora do Android não
+fixa. O `IOClient` em si não é exercitado e não há prova em aparelho.

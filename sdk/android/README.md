@@ -561,6 +561,16 @@ val http = OkHttpClient.Builder().addSentomaru(client, routes, signalEvents).bui
 - `enroll(challengeUrl, enrollUrl, send = { signed -> ... })` faz o fluxo todo (desafio, chave nova, envio) pelas rotas do consumidor que repassam à API privada, como a reatestação; recusa do servidor apaga a chave nova. Fora da thread principal.
 - O servidor verifica o cabeçalho (rotas `transaction-keys` e `x-sentomaru-tx-signature`, contrato `transaction-keys-v1`); um servidor sem essa versão ignora ou recusa o cabeçalho. Sem prova em aparelho.
 
+### Confirmação na tela do SDK e assinatura do resumo exibido (v3, plano 44 F4; desligado no servidor)
+
+`signer.confirmAndSign(operationId, bodyBytes, summary, ProtectedTransactionConfirmation(activity), PlatformBiometricAuthenticator(activity), onSigned, onError)` mostra o `TransactionSummary` (valor com duas casas, moeda ISO 4217, nome, chave inteira e, opcional, instituição) numa tela do SDK e, depois do "Confirmar", pede a autenticação e devolve um cabeçalho v3 que cobre o corpo e o hash do resumo exibido. O servidor reconstrói o resumo do corpo pelo `summaryMapping` da política e recusa um corpo que diga outra coisa (`401 tx-summary-mismatch`).
+
+- **Desligado no servidor:** v3 só com `SENTOMARU_TX_SIGNATURE_V3=on`, desligado em todo ambiente até a medição em aparelho. Chame `confirmAndSign` só quando `status` trouxer `v3` em `signatureVersions`.
+- A tela aplica por conta própria `FLAG_SECURE` (sem ele, não abre), filtro e recusa de toque encoberto no "Confirmar" (`TxScreenObscured`, recuperável, sem prompt), dado sensível para acessibilidade (API 34+), sem miniatura nos recentes (API 33+), sobreposição escondida (API 31+, se o app declara `HIDE_OVERLAY_WINDOWS`) e botão armado depois de 600 ms. Sair da tela cancela.
+- O resumo não vai no `Intent` nem é gravado; só o hash sai, no cabeçalho.
+- `PlatformBiometricAuthenticator` pede biometria de classe 3 por padrão. `allowDeviceCredential = true` (API 30+, chave inscrita com `strongBiometricOnly = false`) aceita o PIN do aparelho: a assinatura verifica, mas uma regra `requiresDisplayedSummary` em `enforce` a recusa.
+- **Não prova** que a pessoa leu a tela, nem protege contra hook no processo do app; abaixo da API 31 a sobreposição não some (só a recusa do toque encoberto vale), abaixo da API 34 um serviço de acessibilidade lê a tela. Não medido em aparelho.
+
 ## Toque injetado em telas marcadas (catálogo 1.11.0)
 
 `synthetic_input` (1.1.0) ganha o indicador `injected_touch`: um `ACTION_DOWN` numa tela que o app marca (a mesma chamada `ObscuredTouchMonitor.onTouch` do `overlay`) veio com a flag de evento de acessibilidade (API 33) ou com id de dispositivo virtual. Sem coordenada, pressão, hora nem contagem; qual das duas marcas disparou não é enviado. **Tecnologia assistiva também gera o indicador** (falso positivo por desenho, e pode ser dado sensível): só evidência. Sem toque em tela marcada, nada é dito. Android Auto e monitor externo não são distinguíveis com certeza no cliente (RAT-02): o servidor decide por regra de política; o cliente nunca bloqueia.

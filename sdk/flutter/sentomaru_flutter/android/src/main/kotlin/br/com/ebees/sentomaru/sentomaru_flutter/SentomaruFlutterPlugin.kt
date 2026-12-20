@@ -59,6 +59,8 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
 
     /** D-25: `txKeyCreate`/`txSign`/`txIsEnrolled`/`txDiscard` of Dart; the prompt needs the foreground activity. */
     @Volatile internal var transaction: SentomaruFlutterTransaction? = null
+    /** G28: `operationIntegrityToken` of Dart, on its own worker thread (fail-open). */
+    @Volatile internal var operationIntegrity: SentomaruFlutterOperationIntegrity? = null
     @Volatile private var activity: java.lang.ref.WeakReference<FragmentActivity>? = null
 
     /**
@@ -82,6 +84,7 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
             port = { core.client?.let { AndroidTransactionPort(it, { activity?.get() }) } },
             post = { mainHandler.post(it) },
         )
+        operationIntegrity = SentomaruFlutterOperationIntegrity.forClient({ core.client }) { mainHandler.post(it) }
         sealed = SentomaruFlutterSealed(flutterPluginBinding.applicationContext) { mainHandler.post(it) }
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "sentomaru_flutter")
         channel.setMethodCallHandler(this)
@@ -101,6 +104,8 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         offline = null
         transaction?.shutdown()
         transaction = null
+        operationIntegrity?.shutdown()
+        operationIntegrity = null
         core.shutdown()
     }
 
@@ -117,6 +122,7 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         if (call.method in SentomaruFlutterSealed.METHODS) return result.notImplemented()
         offline?.takeIf { it.handles(call.method) }?.let { return it.onMethodCall(call, result) }
         transaction?.takeIf { it.handles(call.method) }?.let { return it.onMethodCall(call, result) }
+        operationIntegrity?.takeIf { it.handles(call.method) }?.let { return it.onMethodCall(call, result) }
         if (call.method == "scaffoldInfo") return result.success("sentomaru_flutter:0.0.1")
         screenCall(screens, call.method, { call.argument<Any>(it) })?.let { reply ->
             return reply.fold({ result.success(it) }, { result.error("ConfigurationError", it.message, null) })

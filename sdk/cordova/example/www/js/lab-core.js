@@ -537,7 +537,8 @@
       if (busy) { line('Ocupado', 'ERRO Busy', 'aguarde o botao anterior'); return; }
       busy = true;
       try {
-        if (dispatch[id]) await dispatch[id](); else await runStep(id);
+        // Só as chaves do próprio objeto: um id como "constructor" não pode chamar um método herdado (#723, unsafe-dynamic-method).
+        if (Object.prototype.hasOwnProperty.call(dispatch, id)) await dispatch[id](); else await runStep(id); // nosemgrep: unsafe-dynamic-method -- só chave própria do objeto literal, conferida na mesma linha
       } finally { busy = false; await writes; }
     }
     async function runMode(mode, opts) {

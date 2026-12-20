@@ -126,6 +126,9 @@ class TestFakePlatform implements SentomaruFlutterPlatform {
   @override
   Future<T?> invokeTransaction<T>(String method, Map<String, Object?>? arguments) async => null;
 
+  @override
+  Future<String?> operationIntegrityToken({required String operationId, required Uint8List bodyBytes}) async => null;
+
   bool lastScreen = false;
 
   @override

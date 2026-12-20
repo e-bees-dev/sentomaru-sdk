@@ -1,12 +1,13 @@
 {
   "comment": "Versão-alvo da release da Action do SDK (actions/shield/sdk/action.yml, padrões sdk-version e plugin-version) e se ela foi publicada. Plano 43, L4: a árvore sobe de rc sem publicar; o padrão da Action segue este arquivo, nunca a árvore. Só quem publica muda published para true, com a evidência. Os lançamentos que já saíram (pré-releases rc.N autorizadas pelo dono) ficam em publishedReleases, à parte do alvo da Action: o alvo só muda junto com os padrões da Action, quando o dono decide (targetDecision).",
   "actionReleaseTarget": {
-    "android": "1.0.0-rc.2",
-    "flutter": "1.0.0-rc.2"
+    "android": "1.0.0-rc.3",
+    "flutter": "1.0.0-rc.3"
   },
   "published": true,
   "evidence": [
     "publishedReleases[0]: conjunto assinado do sdk-release.yml run 47680087376 (commit d05ad928d) no CodeArtifact e pré-release v1.0.0-rc.2 em e-bees-dev/sentomaru-sdk (59ca37c7a), verify_sdk.py como terceiro em 08/12/2026",
+    "publishedReleases[1]: conjunto assinado do sdk-release.yml run 49043127026 (commit 5ff601a09) no CodeArtifact e pré-release v1.0.0-rc.3 em e-bees-dev/sentomaru-sdk (66f1413c6), verify_sdk.py sobre o release baixado em 13/12/2026",
     "histórico: a 1.0.0-rc.1 (alvo até 08/12/2026) nunca foi assinada nem publicada (docs/devsecops/CLAIMS_DEVSECOPS_V1.md:55, docs/devsecops/sdk-rc1-1.0.0-roteiro.md)"
   ],
   "publishedReleases": [
@@ -24,7 +25,82 @@
       "publicTag": "v1.0.0-rc.2",
       "publicCommit": "59ca37c7a6e8a57bd3b1162c3be25d9075cb9c77",
       "verified": "verify_sdk.py como terceiro sobre a pré-release, 08/12/2026"
+    },
+    {
+      "android": "1.0.0-rc.3",
+      "flutter": "1.0.0-rc.3",
+      "kmp": "1.0.0-rc.3",
+      "kmpEvidence": "#749 (w205): chave própria do KMP, do mesmo conjunto assinado; a pré-release v1.0.0-rc.3 de e-bees-dev/sentomaru-sdk traz sentomaru-kmp-maven-1.0.0-rc.3.zip e sentomaru-kmp-ios-1.0.0-rc.3.zip (lista de assets conferida com gh release view em 15/12/2026); o CodeArtifact não foi reconferido",
+      "prerelease": true,
+      "decision": "dono, 12/12/2026 (canal interno, #733) e 13/12/2026 (repositório público) (contracts/devsecops/sdk-distribution-v1.md)",
+      "signedCommit": "5ff601a09c949fff6dae788938304637cf60058c",
+      "signRun": 49043127026,
+      "channels": [
+        "CodeArtifact sentomaru/sdk (Maven br.com.ebees.sentomaru:*:1.0.0-rc.3 e genérico ebees/sentomaru_flutter 1.0.0-rc.3)",
+        "e-bees-dev/sentomaru-sdk tag v1.0.0-rc.3 (pré-release com o conjunto assinado, com KMP, e os dois verificadores; na main pública só sdk/ mudou)"
+      ],
+      "publicTag": "v1.0.0-rc.3",
+      "publicCommit": "66f1413c69fbbccb55d3433366dc6bd1ed85c85f",
+      "verified": "verify_sdk.py sobre o release baixado, 13/12/2026"
     }
   ],
-  "targetDecision": "dono, 08/12/2026: o alvo da Action (padrões sdk-version e plugin-version de actions/shield/sdk e distribution/sentomaru-shield/sdk) passa de 1.0.0-rc.1 para 1.0.0-rc.2, a versão publicada (CodeArtifact e tag v1.0.0-rc.2). O passo sdk da Action não foi exercitado de ponta a ponta com a 1.0.0-rc.2 neste registro."
+  "targetDecision": "dono, 20/12/2026: o alvo da Action (padrões sdk-version e plugin-version de actions/shield/sdk e distribution/sentomaru-shield/sdk) passa de 1.0.0-rc.2 para 1.0.0-rc.3, a versão publicada (CodeArtifact e tag v1.0.0-rc.3), mantendo a árvore em 1.0.0-rc.4 no máximo +1 rc à frente do padrão da Action.",
+  "otherSdkReleases": {
+    "comment": "Versões já publicadas dos SDKs fora do sdk-release.yml (G16, dono em 14/12/2026: workflows prontos e travados, só o dono publica). tools/devsecops/sdk_wrapper_release.py check-version recusa publicar de novo uma versão listada aqui. Só quem publica acrescenta a linha, com a evidência. Lista vazia = nada publicado.",
+    "ios": [],
+    "react-native": [
+      {
+        "version": "1.0.0-rc.3",
+        "registry": "npm @ebees/sentomaru-react-native",
+        "date": "2026-12-16",
+        "distTags": "next e latest (o npm deu latest por ser a primeira versão do pacote)",
+        "run": 49819322790,
+        "sha256": "60791b3e936960255c2a108e2475768bf3d08d18edcbccf77f3a071fe7b189bc",
+        "note": "#749: sdk-wrappers-release.yml disparado pelo dono; .tgz publicado com --tag next",
+        "evidence": "sdk-wrappers-release.yml run 49819322790: SHA-256 do .tgz conferido pela coordenação com o SHA256SUMS assinado da mesma execução, 16/12/2026"
+      }
+    ],
+    "capacitor": [
+      {
+        "version": "1.0.0-rc.3",
+        "registry": "npm @ebees/sentomaru-capacitor",
+        "date": "2026-12-16",
+        "distTags": "next e latest (o npm deu latest por ser a primeira versão do pacote)",
+        "run": 49823685009,
+        "sha256": "749510c1e7a5cbdc9c31d9ce166768b0f957b071dbea9499556067aec9f394c2",
+        "note": "#749: sdk-wrappers-release.yml disparado pelo dono; .tgz publicado com --tag next",
+        "evidence": "sdk-wrappers-release.yml run 49823685009: SHA-256 do .tgz conferido pela coordenação com o SHA256SUMS assinado da mesma execução, 16/12/2026"
+      }
+    ],
+    "cordova": [
+      {
+        "version": "1.0.0-rc.3",
+        "registry": "npm @ebees/sentomaru-cordova",
+        "date": "2026-12-16",
+        "distTags": "next e latest (o npm deu latest por ser a primeira versão do pacote)",
+        "run": 49826987427,
+        "sha256": "9876f5c7c47bfe5674e600cd35f622899edcf8fc1cefbc919d3deed12781be51",
+        "note": "#749: sdk-wrappers-release.yml disparado pelo dono; .tgz publicado com --tag next",
+        "evidence": "sdk-wrappers-release.yml run 49826987427: SHA-256 do .tgz conferido pela coordenação com o SHA256SUMS assinado da mesma execução, 16/12/2026"
+      }
+    ],
+    "maui": [],
+    "unity": [],
+    "web": [
+      {
+        "version": "1.0.1",
+        "registry": "npm @ebees/sentomaru-web",
+        "date": "2026-12-10",
+        "note": "saiu sem dist/; não usar (seção 1.0.2 do CHANGELOG)",
+        "evidence": "sdk/web/CHANGELOG.md"
+      },
+      {
+        "version": "1.0.2",
+        "registry": "npm @ebees/sentomaru-web",
+        "date": "2026-12-10",
+        "note": "republicação da 1.0.1 com os módulos",
+        "evidence": "docs/plano-final/47-estado-corrente.md:41"
+      }
+    ]
+  }
 }

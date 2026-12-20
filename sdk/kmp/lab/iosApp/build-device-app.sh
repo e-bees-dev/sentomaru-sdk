@@ -10,7 +10,7 @@ CFG=${1:-Release}
 ROOT=$(cd ../../../.. && pwd)
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 "$ROOT/sdk/android/gradlew" --offline -p "$ROOT/sdk/kmp/lab" ":shared:link${CFG}FrameworkIosArm64"
-FW_DIR=$(cd ../shared/build/bin/iosArm64/$(echo "$CFG" | tr 'A-Z' 'a-z')Framework && pwd)
+FW_DIR=$(cd "../shared/build/bin/iosArm64/$(echo "$CFG" | tr 'A-Z' 'a-z')Framework" && pwd)
 SDK=$(xcrun --sdk iphoneos --show-sdk-path); T=arm64-apple-ios15.0
 OUT=out; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/SentomaruKmpLab.app"
 IOS=$ROOT/sdk/ios/Sources; HYB=$ROOT/sdk/ios-hybrid-core/Sources; BR=$ROOT/sdk/kmp/ios-bridge/Sources

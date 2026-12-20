@@ -6,10 +6,10 @@ import Security
 /// byte — `urlSession(_:didReceive:completionHandler:)` fires during the TLS handshake, same guarantee the Dart side
 /// documents ("no byte of the request is written" before the pin decision).
 ///
-/// Install on the app's **own** `URLSession` (never `SentomaruTransport`'s, which only talks to the enrollment host
-/// and has its own delegate already): `URLSession(configuration: .default, delegate: PinnedSessionDelegate(pins:
-/// pins), delegateQueue: nil)`. Only hosts named by `pins` are affected; every other host gets the system's default
-/// handling, exactly as without this delegate.
+/// Install on the app's **own** `URLSession` (`SentomaruTransport` already enforces `SentomaruConfig.pins` when
+/// configured): `URLSession(configuration: .default, delegate: PinnedSessionDelegate(pins: pins), delegateQueue: nil)`.
+/// Only hosts named by `pins` are affected; every other host gets the system's default handling, exactly as without
+/// this delegate.
 ///
 /// **What this does NOT do, unlike the Android `network_security_config` and the Flutter `connectionFactory`:**
 /// refuse plain `http://` to a pinned host, or a connection made through a configured proxy, before connecting.

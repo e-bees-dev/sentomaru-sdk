@@ -14,7 +14,7 @@ test('cabeçalho de sinais: formato do SignalsHeader.cs (ordem fixa, detalhe ord
   });
   assert.equal(
     header,
-    '{"catalogVersion":"1.22.0","collectedAt":"2026-11-18T12:00:00.000Z","durationMs":7,"observations":[{"capabilityId":"root_indicated","version":"1.0.0","state":"NOT_DETECTED","source":"client_observed","observedAt":"2026-11-18T12:00:00.000Z","detail":{"a":"y","b":"\\u00e7\\"\\\\"}}]}',
+    '{"catalogVersion":"1.24.0","collectedAt":"2026-11-18T12:00:00.000Z","durationMs":7,"observations":[{"capabilityId":"root_indicated","version":"1.0.0","state":"NOT_DETECTED","source":"client_observed","observedAt":"2026-11-18T12:00:00.000Z","detail":{"a":"y","b":"\\u00e7\\"\\\\"}}]}',
   );
   assert.equal(buildSignalsHeader({ collectedAt: '2026-11-18T12:00:00Z', durationMs: -3, observations: [] }).includes('"durationMs":0'), true);
   for (const s of ['detected', 'notDetected', 'NOT_DETECTED', 'unknown', 'unsupported', 'error', 'stale', 'STALE']) assert.doesNotThrow(() => buildSignalsHeader(obs(s)), s);

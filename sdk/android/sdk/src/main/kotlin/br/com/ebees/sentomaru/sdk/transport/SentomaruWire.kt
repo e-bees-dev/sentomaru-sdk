@@ -27,7 +27,7 @@ internal object SentomaruWire {
     /** Sentomaru and signature headers: never forwarded to a host the SDK does not govern, nor on an unsigned hop. */
     val SENTOMARU_HEADERS: List<String> = Profile.CALLER_HEADERS.filter { it.startsWith("x-sentomaru-") } +
         listOf(Profile.CONTENT_DIGEST, Profile.SIGNATURE_INPUT, Profile.SIGNATURE, SignalsHeader.NAME, Profile.OPERATION_ID_HEADER,
-            Profile.TX_SIGNATURE_HEADER, SentomaruLocationHeader.NAME)
+            Profile.TX_SIGNATURE_HEADER, SentomaruLocationHeader.NAME, PlayIntegrityHeader.NAME)
 
     /** A route host the client does not allow could only ever fail closed: refuse the installation instead. */
     fun requireRoutesWithin(client: SentomaruClient, routes: SentomaruRoutes?) =

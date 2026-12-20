@@ -118,6 +118,9 @@ class MockSentomaruFlutterPlatform
 
   @override
   Future<String> renewSession({String? expectedSessionId}) async => 'renewed-session';
+
+  @override
+  Future<String?> operationIntegrityToken({required String operationId, required Uint8List bodyBytes}) async => null;
 }
 
 void main() {

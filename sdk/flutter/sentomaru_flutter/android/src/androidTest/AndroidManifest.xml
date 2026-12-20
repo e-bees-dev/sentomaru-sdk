@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plan 44 F4 (issue 757): the host of the device proof of txConfirmAndSign. Only in the test APK, never in the plugin. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="br.com.ebees.sentomaru.sentomaru_flutter.ConfirmHostActivity" android:exported="false" />
+    </application>
+</manifest>

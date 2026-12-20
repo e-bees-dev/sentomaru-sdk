@@ -44,6 +44,8 @@ void main() {
         ...SentomaruSignalsCatalog.injectionCapabilityIds,
         ...SentomaruSignalsCatalog.bootCapabilityIds,
         ...SentomaruSignalsCatalog.virtualCapabilityIds,
+        ...SentomaruSignalsCatalog.nativeHookCapabilityIds,
+        ...SentomaruSignalsCatalog.bundleIntegrityCapabilityIds,
       ], client);
       expect(SentomaruSignalsCatalog.defaultCapabilityIds.toSet().intersection(
           SentomaruSignalsCatalog.raspCapabilityIds.toSet()), isEmpty);
@@ -73,7 +75,7 @@ void main() {
     });
 
     test('catalogVersion from the catalog, collectedAt and observedAt in UTC, durationMs kept', () {
-      expect(wire['catalogVersion'], '1.22.0');
+      expect(wire['catalogVersion'], '1.24.0');
       expect(wire['collectedAt'], '2026-10-21T10:00:00.000Z');
       expect(wire['durationMs'], 12);
       for (final o in wire['observations'] as List) {
@@ -96,6 +98,8 @@ void main() {
         ...SentomaruSignalsCatalog.injectionCapabilityIds,
         ...SentomaruSignalsCatalog.bootCapabilityIds,
         ...SentomaruSignalsCatalog.virtualCapabilityIds,
+        ...SentomaruSignalsCatalog.nativeHookCapabilityIds,
+        ...SentomaruSignalsCatalog.bundleIntegrityCapabilityIds,
       ]);
       for (final o in items) {
         final fixture = contractCaps.firstWhere((c) => c['capabilityId'] == o['capabilityId'])['fixture'];

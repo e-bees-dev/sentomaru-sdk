@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Plan 44 F4 (G27): the SDK's confirmation screen. Not exported; opened only by ProtectedTransactionConfirmation with a token of
+     the app's own process. The SDK declares no permission: the app declares HIDE_OVERLAY_WINDOWS (overlays hidden at API 31+)
+     and USE_BIOMETRIC (PlatformBiometricAuthenticator) when it uses the confirmation. configChanges keeps the screen (and its
+     pending call) across rotation and resizing; any other recreation cancels, which signs nothing. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:allowBackup="false" />
+    <application android:allowBackup="false">
+        <activity
+            android:name="br.com.ebees.sentomaru.sdk.TransactionConfirmationActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+    </application>
 </manifest>

@@ -21,3 +21,5 @@ Os sinais vão em `x-sentomaru-signals`, montado por `SentomaruSdk.SignalsHeader
 ## Limite do RASP no emulador
 
 Depurador conectado (`jdwp_connected`) não provado no emulador; ver L57 para os itens de aparelho real.
+
+Desde a w202 (14/12/2026) a fachada C# expõe o sinal nativo do Android tipado: `SignalsReader.ReadDebuggerAttached(snapshot.Find("debugger_attached"))` devolve `JdwpConnected` e `JdwpWaiting` (`true`, `false` ou `null` quando a chamada não rodou, com o código em `NotMeasured`). A prova é só a cadeia de vetores Kotlin para C# (`contracts/sdk/hybrid-bridge-v1-vectors.json`, seção `debuggerAttached`), sem emulador nem aparelho; o sinal segue `client_observed` e evadível, e não vê depurador nativo.

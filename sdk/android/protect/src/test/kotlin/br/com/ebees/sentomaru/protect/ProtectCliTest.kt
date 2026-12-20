@@ -310,19 +310,13 @@ class ProtectCliTest {
                 refused(5, "app-incompatible", *dry(aab, profile(section)), env = env)
                 refused(4, "profile-format", *dry(aab, profile(section.replace("2027-03-31", "2027-04-25"))), env = env)
                 refused(4, "control-version-unsupported", *dry(aab, profile(section.replace(""""version":"1",""", """"version":"2","""))), env = env)
-                val out = work.resolve("out-pinning-apk-$i")
-                val (code, _, err) = run(*dry(apk, profile("$both,$section"), out.path), env = env)
-                assertEquals(err, 0, code)
-                val report = JsonParser.parseString(out.resolve("report.json").readText()).asJsonObject
-                val controls = report.getAsJsonArray("controls").map { it.asJsonObject }
-                assertEquals(listOf("runtime-injection", "network-signing", "network-pinning"), controls.map { it.get("id").asString })
-                assertEquals(listOf("res.xml.added", "resources.entry.added", "manifest.network-security-config.set", "manifest.meta-data.added"),
-                    controls[2].getAsJsonArray("changes").map { it.asJsonObject.get("id").asString })
-                // The real run of an APK with network-pinning stays control-failed (the control edits an AAB only). D-16-lab-gate: with
-                // SENTOMARU_LAB=1 the registered run is refused first (usage, before the run is opened).
+                // G03 (w202): an APK input with network-pinning is refused up front, in the dry-run as in the real run.
+                refused(5, "app-incompatible", *dry(apk, profile("$both,$section"), work.resolve("out-pinning-apk-$i").path), env = env)
+                // The real run of an APK with network-pinning is refused as app-incompatible (the run is opened and closed as refused). D-16-lab-gate:
+                // with SENTOMARU_LAB=1 the registered run is refused first (usage).
                 FakeRegistry().use { registry ->
                     val gate = env["SENTOMARU_LAB"] == "1"
-                    refused(if (gate) 2 else 6, if (gate) "usage" else "control-failed", "--input", apk.path, "--profile", profile(section).path,
+                    refused(if (gate) 2 else 5, if (gate) "usage" else "app-incompatible", "--input", apk.path, "--profile", profile(section).path,
                         "--out", work.resolve("out-pin-apk-real-$i").path, "--sign", "none",
                         env = env + mapOf("SENTOMARU_BUILDER_TOKEN" to "builder-token-fixture", "SENTOMARU_API" to registry.address.toString()))
                     assertEquals(gate, registry.calls.isEmpty())

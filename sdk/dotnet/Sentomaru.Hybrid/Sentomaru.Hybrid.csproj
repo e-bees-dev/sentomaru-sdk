@@ -11,6 +11,9 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <RootNamespace>Sentomaru.Hybrid</RootNamespace>
+    <!-- Release version of the .NET/MAUI SDK (CHANGELOG.md of sdk/dotnet). IsPackable stays false: only the release workflow
+         (sdk-wrappers-release.yml, tools/devsecops/sdk_wrapper_release.py) packs it, with -p:IsPackable=true. -->
+    <Version>1.0.0-rc.3</Version>
   </PropertyGroup>
   <!-- MalwareList reads its JSON with System.Text.Json, which netstandard2.1 does not ship (Unity cannot take the NuGet
        package); it is a signals helper the Unity package does not use yet. -->

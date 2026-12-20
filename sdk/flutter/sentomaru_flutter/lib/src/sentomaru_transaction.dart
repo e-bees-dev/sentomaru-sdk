@@ -19,6 +19,74 @@ enum SentomaruTransactionError {
   channelError,
   invalidSummary,
   screenCaptured,
+
+  /// Plan 44 F4 (Android): the confirm button of the SDK's screen was touched while another window covered it, or the screen
+  /// could not be protected. Recoverable: no prompt opened and nothing was signed. Ask the person to close what is drawn over the
+  /// app and try again.
+  screenObscured,
+}
+
+/// Plan 44 F4 (contract `transaction-summary-v1`): what the SDK's own confirmation screen shows and the v3 signature covers by
+/// hash. [amount] has two decimals, no sign (`1250.00`) and is shown exactly as given; [currency] is ISO 4217 (`BRL`);
+/// [recipientKey] is the full key, never masked. The fields are the recipient's personal data: the plugin passes them to the
+/// native screen once and never stores, logs or sends them (only the hash leaves the device, in the header). The formats are
+/// checked natively: an invalid field is [SentomaruTransactionError.invalidSummary], before anything is shown.
+class SentomaruTransactionSummary {
+  const SentomaruTransactionSummary({
+    required this.amount,
+    required this.currency,
+    required this.recipientName,
+    required this.recipientKey,
+    this.recipientInstitution,
+  });
+  final String amount;
+  final String currency;
+  final String recipientName;
+  final String recipientKey;
+  final String? recipientInstitution;
+
+  Map<String, Object?> toMap() => {
+        'amount': amount,
+        'currency': currency,
+        'recipientName': recipientName,
+        'recipientKey': recipientKey,
+        'recipientInstitution': ?recipientInstitution,
+      };
+
+  /// Never the values: a summary that reaches a log must not carry the recipient's data.
+  @override
+  String toString() => 'SentomaruTransactionSummary(<redacted>)';
+}
+
+/// Captions of the SDK's confirmation screen; each one left `null` keeps the SDK's Portuguese default. Captions only: the values
+/// on the screen come from [SentomaruTransactionSummary] and nothing else.
+class SentomaruConfirmationTexts {
+  const SentomaruConfirmationTexts({
+    this.title,
+    this.amount,
+    this.recipient,
+    this.key,
+    this.institution,
+    this.confirm,
+    this.cancel,
+  });
+  final String? title;
+  final String? amount;
+  final String? recipient;
+  final String? key;
+  final String? institution;
+  final String? confirm;
+  final String? cancel;
+
+  Map<String, String> toMap() => {
+        'title': ?title,
+        'amount': ?amount,
+        'recipient': ?recipient,
+        'key': ?key,
+        'institution': ?institution,
+        'confirm': ?confirm,
+        'cancel': ?cancel,
+      };
 }
 
 /// D-25 (Android): the server challenge of `POST challenges` (contract `transaction-keys-v1`), as the consumer route returns it.
@@ -76,6 +144,7 @@ class SentomaruTransactionSigner {
     'Transaction:SIGNING_FAILED': SentomaruTransactionError.signingFailed,
     'Transaction:INVALID_SUMMARY': SentomaruTransactionError.invalidSummary,
     'Transaction:SCREEN_CAPTURED': SentomaruTransactionError.screenCaptured,
+    'Transaction:SCREEN_OBSCURED': SentomaruTransactionError.screenObscured,
     'NotInitialized': SentomaruTransactionError.notInitialized,
   };
 
@@ -143,6 +212,44 @@ class SentomaruTransactionSigner {
         if (_android) 'biometricOnly': biometricOnly,
         if (_android) 'cancelLabel': ?cancelLabel,
       });
+
+  /// Plan 44 F4 (Android and iOS): shows [summary] on the SDK's own protected confirmation screen and, only after the
+  /// person confirmed there, asks for the key like [sign] and returns a v3 value of `x-sentomaru-tx-signature`
+  /// (`sentomaru-tx-v3`) over [body] AND the hash of the summary shown. The server rebuilds the summary from the body
+  /// and refuses a body that says something else (`401 tx-summary-mismatch`); it takes v3 only where the owner turned
+  /// it on.
+  ///
+  /// Errors: [SentomaruTransactionError.invalidSummary] (a field out of its format, nothing shown),
+  /// [SentomaruTransactionError.cancelled], [SentomaruTransactionError.screenObscured] (Android: touch covered by
+  /// another window) and [SentomaruTransactionError.screenCaptured] (iOS: screen recording/mirroring active), all
+  /// recoverable with nothing signed, then the errors of [sign]. Needs a foreground activity/view controller
+  /// (`unavailable` without one). On platforms other than Android and iOS this method throws
+  /// [SentomaruTransactionError.unsupported].
+  ///
+  /// Android only: [biometricOnly] and [cancelLabel] match [sign] and are ignored on iOS.
+  ///
+  /// A v3 signature proves that the enrolled key, after the person authenticated, signed this summary as the SDK showed it. It
+  /// does not prove that the person read the screen.
+  Future<String> confirmAndSign({
+    required String operationId,
+    required Uint8List body,
+    required SentomaruTransactionSummary summary,
+    SentomaruConfirmationTexts? texts,
+    String? reason,
+    bool biometricOnly = true,
+    String? cancelLabel,
+  }) {
+    final captions = texts?.toMap() ?? const <String, String>{};
+    return _call<String>('txConfirmAndSign', {
+      'operationId': operationId,
+      'body': body,
+      'summary': summary.toMap(),
+      if (captions.isNotEmpty) 'texts': captions,
+      'reason': ?reason,
+      if (_android) 'biometricOnly': biometricOnly,
+      if (_android) 'cancelLabel': ?cancelLabel,
+    });
+  }
 
   /// Deletes the key (after revoking it on the server).
   Future<void> discard() => _call<void>('txDiscard');

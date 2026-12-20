@@ -34,7 +34,7 @@ export function scrubSecrets(text: string): string {
   let out = text;
   for (const shape of SECRET_SHAPES) out = out.replace(shape, '[omitido]');
   return out.replace(LONG_RUN, (run) => {
-    if (CODE_SHAPED.test(run)) return run;
+    if (CODE_SHAPED.test(run)) return run; // nosemgrep: detect-redos -- medido linear no V8 com entrada maliciosa; só roda no app de laboratório
     return /^[A-Za-z]+$/.test(run) && run.length < 40 ? run : '[omitido]';
   });
 }
@@ -470,7 +470,7 @@ export function createLab(deps: LabDeps) {
   /** Como a tela roda: os simples passam por `run`; os compostos cuidam de si. */
   async function press(id: string): Promise<void> {
     const button = LAB_BUTTONS.find((b) => b.id === id);
-    const action = actions[id];
+    const action = actions[id]; // nosemgrep: unsafe-dynamic-method -- id conferido antes contra a lista fixa LAB_BUTTONS
     if (button === undefined || action === undefined) throw new Error(`botão desconhecido: ${id}`);
     if (button.composite) await action();
     else await run(button.label, action);

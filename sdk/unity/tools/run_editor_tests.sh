@@ -52,4 +52,4 @@ for mode in EditMode PlayMode; do
   echo "${unity_version} ${mode}: ${line}"
   case "$line" in *"failed=0") ;; *) status=1;; esac
 done
-exit $status
+exit "$status"

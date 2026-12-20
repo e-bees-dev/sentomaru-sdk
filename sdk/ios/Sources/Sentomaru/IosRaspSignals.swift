@@ -26,7 +26,8 @@ extension SignalsCollector {
         ("rootful_path", ["/Applications/blackra1n.app", "/Library/MobileSubstrate/MobileSubstrate.dylib",
                           "/Library/MobileSubstrate/DynamicLibraries", "/usr/lib/libsubstitute.dylib", "/usr/lib/libhooker.dylib",
                           "/private/var/stash", "/.bootstrapped", "/.installed_unc0ver"]),
-        ("rootless_path", ["/var/jb", "/var/binpack", "/private/preboot/jb"]),
+        ("rootless_path", ["/var/jb", "/var/jb/basebin", "/var/jb/usr/bin/sshd", "/var/jb/Applications/Sileo.app",
+                           "/var/binpack", "/private/preboot/jb"]),
     ]
 
     /// Image paths a stock process loads from: the shared cache and system volumes. The app's own bundle is added at run time.

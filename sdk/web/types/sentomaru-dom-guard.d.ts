@@ -6,11 +6,15 @@ export type DomViolationKind =
   | 'unauthorized_iframe_origin'
   | 'unauthorized_form_action'
   | 'unauthorized_link_origin'
-  | 'unauthorized_egress_origin';
+  | 'unauthorized_egress_origin'
+  | 'unauthorized_iframe_srcdoc'
+  | 'unauthorized_object_origin'
+  | 'unauthorized_embed_origin';
 
 export interface DomViolation {
   kind: DomViolationKind;
-  tag: 'SCRIPT' | 'IFRAME' | 'FORM' | 'LINK' | 'NETWORK';
+  /** 'NETWORK' is an outbound request (fetch, beacon, XHR, Image src, WebSocket, EventSource); 'BUTTON' and 'INPUT' carry formaction. */
+  tag: 'SCRIPT' | 'IFRAME' | 'FORM' | 'LINK' | 'OBJECT' | 'EMBED' | 'BUTTON' | 'INPUT' | 'NETWORK';
   origin: string;
 }
 

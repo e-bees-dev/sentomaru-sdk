@@ -87,7 +87,7 @@ flutter {
 
 dependencies {
     // Prova #507: o laboratório lê a posição pela fonte do SDK (mesma versão que o plugin usa).
-    implementation("br.com.ebees.sentomaru:sdk:1.0.0-rc.3")
+    implementation("br.com.ebees.sentomaru:sdk:1.0.0-rc.4")
     // Versions pinned by the integration_test plugin's own runtime classpath (consistent resolution).
     androidTestImplementation("androidx.test:runner:1.2.0")
     androidTestImplementation("androidx.test:rules:1.2.0")

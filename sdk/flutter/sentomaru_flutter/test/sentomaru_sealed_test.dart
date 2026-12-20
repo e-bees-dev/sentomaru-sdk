@@ -101,9 +101,17 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  test('iOS reaches the channel with the same pubspec key (#753)', () async {
+    answer((call) async => Uint8List.fromList([1, 2]));
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(await SentomaruSealed.load('assets/dados/catalogo.bin'), Uint8List.fromList([1, 2]));
+    debugDefaultTargetPlatformOverride = null;
+    expect(calls.single.arguments, {'key': 'assets/dados/catalogo.bin'});
+  });
+
   test('other platforms: UnsupportedError without the channel', () async {
     answer((call) async => Uint8List(0));
-    for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.linux, TargetPlatform.windows]) {
       debugDefaultTargetPlatformOverride = platform;
       expect(() => SentomaruSealed.load('assets/x.bin'), throwsUnsupportedError);
       expect(() => SentomaruSealed.string('k'), throwsUnsupportedError);

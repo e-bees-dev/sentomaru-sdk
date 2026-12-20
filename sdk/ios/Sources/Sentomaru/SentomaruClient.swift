@@ -35,6 +35,8 @@ public final class SentomaruClient: @unchecked Sendable {
     let offline: OfflineSealer
     /// Where the "this record was written by this install" marker lives (see `verifyInstallLocked`); nil = no check.
     let installMarker: UserDefaults?
+    /// G18: the device identifier declared in enrollment and rotation bodies; nil = none declared.
+    let deviceIdentifier: DeviceIdentifierSource?
 
     private let gate = AsyncSerial()
     // Mutable state below is only touched inside `gate.run`.
@@ -48,8 +50,9 @@ public final class SentomaruClient: @unchecked Sendable {
     public init(config: SentomaruConfig, keys: InstallationKeys, store: InstallationStore, appAttest: AppAttestService,
                 now: @escaping @Sendable () -> Date = { Date() },
                 offlineStore: OfflineStateStore = KeychainOfflineStateStore(), offlineClocks: OfflineClocks = .live,
-                installMarker: UserDefaults? = nil) {
+                installMarker: UserDefaults? = nil, deviceIdentifier: DeviceIdentifierSource? = nil) {
         self.installMarker = installMarker
+        self.deviceIdentifier = deviceIdentifier
         self.offline = OfflineSealer(keys: keys, store: offlineStore, clocks: offlineClocks)
         self.config = config
         self.keys = keys
@@ -77,7 +80,8 @@ public final class SentomaruClient: @unchecked Sendable {
                 return previous
             }
             let client = SentomaruClient(config: config, keys: SecureEnclaveKeys(), store: KeychainInstallationStore(config: config),
-                                         appAttest: DeviceCheckAppAttestService(), installMarker: .standard)
+                                         appAttest: DeviceCheckAppAttestService(), installMarker: .standard,
+                                         deviceIdentifier: KeychainDeviceIdentifier())
             registry[config.identity] = client
             return client
         }
@@ -234,7 +238,8 @@ public final class SentomaruClient: @unchecked Sendable {
             do {
                 let spki = try keyCall { try keys.exists(current.alias) ? try keys.publicKey(current.alias) : try keys.generate(current.alias) }
                 let evidence = try await attest(attestationChallenge: challenge.attestationChallenge, spki: spki, record: &current)
-                current.body = try EnrollmentBody.encode(token: challenge.token, publicKey: spki, appAttest: evidence, config: config)
+                current.body = try EnrollmentBody.encode(token: challenge.token, publicKey: spki, appAttest: evidence, config: config,
+                                                         deviceId: deviceIdentifier?.identifier())
                 current.publicKey = spki
                 current.appAttestKeyId = evidence.keyId
             } catch SentomaruError.unsupported(let capability) {
@@ -307,7 +312,7 @@ public final class SentomaruClient: @unchecked Sendable {
                 guard proof.count == 64 else { throw SentomaruError.keyUnavailable }
                 let body = try EnrollmentBody.encode(token: challenge.token, publicKey: spki, appAttest: evidence,
                                                      predecessor: ReenrollmentProof.member(previousInstallation: previous, signature: proof),
-                                                     config: config)
+                                                     config: config, deviceId: deviceIdentifier?.identifier())
                 pending = PendingRotation(alias: newAlias, challenge: challenge, body: body, publicKey: spki,
                                           appAttestKeyId: evidence.keyId, sent: false)
             } catch {

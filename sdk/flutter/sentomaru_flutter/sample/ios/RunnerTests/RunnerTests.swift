@@ -186,14 +186,93 @@ final class SentomaruFlutterBridgeTests: XCTestCase {
         return b
     }
 
+    // MARK: - Sealed assets (#753)
+
+    /// A flat bundle (iOS layout) with the flutter case of the shared vectors at `assets/sentomaru/sealed/`, its
+    /// `CFBundleIdentifier` and `CFBundleVersion` the vector's package and versionCode, as `sentomaru seal-ios --flutter` writes it.
+    private func sealedBundle(versionOffset: Int = 0, plainCopy: Data? = nil) throws -> (Bundle, [String: Any]) {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../../contracts/devsecops/sealed-v1-vectors.json").standardized
+        let vectors = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: root)) as? [String: Any])
+        let vector = try XCTUnwrap((vectors["cases"] as? [[String: Any]])?.first { $0["name"] as? String == "flutter-asset-without-strings" })
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sealed-\(UUID().uuidString).app")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("assets/sentomaru/sealed"), withIntermediateDirectories: true)
+        let info: [String: Any] = ["CFBundleIdentifier": vector["package"] as! String,
+                                   "CFBundleVersion": String((vector["versionCode"] as! Int) + versionOffset)]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: dir.appendingPathComponent("Info.plist"))
+        let header = vector["header"] as! [String: Any]
+        try Self.hex(header["sealedHex"] as! String).write(to: dir.appendingPathComponent(header["entry"] as! String))
+        for file in vector["files"] as! [[String: Any]] {
+            try Self.hex(file["sealedHex"] as! String).write(to: dir.appendingPathComponent(file["sealedEntry"] as! String))
+        }
+        if let plainCopy {
+            let flutter = dir.appendingPathComponent("Frameworks/App.framework/flutter_assets/assets/dados")
+            try FileManager.default.createDirectory(at: flutter, withIntermediateDirectories: true)
+            try plainCopy.write(to: flutter.appendingPathComponent("plain.bin"))
+        }
+        return (try XCTUnwrap(Bundle(url: dir)), vector)
+    }
+
+    private static func hex(_ text: String) -> Data {
+        var out = Data()
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.index(index, offsetBy: 2)
+            out.append(UInt8(text[index..<next], radix: 16)!)
+            index = next
+        }
+        return out
+    }
+
+    func testSealedLoadOpensWhatSealIosWrote() async throws {
+        let (bundle, vector) = try sealedBundle()
+        let b = SentomaruFlutterBridge(sealedBundle: bundle)
+        let file = (vector["files"] as! [[String: Any]]).first { $0["flutterKey"] != nil }!
+        let reply = await call(b, "sealedLoad", ["key": file["flutterKey"] as! String])
+        XCTAssertEqual(reply, .success(Self.hex(file["plainHex"] as! String)))
+        // Sealed without a strings file: `string` is not-sealed, as on Android.
+        let string = await call(b, "sealedString", ["key": "k"])
+        XCTAssertEqual(string, .failure("not-sealed"))
+        let absent = await call(b, "sealedLoad", ["key": "assets/dados/ausente.bin"])
+        XCTAssertEqual(absent, .failure("not-sealed"))
+    }
+
+    func testSealedLoadWithAnotherBundleVersionIsIntegrity() async throws {
+        let (bundle, vector) = try sealedBundle(versionOffset: 1)
+        let file = (vector["files"] as! [[String: Any]]).first { $0["flutterKey"] != nil }!
+        let reply = await call(SentomaruFlutterBridge(sealedBundle: bundle), "sealedLoad", ["key": file["flutterKey"] as! String])
+        XCTAssertEqual(reply, .failure("integrity"))
+    }
+
+    func testSealedArgumentsAreCheckedBeforeTheReader() async throws {
+        let b = SentomaruFlutterBridge(sealedBundle: try sealedBundle().0)
+        for key in ["", "/abs", "a//b", "../x", "a/.."] {
+            let reply = await call(b, "sealedLoad", ["key": key])
+            XCTAssertEqual(reply, .failure("InvalidArgument"), key)
+        }
+        let config = await call(b, "sealedConfigure", ["allowPlainFallback": "sim"])
+        XCTAssertEqual(config, .failure("InvalidArgument"))
+        let ok = await call(b, "sealedConfigure", ["allowPlainFallback": false, "plainStringsKey": NSNull()])
+        XCTAssertEqual(ok, .success(nil))
+    }
+
+    func testABundleWithoutTheIosBindingIsNotSealed() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plain-\(UUID().uuidString).app")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "br.com.ebees.x", "CFBundleVersion": "1.2.3"],
+                                           format: .xml, options: 0).write(to: dir.appendingPathComponent("Info.plist"))
+        let reply = await call(SentomaruFlutterBridge(sealedBundle: try XCTUnwrap(Bundle(url: dir))), "sealedLoad", ["key": "assets/x.bin"])
+        XCTAssertEqual(reply, .failure("not-sealed"))
+    }
+
     // MARK: - Configuration
 
     func testScaffoldAndUnknownMethods() async {
         let b = bridge()
         let scaffold = await call(b, "scaffoldInfo")
         XCTAssertEqual(scaffold, .success("sentomaru_flutter:0.0.1"))
-        // Answered in Dart before the channel on iOS (reattestation, sealed assets).
-        for method in ["reattestationDue", "reattestIfDue", "reattest", "sealedLoad", "nope"] {
+        // Answered in Dart before the channel on iOS (reattestation).
+        for method in ["reattestationDue", "reattestIfDue", "reattest", "nope"] {
             let reply = await call(b, method)
             XCTAssertEqual(reply, .notImplemented, method)
         }
@@ -532,8 +611,16 @@ final class SentomaruFlutterBridgeTests: XCTestCase {
         reply = await call(b, "collectSignalsSnapshot", ["rasp": true, "expectedSignerDigests": [String(repeating: "a", count: 64)]])
         map = try XCTUnwrap(reply.value as? [String: Any])
         let list = try XCTUnwrap(map["observations"] as? [[String: Any]])
-        XCTAssertEqual(list.count, 15)
-        XCTAssertEqual(Set(list.dropFirst(6).compactMap { $0["state"] as? String }), ["unsupported"])
+        // 6 default + 6 D-05 (with real app_debuggable) + 3 D-12c (with real installer_class) + 5 iOS RASP/integrity (native_instrumentation, binary_integrity, jailbreak_artifacts, dyld_injection, bundle_integrity)
+        XCTAssertEqual(list.count, 20)
+        let byId = Dictionary(uniqueKeysWithValues: list.compactMap { o -> (String, String)? in
+            guard let id = o["capabilityId"] as? String, let state = o["state"] as? String else { return nil }
+            return (id, state)
+        })
+        for iosId in ["app_debuggable", "installer_class", "native_instrumentation", "binary_integrity", "jailbreak_artifacts", "dyld_injection", "bundle_integrity"] {
+            XCTAssertNotNil(byId[iosId], "missing iOS signal \(iosId)")
+            XCTAssertNotEqual(byId[iosId], "unsupported", "\(iosId) must be collected on iOS")
+        }
 
         reply = await call(b, "collectSignalsSnapshot", ["rasp": "yes"])
         XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
@@ -631,13 +718,33 @@ final class SentomaruFlutterBridgeTests: XCTestCase {
         func publicKey(_ alias: String) -> Data? { lock.scoped { keys[alias]?.publicKey.derRepresentation } }
     }
 
-    private func transactionBridge(_ txKeys: SoftwareTransactionKeys) -> SentomaruFlutterBridge {
+    private final class FakeConfirmation: TransactionConfirming, @unchecked Sendable {
+        private let lock = NSLock()
+        let outcome: ConfirmationOutcome
+        private(set) var seenSummary: TransactionSummary?
+        let seenTexts: ConfirmationTexts
+
+        init(outcome: ConfirmationOutcome, texts: ConfirmationTexts) {
+            self.outcome = outcome
+            self.seenTexts = texts
+        }
+
+        func confirm(_ summary: TransactionSummary) async -> ConfirmationOutcome {
+            lock.scoped { seenSummary = summary }
+            return outcome
+        }
+    }
+
+    private func transactionBridge(
+        _ txKeys: SoftwareTransactionKeys,
+        confirmation: @escaping @Sendable (ConfirmationTexts) async -> TransactionConfirming? = SentomaruFlutterBridge.liveConfirmation
+    ) -> SentomaruFlutterBridge {
         let keys = keys, store = store, appAttest = appAttest, server = server, clock = clock
         return SentomaruFlutterBridge(factory: { config in
             let client = SentomaruClient(config: config, keys: keys, store: store, appAttest: appAttest, now: { clock.now() },
                                          offlineStore: MemoryOfflineStore(), offlineClocks: .live)
             return .init(client: client, enroll: { try await server.enroll($0) }, renew: { try await server.renew($0) })
-        }, transactionKeys: { txKeys })
+        }, transactionKeys: { txKeys }, transactionConfirmation: confirmation)
     }
 
     private final class MemoryOfflineStore: OfflineStateStore, @unchecked Sendable {
@@ -730,6 +837,106 @@ final class SentomaruFlutterBridgeTests: XCTestCase {
             let reply = await call(b, "txSign", ["operationId": "0123456789abcdef-op", "body": Data()])
             XCTAssertEqual(reply, .failure(code))
         }
+    }
+
+    func testTransactionConfirmAndSignProducesV3HeaderAndMapsOutcomes() async throws {
+        let txKeys = SoftwareTransactionKeys()
+        let recorded = LockBox<FakeConfirmation>()
+        let outcomeBox = LockBox<ConfirmationOutcome>(.confirmed)
+        let b = transactionBridge(txKeys) { texts in
+            guard let outcome = outcomeBox.get() else { return nil }
+            let fake = FakeConfirmation(outcome: outcome, texts: texts)
+            recorded.set(fake)
+            return fake
+        }
+        await enrolled(b)
+        _ = await call(b, "txKeyCreate")
+        _ = await call(b, "txKeyCommit")
+
+        let summary: [String: Any] = [
+            "amount": "1250.00",
+            "currency": "BRL",
+            "recipientName": "Favorecido Fictício",
+            "recipientKey": "lab@exemplo.invalid",
+            "recipientInstitution": "Banco Fictício",
+        ]
+        let texts: [String: Any] = [
+            "title": "Confirm Pix",
+            "confirm": "Send",
+            "captured": "Stop recording",
+        ]
+        var reply = await call(b, "txConfirmAndSign", [
+            "operationId": "0123456789abcdef-op",
+            "body": Data("{\"amount\":\"1250.00\"}".utf8),
+            "summary": summary,
+            "texts": texts,
+            "reason": "Confirmar Pix",
+        ])
+        let v3 = try XCTUnwrap(reply.value as? String)
+        XCTAssertTrue(v3.hasPrefix("sentomaru-tx-v3."), v3)
+        XCTAssertTrue(TransactionSignature.isHeaderValue(v3), v3)
+        XCTAssertEqual(recorded.get()?.seenTexts.title, "Confirm Pix")
+        XCTAssertEqual(recorded.get()?.seenTexts.confirm, "Send")
+        XCTAssertEqual(recorded.get()?.seenTexts.captured, "Stop recording")
+        XCTAssertEqual(recorded.get()?.seenSummary?.amount, "1250.00")
+
+        // Invalid summary format -> Transaction:INVALID_SUMMARY (never shows screen)
+        var badSummary = summary
+        badSummary["amount"] = "12.3"
+        reply = await call(b, "txConfirmAndSign", [
+            "operationId": "0123456789abcdef-op",
+            "body": Data(),
+            "summary": badSummary,
+        ])
+        XCTAssertEqual(reply, .failure("Transaction:INVALID_SUMMARY"))
+
+        // Cancelled -> Transaction:CANCELLED
+        outcomeBox.set(.cancelled)
+        reply = await call(b, "txConfirmAndSign", [
+            "operationId": "0123456789abcdef-op",
+            "body": Data(),
+            "summary": summary,
+        ])
+        XCTAssertEqual(reply, .failure("Transaction:CANCELLED"))
+
+        // Screen captured -> Transaction:SCREEN_CAPTURED
+        outcomeBox.set(.screenCaptured)
+        reply = await call(b, "txConfirmAndSign", [
+            "operationId": "0123456789abcdef-op",
+            "body": Data(),
+            "summary": summary,
+        ])
+        XCTAssertEqual(reply, .failure("Transaction:SCREEN_CAPTURED"))
+
+        // Nil presenter -> Transaction:UNAVAILABLE
+        outcomeBox.set(nil)
+        reply = await call(b, "txConfirmAndSign", [
+            "operationId": "0123456789abcdef-op",
+            "body": Data(),
+            "summary": summary,
+        ])
+        XCTAssertEqual(reply, .failure("Transaction:UNAVAILABLE"))
+
+        // Bad params -> InvalidRequest:PARAMS
+        outcomeBox.set(.confirmed)
+        for badArgs: [String: Any] in [
+            ["operationId": "0123456789abcdef-op", "body": Data()],
+            ["operationId": "0123456789abcdef-op", "body": Data(), "summary": ["amount": "1.00"]],
+            ["operationId": "0123456789abcdef-op", "body": Data(), "summary": summary, "texts": ["unknownKey": "x"]],
+            ["operationId": "0123456789abcdef-op", "body": Data(), "summary": summary, "texts": ["title": "   "]],
+            ["operationId": "0123456789abcdef-op", "body": Data(), "summary": summary, "reason": 123],
+        ] {
+            reply = await call(b, "txConfirmAndSign", badArgs)
+            XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
+        }
+    }
+
+    private final class LockBox<T: Sendable>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: T?
+        init(_ initial: T? = nil) { value = initial }
+        func get() -> T? { lock.scoped { value } }
+        func set(_ newValue: T?) { lock.scoped { value = newValue } }
     }
 
     func testSnapshotWithScreenAddsTheTwoScreenIds() async throws {

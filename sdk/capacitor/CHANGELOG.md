@@ -1,7 +1,13 @@
 # Changelog
 
-## Não lançado
+## 1.0.0-rc.4 (pré-release, 20/12/2026)
 
+- Sobe com o trem alinhado dos SDKs para `1.0.0-rc.4` (SDK Android `1.0.0-rc.4`, podspec e exemplo atualizados). Sem mudança de API pública; nada publicado neste commit.
+
+## 1.0.0-rc.3 (pré-release, 16/12/2026; npm `@ebees/sentomaru-capacitor`, dist-tag `next`)
+
+- #749 (dono, 15/12/2026): registro npm, escopo `@ebees`; `private: true` saiu e `publishConfig` é público. Publicado no npm em 16/12/2026 pelo dono (`sdk-wrappers-release.yml`, dist-tag `next`; o npm também deu `latest`, por ser a primeira versão do pacote: instale com a versão explícita ou `@next`).
+- G14 (#754, aditivo, nada publicado): pinning da seção `network-pinning` no HTTP nativo do app. Android: `SentomaruNetworkPins` (`br.com.ebees.sentomaru.hybrid`, cópia do `sdk/hybrid-core`) num `OkHttpClient` de plugin. iOS: `SentomaruHybridPinning` do `SentomaruHybridCore` (`sessionConfiguration()` ou `registerForSharedSession()`). O `fetch` da página (WebView) fica fora. Sem dependência nova. Só teste de host; nada em aparelho.
 - Peers opcionais `@capacitor/android` e `@capacitor/ios`: `>=7.6.9 <8.0.0 || >=8.4.3` (GHSA-rvm3-566m-v7fv). Um app em versão anterior passa a ter conflito de peer no `npm install`. O app de exemplo foi para `android`, `core` e `ios` 7.6.9; não foi compilado depois da troca.
 
 ## 1.0.0-rc.2 (pré-release, 08/12/2026: só o código-fonte, na tag `v1.0.0-rc.2` de `e-bees-dev/sentomaru-sdk`; pacote não publicado)

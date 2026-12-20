@@ -3,6 +3,7 @@ package br.com.ebees.sentomaru.sdk
 import android.content.Context
 import com.google.android.gms.tasks.Tasks
 import com.google.android.play.core.integrity.IntegrityManagerFactory
+import com.google.android.play.core.integrity.IntegrityTokenRequest
 import com.google.android.play.core.integrity.StandardIntegrityException
 import com.google.android.play.core.integrity.StandardIntegrityManager.PrepareIntegrityTokenRequest
 import com.google.android.play.core.integrity.StandardIntegrityManager.StandardIntegrityTokenProvider
@@ -43,4 +44,32 @@ class PlayIntegrityTokenSource(context: Context, private val cloudProjectNumber:
         })
 
     override fun token(requestHash: String): String? = requester.token(requestHash)
+}
+
+/**
+ * G28: Play Integrity CLASSIC request, for an app that cannot use the standard provider (for example a rare,
+ * high-value operation where the classic quota is acceptable). The value the contract defines is sent as the
+ * `nonce` (43 base64url characters without padding); Google echoes it in `requestDetails.nonce` and the server
+ * compares it exactly as the standard `requestHash`. No provider and no cache; one request per call, bounded by
+ * [timeoutMillis]; every failure answers null. Interruption is preserved.
+ */
+class PlayIntegrityClassicTokenSource(context: Context, private val cloudProjectNumber: Long,
+    private val timeoutMillis: Long = 4_000) : IntegrityTokenSource {
+    private val context = context.applicationContext
+
+    init {
+        require(cloudProjectNumber > 0) { "Invalid cloud project number" }
+        require(timeoutMillis in 500..10_000) { "Invalid timeout" }
+    }
+
+    override fun token(requestHash: String): String? = try {
+        Tasks.await(IntegrityManagerFactory.create(context).requestIntegrityToken(
+            IntegrityTokenRequest.builder().setNonce(requestHash).setCloudProjectNumber(cloudProjectNumber).build()),
+            timeoutMillis, TimeUnit.MILLISECONDS).token()
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        null
+    } catch (_: Exception) {
+        null
+    }
 }

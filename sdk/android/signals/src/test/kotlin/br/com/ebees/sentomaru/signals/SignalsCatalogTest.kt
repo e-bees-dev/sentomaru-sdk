@@ -51,9 +51,11 @@ class SignalsCatalogTest {
         assertEquals(boot, SignalsCatalog.BOOT_CAPABILITY_IDS)
         val virtual = listOf("app_virtualized")
         assertEquals(virtual, SignalsCatalog.VIRTUAL_CAPABILITY_IDS)
-        assertEquals(frozen + rasp + appIntegrity + deviceThreat + screen + session + instrumentation + injection + boot + virtual, SignalsCatalog.CAPABILITIES.map { it.capabilityId })
-        assertEquals(28, SignalsCatalog.CAPABILITIES.size)
-        assertEquals("1.22.0", SignalsCatalog.VERSION)
+        val nativeHook = listOf("native_hook_indicated")
+        assertEquals(nativeHook, SignalsCatalog.NATIVE_HOOK_CAPABILITY_IDS)
+        assertEquals(frozen + rasp + appIntegrity + deviceThreat + screen + session + instrumentation + injection + boot + virtual + nativeHook, SignalsCatalog.CAPABILITIES.map { it.capabilityId })
+        assertEquals(29, SignalsCatalog.CAPABILITIES.size)
+        assertEquals("1.24.0", SignalsCatalog.VERSION)
     }
 
     @Test
@@ -69,9 +71,9 @@ class SignalsCatalogTest {
             if (cap.capabilityId != "code_integrity")
                 assertTrue("Supported states must include DETECTED", cap.supportedStates.contains(SignalState.DETECTED))
         }
-        // Catalog 1.7.0: ios only where the iOS SDK (D-10e) collects a value; every entry keeps android and minSdk; 1.22.0 adds call_active (CXCallObserver).
+        // Catalog 1.7.0: ios only where the iOS SDK (D-10e) collects a value; every entry keeps android and minSdk; 1.22.0 adds call_active (CXCallObserver); 1.24.0 adds #816 iOS parity.
         assertEquals(
-            listOf("debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared", "call_active", "native_instrumentation"),
+            listOf("debug_attached", "emulator_detected", "root_indicated", "os_version", "app_debuggable", "installer_class", "synthetic_input", "screen_shared", "location_mock", "call_active", "native_instrumentation"),
             SignalsCatalog.CAPABILITIES.filter { "ios" in it.supportedPlatforms }.map { it.capabilityId },
         )
         assertTrue(SignalsCatalog.CAPABILITIES.all { setOf("android", "ios").containsAll(it.supportedPlatforms) })

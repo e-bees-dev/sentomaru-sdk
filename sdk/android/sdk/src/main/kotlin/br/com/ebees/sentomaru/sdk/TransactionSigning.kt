@@ -32,6 +32,17 @@ abstract class TransactionError(code: String, val recoverable: Boolean) : Sentom
     class Unavailable(val platformCode: Int) : TransactionError("TxUnavailable", true)
     /** The signature could not be computed even after authentication. */
     class SigningFailed : TransactionError("TxSigningFailed", false)
+    /**
+     * Plan 44 F4: a field of the [TransactionSummary] is out of its format (the transaction-summary contract). Nothing was shown,
+     * no nonce was made and nothing was signed: a caller error, not recoverable by asking again with the same summary.
+     */
+    class SummaryInvalid : TransactionError("TxSummaryInvalid", false)
+    /**
+     * Plan 44 F4, RECOVERABLE: the confirmation was touched while another window covered it (fully or partly), or the screen
+     * could not be shown protected. No prompt was opened, no nonce was made and nothing was signed. Ask the person to close what
+     * is drawn over the app and try again.
+     */
+    class ScreenObscured : TransactionError("TxScreenObscured", true)
 }
 
 /** The consumer route's answer from the private API, passed through: HTTP status and body text. */
@@ -116,7 +127,10 @@ enum class TransactionSignatureVersion { V1, V2 }
 object TransactionSignature {
     const val VERSION = "sentomaru-tx-v1"
     const val VERSION_2 = "sentomaru-tx-v2"
+    /** Plan 44 F4 (contract section 2c): v2 plus the hash of the summary the SDK showed. Made only by [SentomaruTransactionSigner.confirmAndSign]. */
+    const val VERSION_3 = "sentomaru-tx-v3"
     const val NONCE_BYTES = 16
+    const val SUMMARY_HASH_BYTES = 32
 
     /**
      * The exact bytes the transaction key signs in v1: `sentomaru-tx-v1 LF nonce LF operation-id LF body-digest`, nonce and
@@ -143,6 +157,31 @@ object TransactionSignature {
         val digest = b64.encodeToString(MessageDigest.getInstance("SHA-256").digest(body))
         return "$VERSION_2\n${b64.encodeToString(nonce)}\n$issuedAt\n$operationId\n$digest".toByteArray(Charsets.UTF_8)
     }
+
+    /**
+     * v3 bytes (plan 44 F4): the five v2 lines under the label `sentomaru-tx-v3`, then the summary hash (SHA-256 of the canonical
+     * [TransactionSummary], base64url without padding) as the sixth line. A v3 signature never verifies as v2 or v1.
+     */
+    fun message(nonce: ByteArray, issuedAtSeconds: Long, operationId: String, body: ByteArray, summaryHash: ByteArray): ByteArray {
+        require(nonce.size == NONCE_BYTES) { "nonce must be $NONCE_BYTES bytes" }
+        require(summaryHash.size == SUMMARY_HASH_BYTES) { "summary hash must be $SUMMARY_HASH_BYTES bytes" }
+        require(OPERATION_ID.matches(operationId)) { "invalid operation id" }
+        val issuedAt = issuedAtText(issuedAtSeconds)
+        val b64 = Base64.getUrlEncoder().withoutPadding()
+        val digest = b64.encodeToString(MessageDigest.getInstance("SHA-256").digest(body))
+        return "$VERSION_3\n${b64.encodeToString(nonce)}\n$issuedAt\n$operationId\n$digest\n${b64.encodeToString(summaryHash)}"
+            .toByteArray(Charsets.UTF_8)
+    }
+
+    /** `sentomaru-tx-v3.<nonce>.<issuedAt>.<summaryHash>.<signature>`: the hash travels, never the summary. */
+    fun header(nonce: ByteArray, issuedAtSeconds: Long, summaryHash: ByteArray, p1363: ByteArray): String {
+        require(summaryHash.size == SUMMARY_HASH_BYTES) { "summary hash must be $SUMMARY_HASH_BYTES bytes" }
+        val b64 = Base64.getUrlEncoder().withoutPadding()
+        return "$VERSION_3.${b64.encodeToString(nonce)}.${issuedAtText(issuedAtSeconds)}.${b64.encodeToString(summaryHash)}." +
+            b64.encodeToString(p1363)
+    }
+
+    internal fun isOperationId(value: String) = OPERATION_ID.matches(value)
 
     /** `sentomaru-tx-v1.<nonce>.<signature>`, base64url without padding, signature in IEEE P1363 (r || s). */
     fun header(nonce: ByteArray, p1363: ByteArray): String {
@@ -287,6 +326,59 @@ class SentomaruTransactionSigner @JvmOverloads constructor(
                 val p1363 = EcdsaSignatureFormat.derToP1363(authenticated.sign())
                 if (version == TransactionSignatureVersion.V1) TransactionSignature.header(nonce, p1363)
                 else TransactionSignature.header(nonce, issuedAt, p1363)
+            } catch (_: GeneralSecurityException) { return@authenticate onError(TransactionError.SigningFailed()) }
+            catch (_: IllegalArgumentException) { return@authenticate onError(TransactionError.SigningFailed()) }
+            onSigned(value)
+        }, onError)
+    }
+
+    /**
+     * Plan 44 F4 (G27): shows [summary] on the SDK's own confirmation screen ([confirmation], in production
+     * [ProtectedTransactionConfirmation]) and, only after the person confirmed there with a touch no other window covered, asks
+     * [authenticator] for the key (the transaction key needs the person on every use) and calls [onSigned] with a v3 header over
+     * the body AND the hash of the summary that was shown. The server rebuilds the summary from the body and refuses a body that
+     * says something else (`401 tx-summary-mismatch`); it takes v3 only where the owner turned it on (`status` lists `v3`).
+     *
+     * Exactly one callback is called. Before anything is shown: [TransactionError.SummaryInvalid] (a field out of its format),
+     * [TransactionError.SigningFailed] (an operation id out of the profile) and [TransactionError.NotEnrolled]. From the screen:
+     * [TransactionError.Cancelled] and [TransactionError.ScreenObscured], both recoverable, with no prompt, no nonce and nothing
+     * signed. After it: the errors of [sign]. The summary is never stored, logged or sent; only its hash is in the header.
+     *
+     * What a v3 signature proves: the enrolled key, after the person authenticated, signed this summary as the SDK showed it, for
+     * this body. It does not prove that the person read the screen, nor that the screen was not covered on a compromised device.
+     */
+    fun confirmAndSign(operationId: String, body: ByteArray, summary: TransactionSummary, confirmation: TransactionConfirming,
+                       authenticator: TransactionAuthenticator, onSigned: (String) -> Unit, onError: (TransactionError) -> Unit) {
+        if (!TransactionSignature.isOperationId(operationId)) return onError(TransactionError.SigningFailed())
+        val shown = summary.normalized()
+        val summaryHash = shown?.hash() ?: return onError(TransactionError.SummaryInvalid())
+        if (activeAlias() == null) return onError(TransactionError.NotEnrolled())
+        val answered = java.util.concurrent.atomic.AtomicBoolean()
+        confirmation.confirm(shown) { outcome ->
+            if (!answered.compareAndSet(false, true)) return@confirm // a second answer of a faulty screen is ignored
+            when (outcome) {
+                ConfirmationOutcome.CANCELLED -> onError(TransactionError.Cancelled())
+                ConfirmationOutcome.SCREEN_OBSCURED -> onError(TransactionError.ScreenObscured())
+                ConfirmationOutcome.CONFIRMED -> signShown(operationId, body, summaryHash, authenticator, onSigned, onError)
+            }
+        }
+    }
+
+    /** The v3 signature after the screen: the nonce and the clock are taken only now, after the person confirmed. */
+    private fun signShown(operationId: String, body: ByteArray, summaryHash: ByteArray, authenticator: TransactionAuthenticator,
+                          onSigned: (String) -> Unit, onError: (TransactionError) -> Unit) {
+        val alias = activeAlias() ?: return onError(TransactionError.NotEnrolled())
+        val nonce = ByteArray(TransactionSignature.NONCE_BYTES).also { random.nextBytes(it) }
+        val issuedAt = nowSeconds()
+        val message = try { TransactionSignature.message(nonce, issuedAt, operationId, body, summaryHash) }
+        catch (_: IllegalArgumentException) { return onError(TransactionError.SigningFailed()) }
+        val signature = try { keys.initSign(alias) }
+        catch (_: TransactionKeyInvalidatedException) { return onError(TransactionError.KeyInvalidated()) }
+        catch (_: GeneralSecurityException) { return onError(TransactionError.KeyInvalidated()) }
+        authenticator.authenticate(signature, { authenticated ->
+            val value = try {
+                authenticated.update(message)
+                TransactionSignature.header(nonce, issuedAt, summaryHash, EcdsaSignatureFormat.derToP1363(authenticated.sign()))
             } catch (_: GeneralSecurityException) { return@authenticate onError(TransactionError.SigningFailed()) }
             catch (_: IllegalArgumentException) { return@authenticate onError(TransactionError.SigningFailed()) }
             onSigned(value)

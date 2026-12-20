@@ -10,7 +10,7 @@ import { type SignalsSnapshot, type SignRequest, SentomaruError } from './types.
 export const SIGNALS_HEADER_NAME = 'x-sentomaru-signals';
 export const SIGNALS_HEADER_MAX = 4096;
 /** contracts/sdk/signals-catalog-v1.json "version" (a test keeps them equal). */
-export const SIGNALS_CATALOG_VERSION = '1.22.0';
+export const SIGNALS_CATALOG_VERSION = '1.24.0';
 
 const WIRE_STATE: Record<string, string> = {
   detected: 'DETECTED', not_detected: 'NOT_DETECTED', unknown: 'UNKNOWN', unsupported: 'UNSUPPORTED', error: 'ERROR',

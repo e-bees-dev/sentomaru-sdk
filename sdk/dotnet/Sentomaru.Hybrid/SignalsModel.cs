@@ -42,7 +42,7 @@ namespace Sentomaru.Hybrid
     /// <summary>The signals catalog this binding was written against (contracts/sdk/signals-catalog-v1.json); a test keeps these equal to it.</summary>
     public static class SignalsCatalogInfo
     {
-        public const string Version = "1.22.0";
+        public const string Version = "1.24.0";
         public const string ScreenCaptureVersion = "1.1.0";
     }
 
@@ -63,8 +63,47 @@ namespace Sentomaru.Hybrid
         public const int MaxReported = 9;
     }
 
+    /// <summary>
+    /// <c>debugger_attached</c> 1.0.0 detail on Android, as the native SDK detector (D-05, JDWP only) reports it through the bridge: true or
+    /// false for a call that ran, null for a call that did not (its code is then in <see cref="NotMeasured"/>). Same limits as the native
+    /// signal: <c>client_observed</c>, evadable, no native debugger or ptrace. Not present on iOS (that capability is <c>debug_attached</c>).
+    /// </summary>
+    public sealed record DebuggerAttachedDetail(bool? JdwpConnected, bool? JdwpWaiting, IReadOnlyList<string> NotMeasured)
+    {
+        public const string JdwpConnectedCode = "jdwp_connected";
+        public const string JdwpWaitingCode = "jdwp_waiting";
+    }
+
     public static class SignalsReader
     {
+        /// <summary>
+        /// The typed detail of a <c>debugger_attached</c> observation (w202 G12, the native Android signal reused by the MAUI and Unity
+        /// facades), or null when the state carries none (unsupported/error without <c>indicators</c>). A code outside the two JDWP checks,
+        /// or a check both found and not run, is a ChannelError.
+        /// </summary>
+        public static DebuggerAttachedDetail? ReadDebuggerAttached(SignalObservation observation)
+        {
+            if (observation.CapabilityId != "debugger_attached") throw Bad("not a debugger_attached observation");
+            if (!observation.Data.TryGetValue("indicators", out var indicators)) return null;
+            var found = indicators == "none" ? new List<string>() : Codes(indicators, "indicators");
+            var partial = observation.Data.TryGetValue("partial", out var text) ? Codes(text, "partial") : new List<string>();
+            foreach (var key in observation.Data.Keys)
+                if (key is not ("indicators" or "partial")) throw Bad($"unknown debugger_attached detail '{key}'");
+            if (found.Intersect(partial).Any()) throw Bad("a debugger_attached check both found and not run");
+            bool? Answer(string code) => partial.Contains(code) ? null : found.Contains(code);
+            return new DebuggerAttachedDetail(Answer(DebuggerAttachedDetail.JdwpConnectedCode), Answer(DebuggerAttachedDetail.JdwpWaitingCode), partial);
+        }
+
+        private static List<string> Codes(string text, string key)
+        {
+            var codes = text.Split(',').ToList();
+            foreach (var code in codes)
+                if (code is not (DebuggerAttachedDetail.JdwpConnectedCode or DebuggerAttachedDetail.JdwpWaitingCode))
+                    throw Bad($"unknown debugger_attached {key} code '{code}'");
+            if (codes.Distinct().Count() != codes.Count) throw Bad($"repeated debugger_attached {key} code");
+            return codes;
+        }
+
         /// <summary>Reads the map <c>collectSignalsSnapshot</c> returns. Strict: a missing field, an unknown state or a non-text detail is a ChannelError, never a default.</summary>
         public static SignalsSnapshot ReadSnapshot(IReadOnlyDictionary<string, object?> reply)
         {

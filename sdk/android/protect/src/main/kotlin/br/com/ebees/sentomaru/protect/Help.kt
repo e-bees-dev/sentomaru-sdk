@@ -28,7 +28,7 @@ object Help {
         |Exit codes: 0 done; anything else is an error, named on stderr. --help and -h exit 0.
         |
         |Other commands: sentomaru --version | controls | verify | scope | policy | register | openbao-certificate
-        |                declare | sbom | profile fetch | ci login   (each with --help)
+        |                declare | sbom | profile fetch | ci login | seal-ios   (each with --help)
     """.trimMargin()
 
     /** True when `--help` or `-h` is used as an option, not as the value of one (`--out -h` is a value). */

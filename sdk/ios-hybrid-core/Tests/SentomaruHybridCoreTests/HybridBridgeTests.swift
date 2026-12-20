@@ -660,7 +660,12 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         map = try XCTUnwrap(reply.value as? [String: Any])
         let list = try XCTUnwrap(map["observations"] as? [[String: Any]])
         XCTAssertEqual(list.count, 15)
-        XCTAssertEqual(Set(list.dropFirst(6).compactMap { $0["state"] as? String }), ["unsupported"])
+        // Issue #816: app_debuggable and installer_class are now collected on iOS (unknown on macOS test host); the rest remain unsupported.
+        let androidOnly = list.dropFirst(6).filter {
+            let id = $0["capabilityId"] as? String
+            return id != "app_debuggable" && id != "installer_class"
+        }
+        XCTAssertEqual(Set(androidOnly.compactMap { $0["state"] as? String }), ["unsupported"])
 
         reply = await call(b, "collectSignalsSnapshot", ["rasp": "yes"])
         XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
@@ -672,23 +677,23 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         reply = await call(b, "collectSignalsSnapshot", ["rasp": NSNumber(value: true)])
         XCTAssertEqual(reply.kind, .success)
 
-        // F-08 parity: optional `session` adds call_active last; anything but a bool is refused.
+        // F-07/F-08 parity (#816): optional `session` adds location_mock and call_active last; anything but a bool is refused.
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "session": true])
         map = try XCTUnwrap(reply.value as? [String: Any])
         let withSession = try XCTUnwrap(map["observations"] as? [[String: Any]])
-        XCTAssertEqual(withSession.count, 7)
-        XCTAssertEqual(withSession.last?["capabilityId"] as? String, "call_active")
+        XCTAssertEqual(withSession.count, 8)
+        XCTAssertEqual(withSession.suffix(2).map { $0["capabilityId"] as? String }, ["location_mock", "call_active"])
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "session": NSNumber(value: 1)])
         XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
 
-        // Plano 44: optional `screen` adds screen_capture (UNSUPPORTED on iOS) and screen_shared before `session`'s
-        // call_active; `deviceThreat` (Android-only detectors) is ignored here; a `screen` that is not a bool is refused.
+        // Plano 44 + #816: optional `screen` adds screen_capture (UNSUPPORTED on iOS) and screen_shared before `session`'s
+        // location_mock and call_active; `deviceThreat` (Android-only detectors) is ignored here; a `screen` that is not a bool is refused.
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": true, "session": true,
                                                          "deviceThreat": ["riskyAccessibilityPackages": ["com.example.tool"]]])
         map = try XCTUnwrap(reply.value as? [String: Any])
         let withScreen = try XCTUnwrap(map["observations"] as? [[String: Any]])
-        XCTAssertEqual(withScreen.count, 9)
-        XCTAssertEqual(withScreen.suffix(3).map { $0["capabilityId"] as? String }, ["screen_capture", "screen_shared", "call_active"])
+        XCTAssertEqual(withScreen.count, 10)
+        XCTAssertEqual(withScreen.suffix(4).map { $0["capabilityId"] as? String }, ["screen_capture", "screen_shared", "location_mock", "call_active"])
         XCTAssertEqual(withScreen[6]["state"] as? String, "unsupported")
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": NSNull()])
         XCTAssertEqual(((reply.value as? [String: Any])?["observations"] as? [Any])?.count, 6)

@@ -56,7 +56,7 @@ public struct SignalsSnapshot: Sendable, Equatable {
     /// Catalog version the observations follow (the catalog JSON `version`). 1.7.0 declared `ios` in
     /// `supportedPlatforms` of the four capabilities this collector answers with a value (`SignalsTests`); 1.22.0 declared it
     /// for `call_active` (``SignalsCollector/callActive()``, opt-in).
-    public static let catalogVersion = "1.22.0"
+    public static let catalogVersion = "1.24.0"
     /// The server refuses the whole forwarded message for a longer header value (`message-format`).
     public static let maxHeaderLength = 4096
 
@@ -281,13 +281,15 @@ public struct SignalsCollector: Sendable {
     public static let screenCapabilityIds = ["screen_capture", "screen_shared"]
     /// F-08/D-24 consultive session capability, opt-in, the iOS side of the Android `SignalsCollector.sessionDetectors(...)`
     /// group: `call_active`, read from `CXCallObserver`; the catalog declares `ios` for it since 1.22.0 (``callActive()``).
-    public static let sessionCapabilityIds = ["call_active"]
+    public static let sessionCapabilityIds = ["location_mock", "call_active"]
     /// D-19 (catalog 1.16.0) consultive capability, opt-in: signs of dynamic instrumentation in this process (`NativeInstrumentation.swift`).
     public static let instrumentationCapabilityIds = ["native_instrumentation"]
     /// D-12c iOS (catalog 1.17.0) consultive capability, opt-in: signs of a repackaged or decrypted binary (`BinaryIntegrity.swift`).
     public static let binaryIntegrityCapabilityIds = ["binary_integrity"]
     /// iOS RASP (catalog 1.18.0) consultive capabilities, opt-in, iOS only (`IosRaspSignals.swift`).
     public static let iosRaspCapabilityIds = ["jailbreak_artifacts", "dyld_injection"]
+    /// #816 Fatia 2 (catalog 1.24.0) consultive capability, opt-in, iOS only (`BundleIntegrity.swift`).
+    public static let bundleIntegrityCapabilityIds = ["bundle_integrity"]
 
     /// Well-known jailbreak artifacts (rootful and rootless). Only their presence is reported, never which one.
     static let jailbreakPaths = [
@@ -330,17 +332,36 @@ public struct SignalsCollector: Sendable {
     /// the call can skew it; it is never negative.
     public func snapshot(rasp: Bool = false, appIntegrity: Bool = false, screen: Bool = false, session: Bool = false,
                          instrumentation: Bool = false, binaryIntegrity: Bool = false,
-                         iosRasp: Bool = false) -> SignalsSnapshot {
+                         iosRasp: Bool = false, bundleIntegrity: SentomaruBundleIntegrity.Expected? = nil,
+                         installerClass: Bool = false, appDebuggable: Bool = false,
+                         locationFlags: SentomaruLocationSourceFlags? = nil) -> SignalsSnapshot {
         let collectedAt = now()
         var observations = defaultObservations()
-        let extra = (rasp ? Self.raspCapabilityIds : []) + (appIntegrity ? Self.appIntegrityCapabilityIds : [])
         let at = now()
-        observations += extra.map { SignalObservation($0, .unsupported, at: at) }
+        if rasp {
+            for id in Self.raspCapabilityIds {
+                if id == "app_debuggable" {
+                    observations.append(self.appDebuggable())
+                } else {
+                    observations.append(SignalObservation(id, .unsupported, at: at))
+                }
+            }
+        }
+        if appIntegrity {
+            for id in Self.appIntegrityCapabilityIds {
+                if id == "installer_class" {
+                    observations.append(self.installerClass())
+                } else {
+                    observations.append(SignalObservation(id, .unsupported, at: at))
+                }
+            }
+        }
         if screen {
             observations.append(SignalObservation("screen_capture", .unsupported, at: now()))
             observations.append(screenShared())
         }
         if session {
+            observations.append(locationMock(flags: locationFlags))
             observations.append(callActive())
         }
         if instrumentation {
@@ -353,11 +374,70 @@ public struct SignalsCollector: Sendable {
             observations.append(jailbreakArtifacts())
             observations.append(dyldInjection())
         }
+        if let expected = bundleIntegrity {
+            observations.append(self.bundleIntegrity(expected: expected))
+        }
+        if installerClass && !appIntegrity {
+            observations.append(self.installerClass())
+        }
+        if appDebuggable && !rasp {
+            observations.append(self.appDebuggable())
+        }
         let elapsed = now().timeIntervalSince(collectedAt)
         let snapshot = SignalsSnapshot(catalogVersion: SignalsSnapshot.catalogVersion, collectedAt: collectedAt,
                                        durationMs: max(0, Int((elapsed * 1000).rounded(.down))), observations: observations)
         events?.observe(snapshot)
         return snapshot
+    }
+
+    /// #816 Fatia 2: maps `SentomaruBundleIntegrity.Report` to catalog capability `bundle_integrity`.
+    public func bundleIntegrity(expected: SentomaruBundleIntegrity.Expected = .init(),
+                                bundle: Bundle = .main) -> SignalObservation {
+        let report = SentomaruBundleIntegrity.check(expected: expected, runtime: environment.runtime, bundle: bundle)
+        var detail = ["indicators": report.indicators.isEmpty ? "none" : report.indicators.joined(separator: ",")]
+        if !report.partial.isEmpty { detail["partial"] = report.partial.joined(separator: ",") }
+        return SignalObservation("bundle_integrity", report.state, at: now(), detail: detail)
+    }
+
+    /// #816 Fatia 3: iOS distribution channel (`installer_class`), public APIs only.
+    public func installerClass(bundle: Bundle = .main) -> SignalObservation {
+        let at = now()
+        guard environment.runtime == .device else {
+            return SentomaruInstallerClass.classify(runtime: environment.runtime, embeddedProfile: .none,
+                                                    signatureTeamId: nil, receiptFilename: nil, at: at)
+        }
+        return SentomaruInstallerClass.check(bundle: bundle, at: at)
+    }
+
+    /// #816 Fatia 4: iOS 15+ `location_mock` from app-supplied `CLLocation.sourceInformation` flags.
+    /// CarPlay / external Bluetooth GPS (`isProducedByAccessory`) maps to `UNKNOWN` (`external_accessory`), never `DETECTED`.
+    public func locationMock(flags: SentomaruLocationSourceFlags?) -> SignalObservation {
+        let at = now()
+        guard let flags else {
+            return SignalObservation("location_mock", .unknown, at: at, detail: ["result": "unavailable"])
+        }
+        if flags.isSimulatedBySoftware {
+            return SignalObservation("location_mock", .detected, at: at, detail: ["result": "software_simulated"])
+        }
+        if flags.isProducedByAccessory {
+            return SignalObservation("location_mock", .unknown, at: at, detail: ["result": "external_accessory"])
+        }
+        return SignalObservation("location_mock", .notDetected, at: at, detail: ["result": "none"])
+    }
+
+    /// #816 Fatia 6: iOS `app_debuggable` via `get-task-allow` entitlement in Mach-O `CSSLOT_ENTITLEMENTS`.
+    public func appDebuggable(bundle: Bundle = .main) -> SignalObservation {
+        let at = now()
+        guard environment.runtime == .device else {
+            return SignalObservation("app_debuggable", .unknown, at: at,
+                                     detail: ["indicators": "none", "partial": "not_ios_device"])
+        }
+        guard let getTaskAllow = bundle.executableURL.flatMap(CodeSignatureReader.read)?.getTaskAllow else {
+            return SignalObservation("app_debuggable", .unknown, at: at,
+                                     detail: ["indicators": "none", "partial": "entitlements"])
+        }
+        return SignalObservation("app_debuggable", getTaskAllow ? .detected : .notDetected, at: at,
+                                 detail: ["indicators": getTaskAllow ? "get_task_allow" : "none"])
     }
 
     func defaultObservations() -> [SignalObservation] {

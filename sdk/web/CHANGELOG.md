@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.3
+
+Contornos do DOM-guard (`@ebees/sentomaru-web/dom-guard`, item 3 do lote w218). Mesma garantia LGPD de antes: só a tag e a **origem** de destino; nunca valor, caminho, query, cookie ou corpo. Sem publicação.
+
+- Com `watchNetwork`, o guard também audita a origem de `new Image().src = url` (o setter de `HTMLImageElement.prototype.src` é embrulhado e restaurado em `stop()`) e de `new WebSocket(url)` e `new EventSource(url)` (construtores embrulhados, protótipo preservado, restaurados em `stop()`). Violação: `unauthorized_egress_origin`, tag `NETWORK`.
+- `<button formaction>` e `<input formaction>` de outra origem: `unauthorized_form_action` com tag `BUTTON` ou `INPUT`. O seletor da varredura e o filtro de atributos passam a cobrir `formaction`, `data` e `srcdoc`.
+- `<object data>` de outra origem: `unauthorized_object_origin`; `<embed src>` de outra origem: `unauthorized_embed_origin`.
+- `<iframe srcdoc>` é marcado (`unauthorized_iframe_srcdoc`, origem `inline`) quando `allowInlineScripts` é falso.
+- Origem `null` (URL `data:` e outras opacas) não é mais auditada como destino: não há para onde mandar dado. Mudança de comportamento para `fetch`, `sendBeacon` e XHR com URL `data:`, que antes apareciam como violação com origem `null`.
+- Tipos: `DomViolationKind` ganha os três `kind` novos e `DomViolation.tag` ganha `OBJECT`, `EMBED`, `BUTTON` e `INPUT`.
+- Continua fora (limites declarados no README): alteração do texto de script inline já existente (G6) e ouvinte de teclado na mesma origem (G7).
+- O `SRI.json` ganha a entrada `1.0.3`. Só `sentomaru-dom-guard.mjs` mudou; os outros quatro arquivos repetem o hash da 1.0.2.
+
 ## 1.0.2
 
 Republicação da 1.0.1 com os módulos. A 1.0.1 foi para o npm em 10/12/2026 sem a pasta `dist/` (só `package.json`, `SRI.json`, `README.md` e os `.d.ts`): `dist/` não é versionada e o job `package` do `web-sdk-release.yml` empacotava sem o build. O TypeScript compilava, mas o import em tempo de execução não resolvia (relato do Onigashima em e-bees-dev/ExampleBackend#1759). **Não use a 1.0.1.**

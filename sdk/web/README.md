@@ -141,6 +141,22 @@ const presence = await getPresenceAssertion({
 
 The server routes are behind a flag that is off. No real browser or authenticator has run the presence flow.
 
+## DOM guard (1.0.3, `@ebees/sentomaru-web/dom-guard`, opt-in)
+
+Opt-in, só de observação, para **laboratório**: não vai a produção e não bloqueia nada. Não lê valor de campo, cookie, corpo de requisição nem caminho/query de URL: cada violação traz `kind`, `tag`, `origin` e `observedAt`.
+
+**O que vê** (sem `watchNetwork`, só o DOM): `<script src>` e `<script>` inline de outra origem; `<iframe src>` e `<iframe srcdoc>` (este com `allowInlineScripts` falso); `<form action>`, `<button formaction>` e `<input formaction>`; `<link href>`; `<object data>`; `<embed src>`. A varredura cobre a subárvore do nó inserido e o DOM já presente ao iniciar.
+
+**O que vê com `watchNetwork: true`** (embrulha e restaura em `stop()`): `fetch`, `XMLHttpRequest.open`, `navigator.sendBeacon`, o setter `src` de `HTMLImageElement` (beacon por `new Image().src`), e os construtores `WebSocket` e `EventSource`. Em todos, só a origem de destino é registrada; URL `data:` não é auditada.
+
+**O que não vê:**
+- alteração de texto de script inline já existente (`script.text = …`): o observer não acompanha `characterData`, e observar o texto custaria caro sem dar origem (G6);
+- ouvinte de teclado na mesma origem: o guard não lê valores, por desenho (G7);
+- requisição feita por caminho que não passa pelas APIs acima (por exemplo, `Element.setAttribute` em tipos fora da lista, ou um `Worker` com rede própria);
+- qualquer coisa de servidor: o guard só registra, e quem decide é o consumidor.
+
+Uso: `createDomGuard({ root: document, allowedOrigins, selfOrigin, watchNetwork, onViolation })`, e `stop()` ao sair. Os tipos estão em `types/sentomaru-dom-guard.d.ts`.
+
 ## Not done here
 
 Nothing is published: releasing is a manual step the owner authorises. The Angular interceptor is tested in Node against a minimal Observable with RxJS semantics

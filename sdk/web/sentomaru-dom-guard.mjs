@@ -8,10 +8,14 @@
  *  - scanNode now inspects the whole inserted subtree (a nested <div><script src=evil> is no longer missed);
  *  - createDomGuard performs an initial scan of the existing DOM on start;
  *  - optional watchNetwork wraps fetch / XMLHttpRequest / sendBeacon to audit outbound ORIGINS only (never the body), restored on stop().
+ *
+ * 1.0.3 (contours G1 to G5): with watchNetwork, also audits the origin of <img> src assignments (new Image().src), WebSocket and EventSource
+ * constructors; the DOM checks now cover <button>/<input> formaction, <object data>, <embed src> and <iframe srcdoc> (when inline is not allowed).
+ * Still origin only. Not covered: text changes of existing inline scripts, and keyboard listeners in the same origin (declared limits in README).
  */
 
 // Elements that can load or post to another origin. Used both for subtree scanning and for the initial scan.
-const GUARDED_SELECTOR = 'script,iframe,form,link';
+const GUARDED_SELECTOR = 'script,iframe,form,link,object,embed,button[formaction],input[formaction]';
 
 function readAttr(node, name) {
   return typeof node.getAttribute === 'function' ? node.getAttribute(name) : node[name];
@@ -68,6 +72,34 @@ export function inspectDomNode(node, { allowedOrigins, selfOrigin = '', allowInl
         return { kind: 'unauthorized_iframe_origin', tag: 'IFRAME', origin };
       }
     }
+    // srcdoc is markup written inline into the frame: it is a script surface, flagged unless inline scripts are allowed (1.0.3, G5).
+    if (readAttr(node, 'srcdoc') && !allowInlineScripts) {
+      return { kind: 'unauthorized_iframe_srcdoc', tag: 'IFRAME', origin: 'inline' };
+    }
+    return null;
+  }
+
+  // <button formaction> and <input formaction> redirect a form submission to another origin (1.0.3, G3).
+  if (tag === 'BUTTON' || tag === 'INPUT') {
+    const formaction = readAttr(node, 'formaction');
+    if (formaction) {
+      const origin = extractOrigin(formaction, selfOrigin);
+      if (!allowed.has(origin)) {
+        return { kind: 'unauthorized_form_action', tag, origin };
+      }
+    }
+    return null;
+  }
+
+  // <object data> and <embed src> load a resource from another origin (1.0.3, G4).
+  if (tag === 'OBJECT' || tag === 'EMBED') {
+    const resource = readAttr(node, tag === 'OBJECT' ? 'data' : 'src');
+    if (resource) {
+      const origin = extractOrigin(resource, selfOrigin);
+      if (!allowed.has(origin)) {
+        return { kind: tag === 'OBJECT' ? 'unauthorized_object_origin' : 'unauthorized_embed_origin', tag, origin };
+      }
+    }
     return null;
   }
 
@@ -102,7 +134,8 @@ export function inspectDomNode(node, { allowedOrigins, selfOrigin = '', allowInl
 export function inspectOutboundUrl(rawUrl, { allowedOrigins, selfOrigin = '' } = {}) {
   const allowed = allowedOrigins instanceof Set ? allowedOrigins : normalizeAllowedOrigins(allowedOrigins, selfOrigin);
   const origin = extractOrigin(rawUrl, selfOrigin);
-  if (!origin || allowed.has(origin)) return null;
+  // 'null' is the origin of data: and other opaque URLs: they name no destination, so there is nothing to audit (1.0.3).
+  if (!origin || origin === 'null' || allowed.has(origin)) return null;
   return { kind: 'unauthorized_egress_origin', tag: 'NETWORK', origin };
 }
 
@@ -183,7 +216,7 @@ export function createDomGuard({
         }
       }
     });
-    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'action', 'href'] });
+    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'action', 'href', 'formaction', 'data', 'srcdoc'] });
   }
 
   // Opt-in network watch: wrap fetch / XMLHttpRequest.open / sendBeacon to audit the destination ORIGIN only. The body is never read (LGPD). Restored on stop().
@@ -215,6 +248,35 @@ export function createDomGuard({
       };
       restores.push(() => { xhrProto.open = original; });
     }
+    // 1.0.3, G1: `new Image().src = url` is a beacon that never enters the DOM, so the observer cannot see it. The setter audits the origin, then delegates.
+    const imgProto = typeof networkTarget.HTMLImageElement === 'function' ? networkTarget.HTMLImageElement.prototype : null;
+    const srcDescriptor = imgProto ? Object.getOwnPropertyDescriptor(imgProto, 'src') : undefined;
+    if (srcDescriptor && typeof srcDescriptor.set === 'function') {
+      Object.defineProperty(imgProto, 'src', {
+        configurable: srcDescriptor.configurable,
+        enumerable: srcDescriptor.enumerable,
+        get: srcDescriptor.get,
+        set: function (value) {
+          try { auditUrl(urlFromArg(value)); } catch { /* */ }
+          return srcDescriptor.set.call(this, value);
+        },
+      });
+      restores.push(() => Object.defineProperty(imgProto, 'src', srcDescriptor));
+    }
+    // 1.0.3, G2: WebSocket and EventSource open a connection to the URL given to the constructor. The wrapper audits it and keeps the prototype.
+    const wrapConstructor = (name) => {
+      const original = networkTarget[name];
+      if (typeof original !== 'function') return;
+      const Wrapped = function (url, ...rest) {
+        try { auditUrl(urlFromArg(url)); } catch { /* */ }
+        return Reflect.construct(original, [url, ...rest], Wrapped);
+      };
+      Wrapped.prototype = original.prototype;
+      networkTarget[name] = Wrapped;
+      restores.push(() => { networkTarget[name] = original; });
+    };
+    wrapConstructor('WebSocket');
+    wrapConstructor('EventSource');
   }
 
   return {

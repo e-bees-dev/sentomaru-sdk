@@ -52,7 +52,7 @@ final class SignalsTests: XCTestCase {
             "debug_attached": .notDetected, "emulator_detected": .notDetected, "root_indicated": .notDetected,
             "app_signing_digest": .unsupported, "installer_source": .unknown, "os_version": .detected,
         ])
-        XCTAssertEqual(snapshot.catalogVersion, "1.22.0")
+        XCTAssertEqual(snapshot.catalogVersion, "1.24.0")
         XCTAssertTrue(snapshot.observations.allSatisfy { $0.version == "1.0.0" && $0.source == "client_observed" })
         XCTAssertEqual(try observation(snapshot, "debug_attached").detail, ["debugger_connected": "false"])
         XCTAssertEqual(try observation(snapshot, "emulator_detected").detail, ["matched_indicators": "none"])
@@ -109,7 +109,7 @@ final class SignalsTests: XCTestCase {
         let c = Self.collector(Self.environment(activeCall: false))
         XCTAssertEqual(c.snapshot().observations.map(\.capabilityId), SignalsCollector.defaultCapabilityIds, "session is opt-in")
         let on = c.snapshot(session: true)
-        XCTAssertEqual(on.observations.suffix(1).map(\.capabilityId), SignalsCollector.sessionCapabilityIds)
+        XCTAssertEqual(on.observations.suffix(2).map(\.capabilityId), SignalsCollector.sessionCapabilityIds)
         XCTAssertEqual(try observation(on, "call_active").version, "1.0.0")
         let text = on.json()
         XCTAssertFalse(text.contains("CXCall") || text.contains("uuid"))
@@ -240,9 +240,14 @@ final class SignalsTests: XCTestCase {
         let snapshot = Self.collector(Self.environment()).snapshot(rasp: true, appIntegrity: true)
         XCTAssertEqual(snapshot.observations.map(\.capabilityId),
                        SignalsCollector.defaultCapabilityIds + SignalsCollector.raspCapabilityIds + SignalsCollector.appIntegrityCapabilityIds)
+        let supportedOnIos: Set<String> = ["app_debuggable", "installer_class"]
         for id in SignalsCollector.raspCapabilityIds + SignalsCollector.appIntegrityCapabilityIds {
-            XCTAssertEqual(try observation(snapshot, id).state, .unsupported, id)
-            XCTAssertEqual(try observation(snapshot, id).detail, [:], id)
+            if supportedOnIos.contains(id) {
+                XCTAssertNotEqual(try observation(snapshot, id).state, .unsupported, id)
+            } else {
+                XCTAssertEqual(try observation(snapshot, id).state, .unsupported, id)
+                XCTAssertEqual(try observation(snapshot, id).detail, [:], id)
+            }
         }
         XCTAssertLessThan(try snapshot.headerValue().utf8.count, SignalsSnapshot.maxHeaderLength, "all 15 ids fit the header")
         XCTAssertEqual(Self.collector(Self.environment()).snapshot(rasp: true).observations.count, 12)
@@ -350,8 +355,17 @@ final class SignalsTests: XCTestCase {
         let package = try String(contentsOf: AppAttestVectorTests.repositoryRoot.appendingPathComponent("sdk/ios/Package.swift"),
                                  encoding: .utf8)
         XCTAssertTrue(package.contains(".iOS(.v15)"))
-        XCTAssertEqual(declared, ["debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared", "native_instrumentation", "binary_integrity", "jailbreak_artifacts", "dyld_injection", "call_active"])
-        XCTAssertTrue(declared.isSubset(of: Set(SignalsCollector.defaultCapabilityIds + ["screen_shared"] + SignalsCollector.instrumentationCapabilityIds + SignalsCollector.binaryIntegrityCapabilityIds + SignalsCollector.iosRaspCapabilityIds + SignalsCollector.sessionCapabilityIds))) // D-27: opt-in screen_shared; D-19: opt-in native_instrumentation; D-12c iOS: opt-in binary_integrity; 1.22.0: opt-in call_active
+        XCTAssertEqual(declared, [
+            "debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared",
+            "native_instrumentation", "binary_integrity", "jailbreak_artifacts", "dyld_injection", "call_active",
+            "bundle_integrity", "installer_class", "location_mock", "synthetic_input", "app_debuggable",
+        ])
+        XCTAssertTrue(declared.isSubset(of: Set(
+            SignalsCollector.defaultCapabilityIds + ["screen_shared", "synthetic_input"]
+            + SignalsCollector.raspCapabilityIds + SignalsCollector.appIntegrityCapabilityIds
+            + SignalsCollector.instrumentationCapabilityIds + SignalsCollector.binaryIntegrityCapabilityIds
+            + SignalsCollector.iosRaspCapabilityIds + SignalsCollector.bundleIntegrityCapabilityIds
+            + SignalsCollector.sessionCapabilityIds)))
         let screens = SignalsEnvironment.ScreenFacts(captured: false, screenCount: 1)
         let devices = [Self.environment(screens: screens, activeCall: false), Self.environment(traced: .success(true), paths: ["/var/jb"], screens: screens, activeCall: true)]
         for environment in devices {

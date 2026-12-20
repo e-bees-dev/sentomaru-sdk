@@ -140,6 +140,30 @@ class IntegrityTokenTest {
         assertFalse(body.contains("integrityToken"))
     }
 
+    // G18: the declared device identifier rides every enrollment and rotation body, before sdkModes; a client without one sends none.
+    @Test fun enrollmentAndRotationDeclareTheDeviceIdentifier() {
+        val client = SentomaruClient(config, Keys(), Memory(), clock, null, packageName, deviceId = "1A2B3C4D5E6F7A8B")
+        var body = ""
+        client.enroll(challenge()) { body = String(it.body()); grant() }
+        assertTrue(body, body.contains(",\"deviceId\":\"1a2b3c4d5e6f7a8b\",\"sdkModes\":"))
+        val next = challenge(challengeId = "22222222-2222-4333-8444-555555555555", fill = 9)
+        client.rotate(next) { body = String(it.body()); EnrollmentGrant(next.id, next.id, next.id, "unknown", "notEvaluated") }
+        assertTrue(body, body.contains(",\"deviceId\":\"1a2b3c4d5e6f7a8b\""))
+        var plain = ""
+        SentomaruClient(config, Keys(), Memory(), clock, null, packageName).enroll(challenge()) { plain = String(it.body()); grant() }
+        assertFalse(plain, plain.contains("deviceId"))
+    }
+
+    @Test fun onlyAWireFormDeviceIdentifierIsSent() {
+        assertEquals("1a2b3c4d5e6f7a8b", DeviceIdentifier.acceptable(" 1A2B3C4D5E6F7A8B "))
+        assertEquals("0f1e2d3c-4b5a-4968-8776-655443322110", DeviceIdentifier.acceptable("0F1E2D3C-4B5A-4968-8776-655443322110"))
+        for (bad in listOf(null, "", "abc", "a\"b", "1a2b3c4d 5e6f7a8b", "-1a2b3c4d5e6f7a8", "a".repeat(65), "ação1234", DeviceIdentifier.SHARED_ANDROID_ID))
+            assertNull(bad, DeviceIdentifier.acceptable(bad))
+        val material = Keys().generate("a", ByteArray(32), false)
+        val body = String(EnrollmentBody.encode(Base64.getEncoder().encodeToString(ByteArray(32)), material, false, config, deviceId = "a\"b"))
+        assertFalse(body.contains("deviceId"))
+    }
+
     @Test fun encodeDropsAnUnsafeTokenEvenWhenCalledDirectly() {
         val material = Keys().generate("a", ByteArray(32), false)
         for (bad in listOf("a\"b", "a b", "a\\b", "", "a".repeat(16385), "ação")) {

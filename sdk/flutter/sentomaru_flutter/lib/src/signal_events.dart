@@ -182,6 +182,7 @@ abstract final class SentomaruSignalEventsCatalog {
     'native_injection': 'native_injection',
     'boot_integrity': 'boot_integrity',
     'app_virtualized': 'app_virtualized',
+    'native_hook_indicated': 'native_hook',
   };
 
   static const eventReasonCodes = <String, Set<String>>{
@@ -218,6 +219,7 @@ abstract final class SentomaruSignalEventsCatalog {
     'native_injection': {'ld_preload', 'foreign_lib', 'app_data_lib', 'memfd_lib', 'partial', 'timeout'},
     'boot_integrity': {'bootloader_unlocked', 'boot_state_custom', 'selinux_permissive', 'partial', 'timeout'},
     'app_virtualized': {'data_dir_foreign', 'source_dir_foreign', 'uid_mismatch', 'partial', 'timeout'},
+    'native_hook_indicated': {'frida_map', 'frida_thread', 'glib_thread', 'libc_prologue', 'partial', 'timeout'},
   };
 
   /// iOS (Swift `SentomaruSignalEvents`): the three baseline ids the plugin bridge collects.

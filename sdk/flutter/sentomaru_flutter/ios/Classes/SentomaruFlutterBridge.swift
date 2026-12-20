@@ -2,6 +2,9 @@ import Foundation
 #if canImport(Sentomaru)
 import Sentomaru
 #endif
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// What a channel call answers, without any Flutter type (the plugin turns it into `FlutterResult` values).
 /// `value` holds only channel-codec values (String, NSNumber, Bool, arrays, dictionaries, nil).
@@ -49,8 +52,13 @@ struct BridgeReply: @unchecked Sendable, Equatable {
 ///   state in lower case, `observedAt` ISO-8601, detail in `data`). `collectSignalsSnapshot` (D-10e): the snapshot map of
 ///   Android (`collectedAt`, `durationMs`, `observations`); `rasp` and `expectedSignerDigests` only add the D-05 and D-12c
 ///   ids as `unsupported` (no iOS check exists; the digests are never read here). Both run off the main thread and off
-///   the serial queue (they touch no client state, as the Android collectors need no `initialize`). Reattestation and
-///   sealed asset methods are answered in Dart before the channel on iOS, so they are not implemented.
+///   the serial queue (they touch no client state, as the Android collectors need no `initialize`). Reattestation is
+///   answered in Dart before the channel on iOS, so it is not implemented.
+/// - `sealedConfigure`/`sealedLoad`/`sealedString` (#753, w205): the SDK's `SentomaruSealed.Reader` over what
+///   `sentomaru seal-ios --flutter` wrote into the app bundle (`assets/sentomaru/sealed/`, bound to `CFBundleIdentifier`
+///   and the integer `CFBundleVersion`). The canonical path of a `pubspec.yaml` key is `assets/flutter_assets/<key>`, as on
+///   Android; the plain fallback of a debug build reads Flutter's own copy (`Frameworks/App.framework/flutter_assets/<key>`).
+///   Same wire codes as Android (`not-sealed`, `integrity`, `format-unsupported`, `AssetNotFound`, `InvalidArgument`).
 ///
 /// Order: every call that reaches the native client runs on one serial queue per bridge, in the order the calls
 /// arrived, each to its end before the next starts (the Android single-thread executor). So `sign` does its renewal
@@ -90,8 +98,38 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
         return Native(client: client, enroll: transport.enroll, renew: transport.renew)
     }
 
+    /// Production confirmation screen (Plan 44 F4): resolves the top-most view controller on the main actor.
+    static let liveConfirmation: @Sendable (ConfirmationTexts) async -> TransactionConfirming? = { texts in
+        #if canImport(UIKit)
+        await MainActor.run {
+            guard let top = SentomaruFlutterBridge.topViewController() else { return nil }
+            return ProtectedTransactionConfirmation(presenter: top, texts: texts)
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    #if canImport(UIKit)
+    @MainActor
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive }
+            ?? scenes.first { $0.activationState == .foregroundInactive }
+            ?? scenes.first
+        guard var top = (scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first)?.rootViewController else {
+            return nil
+        }
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+        return top
+    }
+    #endif
+
     private let factory: Factory
     private let transactionKeys: @Sendable () -> TransactionKeys
+    private let transactionConfirmation: @Sendable (ConfirmationTexts) async -> TransactionConfirming?
     private let signals: SignalsCollector
     /// D-15c (iOS): the signal events of the EventChannel; nothing is built while Dart does not listen.
     let eventHub = SignalEventsHub()
@@ -101,9 +139,17 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
     /// The tail of the serial queue: each operation waits for the previous one to finish (see the class comment).
     private var tail: Task<Void, Never>?
 
+    /// #753: the bundle the sealed reader opens (the app's; a test passes its own) and the `sealedConfigure` state.
+    private let sealedBundle: Bundle
+    private var sealedFallback: (allow: Bool, stringsPath: String?) = (false, nil)
+
     init(factory: @escaping Factory = SentomaruFlutterBridge.live, signals: SignalsCollector = SignalsCollector(),
-         transactionKeys: @escaping @Sendable () -> TransactionKeys = { SecureEnclaveTransactionKeys() }) {
+         transactionKeys: @escaping @Sendable () -> TransactionKeys = { SecureEnclaveTransactionKeys() },
+         transactionConfirmation: @escaping @Sendable (ConfirmationTexts) async -> TransactionConfirming? = SentomaruFlutterBridge.liveConfirmation,
+         sealedBundle: Bundle = .main) {
+        self.sealedBundle = sealedBundle
         self.transactionKeys = transactionKeys
+        self.transactionConfirmation = transactionConfirmation
         self.factory = factory
         self.signals = signals
     }
@@ -214,12 +260,20 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                 // D-27: `UIScreen` is read on the main thread only (off it the two screen ids are UNKNOWN/partial). The
                 // collection has a 135 ms deadline, so the main thread is held that long at most.
                 Task { @MainActor in
-                    send(.success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, screen: true, session: session))))
+                    send(.success(Self.snapshotReply(signals.snapshot(
+                        rasp: rasp, appIntegrity: appIntegrity, screen: true, session: session,
+                        instrumentation: rasp, binaryIntegrity: rasp, iosRasp: rasp,
+                        bundleIntegrity: rasp ? .init() : nil))))
                 }
             } else {
-                collect(send) { .success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, session: session))) }
+                collect(send) {
+                    .success(Self.snapshotReply(signals.snapshot(
+                        rasp: rasp, appIntegrity: appIntegrity, session: session,
+                        instrumentation: rasp, binaryIntegrity: rasp, iosRasp: rasp,
+                        bundleIntegrity: rasp ? .init() : nil)))
+                }
             }
-        case "txKeyCreate", "txKeyCommit", "txKeyAbort", "txSign", "txIsEnrolled", "txDiscard":
+        case "txKeyCreate", "txKeyCommit", "txKeyAbort", "txSign", "txConfirmAndSign", "txIsEnrolled", "txDiscard":
             transaction(method, args, send)
         case "offlineSeal", "offlineReconcileBody":
             offline(method, args, send)
@@ -247,8 +301,71 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                 SentomaruScreenShield.shared.unmarkScreen(screen)
             }
             send(.success(nil))
+        case "sealedConfigure", "sealedLoad", "sealedString":
+            sealed(method, args, send)
         default:
             send(.notImplemented)
+        }
+    }
+
+    // MARK: - Sealed assets (#753)
+
+    static let invalidArgument = "InvalidArgument"
+    static let assetNotFound = "AssetNotFound"
+    static let flutterAssets = "assets/flutter_assets/"
+    static let flutterBundleAssets = "Frameworks/App.framework/flutter_assets/"
+
+    /// A `pubspec.yaml` asset key: relative, non-empty, no empty, `.` or `..` segment (the Android plugin's rule).
+    static func validSealedKey(_ key: String) -> Bool {
+        !key.isEmpty && key.count <= 512 && !key.split(separator: "/", omittingEmptySubsequences: false)
+            .contains { $0.isEmpty || $0 == "." || $0 == ".." }
+    }
+
+    /// The reader of this bundle with the current fallback; nil when the bundle has no iOS binding (nothing can be sealed in it).
+    private func sealedReader() -> SentomaruSealed.Reader? {
+        lock.lock()
+        let fallback = sealedFallback
+        lock.unlock()
+        guard let info = sealedBundle.infoDictionary, let root = sealedBundle.resourceURL,
+              let (package, versionCode) = SentomaruSealed.Reader.binding(info) else { return nil }
+        let files = SentomaruSealed.Reader.fileSource(root)
+        let flutter = SentomaruSealed.Reader.fileSource(root.appendingPathComponent(Self.flutterBundleAssets))
+        // Sealed entries are at the bundle root; a plain file (fallback only) is Flutter's own copy in App.framework.
+        let source: @Sendable (String, Int) -> Data? = { name, limit in
+            name.hasPrefix(Self.flutterAssets) ? flutter(String(name.dropFirst(Self.flutterAssets.count)), limit) : files(name, limit)
+        }
+        return SentomaruSealed.Reader(package: package, versionCode: versionCode, allowPlainFallback: fallback.allow,
+                                      plainStringsPath: fallback.stringsPath, source: source)
+    }
+
+    private func sealed(_ method: String, _ args: [String: Any], _ send: @escaping Reply) {
+        if method == "sealedConfigure" {
+            let key = args["plainStringsKey"]
+            guard let allow = args["allowPlainFallback"] as? Bool,
+                  key == nil || key is NSNull || (key as? String).map(Self.validSealedKey) == true else {
+                return send(.failure(Self.invalidArgument, message: "Invalid sealed configuration"))
+            }
+            lock.lock()
+            sealedFallback = (allow, (key as? String).map { Self.flutterAssets + $0 })
+            lock.unlock()
+            return send(.success(nil))
+        }
+        guard let key = args["key"] as? String, method == "sealedString" ? !key.isEmpty : Self.validSealedKey(key) else {
+            return send(.failure(Self.invalidArgument, message: "Invalid sealed asset key"))
+        }
+        let reader = sealedReader()
+        collect(send) {
+            guard let reader else { return .failure(SentomaruSealed.Failure.notSealed.code) }
+            do {
+                if method == "sealedLoad" { return .success(try reader.bytes(Self.flutterAssets + key)) }
+                return .success(try reader.string(key))
+            } catch let failure as SentomaruSealed.Failure {
+                return .failure(failure.code)
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                return .failure(Self.assetNotFound, details: Self.assetNotFound, message: "Asset not found")
+            } catch {
+                return .failure(Self.channelError, message: "Native sealed read failed")
+            }
         }
     }
 
@@ -260,6 +377,7 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
     /// calls after the server's `201`. `txKeyAbort` drops the staged key. Same closed codes as Android; no new code.
     private func transaction(_ method: String, _ args: [String: Any], _ send: @escaping Reply) {
         let make = self.transactionKeys
+        let makeConfirmation = self.transactionConfirmation
         // Arguments are read before the closure (a dictionary of `Any` is not Sendable).
         let biometricFlag = Self.flag(args["biometricOnly"])
         let biometricOnly = args["biometricOnly"] == nil || args["biometricOnly"] is NSNull ? true : (biometricFlag ?? true)
@@ -267,6 +385,7 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
         let operationId = args["operationId"] as? String
         let body = args["body"] as? Data
         let reason = (args["reason"] as? String) ?? TransactionSigner.defaultReason
+        let parsedConfirm = method == "txConfirmAndSign" ? Result { try Self.confirmAndSignArguments(args) } : nil
         withClient(send) { native in
             guard let alias = try await native.client.installationAlias() else { return .failure(Self.notInitialized) }
             let signer = TransactionSigner(keys: make(), installationAlias: alias)
@@ -279,6 +398,18 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                     return .success(try signer.stageKey(biometricOnly: biometricOnly))
                 case "txKeyCommit": try signer.commitKey(); return .success(nil)
                 case "txKeyAbort": signer.abortKey(); return .success(nil)
+                case "txConfirmAndSign":
+                    let request = try parsedConfirm!.get()
+                    guard let confirmation = await makeConfirmation(request.texts) else {
+                        throw TransactionError.unavailable
+                    }
+                    return .success(try await signer.confirmAndSign(
+                        operationId: request.operationId,
+                        body: request.body,
+                        summary: request.summary,
+                        confirmation: confirmation,
+                        reason: request.reason
+                    ))
                 default:
                     guard let operationId, let body else { throw SentomaruError.invalidRequest(.PARAMS) }
                     return .success(try await signer.sign(operationId: operationId, body: body, reason: reason))
@@ -287,6 +418,79 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                 return .failure("Transaction:" + Self.transactionCode(error))
             }
         }
+    }
+
+    struct ConfirmAndSignArguments: Sendable {
+        let operationId: String
+        let body: Data
+        let summary: TransactionSummary
+        let texts: ConfirmationTexts
+        let reason: String
+    }
+
+    /// Plan 44 F4: parses `txConfirmAndSign` arguments synchronously on the caller's thread.
+    static func confirmAndSignArguments(_ args: [String: Any]) throws -> ConfirmAndSignArguments {
+        guard let operationId = args["operationId"] as? String,
+              let body = args["body"] as? Data,
+              let summaryMap = args["summary"] as? [String: Any],
+              let amount = summaryMap["amount"] as? String,
+              let currency = summaryMap["currency"] as? String,
+              let recipientName = summaryMap["recipientName"] as? String,
+              let recipientKey = summaryMap["recipientKey"] as? String
+        else { throw SentomaruError.invalidRequest(.PARAMS) }
+
+        let recipientInstitution: String?
+        switch summaryMap["recipientInstitution"] {
+        case nil, is NSNull: recipientInstitution = nil
+        case let value as String: recipientInstitution = value
+        default: throw SentomaruError.invalidRequest(.PARAMS)
+        }
+
+        let summary = TransactionSummary(
+            amount: amount,
+            currency: currency,
+            recipientName: recipientName,
+            recipientKey: recipientKey,
+            recipientInstitution: recipientInstitution
+        )
+
+        var texts = ConfirmationTexts()
+        switch args["texts"] {
+        case nil, is NSNull: break
+        case let rawTexts as [String: Any]:
+            for (key, rawValue) in rawTexts {
+                guard let value = rawValue as? String,
+                      !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                else { throw SentomaruError.invalidRequest(.PARAMS) }
+                switch key {
+                case "title": texts.title = value
+                case "amount": texts.amount = value
+                case "recipient": texts.recipient = value
+                case "key": texts.key = value
+                case "institution": texts.institution = value
+                case "confirm": texts.confirm = value
+                case "cancel": texts.cancel = value
+                case "captured": texts.captured = value
+                default: throw SentomaruError.invalidRequest(.PARAMS)
+                }
+            }
+        default: throw SentomaruError.invalidRequest(.PARAMS)
+        }
+
+        let reason: String
+        switch args["reason"] {
+        case nil, is NSNull: reason = TransactionSigner.defaultReason
+        case let value as String: reason = value
+        default: throw SentomaruError.invalidRequest(.PARAMS)
+        }
+
+        return ConfirmAndSignArguments(
+            operationId: operationId,
+            body: body,
+            summary: summary,
+            texts: texts,
+            reason: reason
+        )
     }
 
     /// D-26 (iOS): `offlineSeal` seals one operation under the permit (the `201` body of `offline-permits`, as received) and

@@ -41,10 +41,12 @@ class SentomaruSealedException implements Exception {
 
 /// D-14b: reads the assets `sentomaru protect` (control `asset-encryption`) sealed. The app replaces
 /// `rootBundle.load('assets/dados/x.bin')` by `SentomaruSealed.load('assets/dados/x.bin')`, with the same key of the
-/// `pubspec.yaml`; the plugin decrypts on the Android side with the SDK's sealed reader (no cryptography in Dart).
+/// `pubspec.yaml`; the plugin decrypts on the native side with the SDK's sealed reader (no cryptography in Dart).
+/// On iOS (#753) the files are sealed in the app's Xcode build by `sentomaru seal-ios --flutter` (bound to the bundle's
+/// `CFBundleIdentifier` and integer `CFBundleVersion`) and must not be listed in the `pubspec.yaml` assets of a release.
 ///
 /// Data obfuscation, not secrecy: whoever has the APK recovers the files (D-14x1). `Image.asset`, `rootBundle` and
-/// fonts read without the plugin and cannot read a sealed file. Android only; elsewhere every call throws
+/// fonts read without the plugin and cannot read a sealed file. Android and iOS; elsewhere every call throws
 /// [UnsupportedError].
 class SentomaruSealed {
   SentomaruSealed._();
@@ -52,8 +54,8 @@ class SentomaruSealed {
   static const MethodChannel _channel = MethodChannel('sentomaru_flutter');
 
   static void _android() {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      throw UnsupportedError('SentomaruSealed is Android only in v1');
+    if (kIsWeb || (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS)) {
+      throw UnsupportedError('SentomaruSealed is Android and iOS only in v1');
     }
   }
 

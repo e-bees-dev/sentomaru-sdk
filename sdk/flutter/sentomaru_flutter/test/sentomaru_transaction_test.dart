@@ -109,6 +109,7 @@ void main() {
         'Transaction:SIGNING_FAILED': SentomaruTransactionError.signingFailed,
         'Transaction:INVALID_SUMMARY': SentomaruTransactionError.invalidSummary,
         'Transaction:SCREEN_CAPTURED': SentomaruTransactionError.screenCaptured,
+        'Transaction:SCREEN_OBSCURED': SentomaruTransactionError.screenObscured,
         'NotInitialized': SentomaruTransactionError.notInitialized,
         'InvalidRequest:PARAMS': SentomaruTransactionError.invalidRequest,
         'ChannelError': SentomaruTransactionError.channelError,
@@ -122,6 +123,80 @@ void main() {
       }
     });
 
+    const summary = SentomaruTransactionSummary(
+      amount: '12.34',
+      currency: 'BRL',
+      recipientName: 'Favorecido Fictício',
+      recipientKey: 'lab@exemplo.invalid',
+    );
+
+    test('confirmAndSign sends the summary, only the captions given and the prompt options, and returns the v3 value', () async {
+      reply = (_) => 'sentomaru-tx-v3.n.t.h.s';
+      final value = await const SentomaruTransactionSigner().confirmAndSign(
+        operationId: 'op-1',
+        body: Uint8List.fromList([123, 125]),
+        summary: summary,
+        texts: const SentomaruConfirmationTexts(confirm: 'Confirm', cancel: 'Cancel'),
+        cancelLabel: 'Voltar',
+      );
+      expect(value, 'sentomaru-tx-v3.n.t.h.s');
+      final call = calls.single;
+      expect(call.method, 'txConfirmAndSign');
+      final args = call.arguments as Map;
+      expect(args['operationId'], 'op-1');
+      expect(args['body'], Uint8List.fromList([123, 125]));
+      expect(args['summary'], {
+        'amount': '12.34',
+        'currency': 'BRL',
+        'recipientName': 'Favorecido Fictício',
+        'recipientKey': 'lab@exemplo.invalid',
+      });
+      expect(args['texts'], {'confirm': 'Confirm', 'cancel': 'Cancel'});
+      expect(args['biometricOnly'], isTrue);
+      expect(args['cancelLabel'], 'Voltar');
+      expect(args.containsKey('reason'), isFalse);
+    });
+
+    test('confirmAndSign sends the institution when given and no texts when none are set', () async {
+      reply = (_) => 'sentomaru-tx-v3.n.t.h.s';
+      await const SentomaruTransactionSigner().confirmAndSign(
+        operationId: 'op-1',
+        body: Uint8List(0),
+        summary: const SentomaruTransactionSummary(
+          amount: '1.00',
+          currency: 'BRL',
+          recipientName: 'X',
+          recipientKey: 'k@exemplo.invalid',
+          recipientInstitution: 'Banco Fictício',
+        ),
+        texts: const SentomaruConfirmationTexts(),
+      );
+      final args = calls.single.arguments as Map;
+      expect((args['summary'] as Map)['recipientInstitution'], 'Banco Fictício');
+      expect(args.containsKey('texts'), isFalse);
+    });
+
+    test('confirmAndSign: the screen and summary codes are typed errors, never a value', () async {
+      const expected = {
+        'Transaction:INVALID_SUMMARY': SentomaruTransactionError.invalidSummary,
+        'Transaction:SCREEN_OBSCURED': SentomaruTransactionError.screenObscured,
+        'Transaction:CANCELLED': SentomaruTransactionError.cancelled,
+        'Transaction:UNAVAILABLE': SentomaruTransactionError.unavailable,
+      };
+      for (final entry in expected.entries) {
+        reply = (_) => throw PlatformException(code: entry.key);
+        await expectLater(
+          const SentomaruTransactionSigner().confirmAndSign(operationId: 'op-1', body: Uint8List(0), summary: summary),
+          throwsA(isA<SentomaruTransactionException>().having((e) => e.error, entry.key, entry.value)),
+        );
+      }
+    });
+
+    test('the summary never shows its values in a log line', () {
+      expect(summary.toString(), isNot(contains('Favorecido')));
+      expect(summary.toString(), isNot(contains('lab@')));
+    });
+
     test('a null signature reply is a channel error, not a value', () async {
       reply = (_) => null;
       await expectLater(
@@ -129,6 +204,73 @@ void main() {
         throwsA(isA<SentomaruTransactionException>().having((e) => e.error, 'error', SentomaruTransactionError.channelError)),
       );
     });
+  });
+
+  test('confirmAndSign outside Android and iOS is unsupported and never reaches the channel', () async {
+    for (final platform in [TargetPlatform.fuchsia, TargetPlatform.linux, TargetPlatform.macOS, TargetPlatform.windows]) {
+      debugDefaultTargetPlatformOverride = platform;
+      await expectLater(
+        const SentomaruTransactionSigner().confirmAndSign(
+          operationId: 'op-1',
+          body: Uint8List(0),
+          summary: const SentomaruTransactionSummary(amount: '1.00', currency: 'BRL', recipientName: 'X', recipientKey: 'k'),
+        ),
+        throwsA(isA<SentomaruTransactionException>().having((e) => e.error, 'error', SentomaruTransactionError.unsupported)),
+      );
+    }
+    expect(calls, isEmpty);
+  });
+
+  test('on iOS confirmAndSign sends summary, texts and reason without Android-only args, and maps screenCaptured/invalidSummary', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    const summary = SentomaruTransactionSummary(
+      amount: '1250.00',
+      currency: 'BRL',
+      recipientName: 'Favorecido Fictício',
+      recipientKey: 'lab@exemplo.invalid',
+      recipientInstitution: 'Banco Fictício',
+    );
+    reply = (_) => 'sentomaru-tx-v3.n.t.h.s';
+    final value = await const SentomaruTransactionSigner().confirmAndSign(
+      operationId: '0123456789abcdef-op',
+      body: Uint8List.fromList([123, 125]),
+      summary: summary,
+      texts: const SentomaruConfirmationTexts(title: 'Confirme', confirm: 'Confirmar'),
+      reason: 'Confirmar Pix',
+      biometricOnly: false,
+      cancelLabel: 'Voltar',
+    );
+    expect(value, 'sentomaru-tx-v3.n.t.h.s');
+    final call = calls.single;
+    expect(call.method, 'txConfirmAndSign');
+    final args = call.arguments as Map;
+    expect(args['operationId'], '0123456789abcdef-op');
+    expect(args['body'], Uint8List.fromList([123, 125]));
+    expect(args['summary'], {
+      'amount': '1250.00',
+      'currency': 'BRL',
+      'recipientName': 'Favorecido Fictício',
+      'recipientKey': 'lab@exemplo.invalid',
+      'recipientInstitution': 'Banco Fictício',
+    });
+    expect(args['texts'], {'title': 'Confirme', 'confirm': 'Confirmar'});
+    expect(args['reason'], 'Confirmar Pix');
+    expect(args.containsKey('biometricOnly'), isFalse);
+    expect(args.containsKey('cancelLabel'), isFalse);
+
+    const expected = {
+      'Transaction:SCREEN_CAPTURED': SentomaruTransactionError.screenCaptured,
+      'Transaction:INVALID_SUMMARY': SentomaruTransactionError.invalidSummary,
+      'Transaction:CANCELLED': SentomaruTransactionError.cancelled,
+      'Transaction:UNAVAILABLE': SentomaruTransactionError.unavailable,
+    };
+    for (final entry in expected.entries) {
+      reply = (_) => throw PlatformException(code: entry.key);
+      await expectLater(
+        const SentomaruTransactionSigner().confirmAndSign(operationId: '0123456789abcdef-op', body: Uint8List(0), summary: summary),
+        throwsA(isA<SentomaruTransactionException>().having((e) => e.error, entry.key, entry.value)),
+      );
+    }
   });
 
   test('on iOS sign sends the operation id and the body and returns the header value', () async {

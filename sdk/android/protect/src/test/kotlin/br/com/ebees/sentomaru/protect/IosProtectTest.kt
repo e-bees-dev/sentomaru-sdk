@@ -228,13 +228,13 @@ class IosProtectTest {
         assertEquals(a.hasProvisioningProfile, b.hasProvisioningProfile); assertNotNull(b.sha256)
     }
 
-    @Test fun refusesEveryControlOtherThanDeviceSignals() {
-        for (c in listOf(""""network-pinning":{"version":"1"}""", """"runtime-injection":{"version":"1","enrollmentUrl":"https://api.example/enroll"}""")) {
+    @Test fun refusesEveryControlOtherThanSupportedIosControls() {
+        for (c in listOf(""""ui-shield":{"version":"1"}""", """"runtime-injection":{"version":"1","enrollmentUrl":"https://api.example/enroll"}""")) {
             val (code, _, err) = protect(ipa(), profile(c))
             assertEquals(err, 4, code)
             assertEquals("control-not-available", JsonParser.parseString(err).asJsonObject.get("code").asString)
         }
-        val (code, _, err) = protect(ipa(), profile(""""device-signals":{"version":"1","detectors":["native_instrumentation"]},"network-pinning":{"version":"1"}"""))
+        val (code, _, err) = protect(ipa(), profile(""""device-signals":{"version":"1","detectors":["native_instrumentation"]},"ui-shield":{"version":"1"}"""))
         assertEquals(err, 4, code)
     }
 
@@ -280,5 +280,69 @@ class IosProtectTest {
         val ids = Regex("""static let ids = \[([^\]]*)]""").find(text)!!.groupValues[1].split(",").map { it.trim().trim('"') }
         assertEquals(ids, IosProtect.DETECTORS)
         assertTrue(text.contains("""static let infoKey = "${IosProtect.KEY}""""))
+    }
+
+    @Test fun networkPinningWritesNsPinnedDomainsInXmlAndBinaryPlistsAndPreservesAts() {
+        val exp = java.time.LocalDate.now(java.time.ZoneOffset.UTC).plusDays(90).toString()
+        val pin1 = "sha256/" + java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 1 })
+        val pin2 = "sha256/" + java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 2 })
+        val prof = File(tmp.newFolder(), "pin-profile.json").apply {
+            writeText("""
+                {"schemaVersion":"1","kind":"protect","profileId":"ios-pin",
+                 "scope":{"organization":"ebees","app":"ios","environment":"hml"},
+                 "controls":{
+                   "device-signals":{"version":"1","detectors":["native_instrumentation"]},
+                   "network-pinning":{"version":"1","expiration":"$exp","domains":[
+                     {"host":"api.example.com","includeSubdomains":true,"pins":["$pin1"],"backupPins":["$pin2"]}
+                   ]}
+                 }}
+            """.trimIndent())
+        }
+        for (plistBytes in listOf(xmlPlist, binaryPlist())) {
+            val outDir = tmp.newFolder()
+            val (code, stdout, err) = run("--input", ipa(plistBytes).path, "--profile", prof.path, "--out", outDir.path)
+            assertEquals(err, 0, code)
+            val rep = JsonParser.parseString(stdout).asJsonObject
+            assertEquals(2, rep.getAsJsonArray("controls").size())
+            val protectedIpa = File(outDir, "app.protected.ipa")
+            val read = IpaReader.read(protectedIpa)
+            assertEquals(listOf("api.example.com"), read.ats.pinnedDomains)
+            // Verify existing NSAllowsArbitraryLoads was preserved on xmlPlist
+            if (plistBytes === xmlPlist) {
+                ZipFile(protectedIpa).use { z ->
+                    val parsed = IpaReader.parsePlist(z.getInputStream(z.getEntry("Payload/Runner.app/Info.plist")))
+                    val ats = parsed["NSAppTransportSecurity"] as Map<*, *>
+                    assertEquals(false, ats["NSAllowsArbitraryLoads"])
+                    assertEquals(listOf("native_instrumentation"), parsed[IosProtect.KEY])
+                }
+            }
+        }
+    }
+
+    @Test fun networkPinningRefusesAppWithExistingNsPinnedDomains() {
+        val withExistingPins = """<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>br.com.example.ios</string>
+  <key>CFBundleVersion</key><string>45</string>
+  <key>CFBundleExecutable</key><string>Runner</string>
+  <key>NSAppTransportSecurity</key><dict>
+    <key>NSPinnedDomains</key><dict/>
+  </dict>
+</dict></plist>""".toByteArray()
+        val exp = java.time.LocalDate.now(java.time.ZoneOffset.UTC).plusDays(90).toString()
+        val pin1 = "sha256/" + java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 1 })
+        val pin2 = "sha256/" + java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 2 })
+        val prof = File(tmp.newFolder(), "pin-only.json").apply {
+            writeText("""
+                {"schemaVersion":"1","kind":"protect","profileId":"ios-pin",
+                 "scope":{"organization":"ebees","app":"ios","environment":"hml"},
+                 "controls":{"network-pinning":{"version":"1","expiration":"$exp","domains":[
+                   {"host":"api.example.com","includeSubdomains":false,"pins":["$pin1"],"backupPins":["$pin2"]}
+                 ]}}}
+            """.trimIndent())
+        }
+        val (code, _, err) = run("--input", ipa(withExistingPins).path, "--profile", prof.path, "--out", tmp.newFolder().path)
+        assertEquals(err, ErrorCode.APP_INCOMPATIBLE.exit, code)
+        assertEquals("app-incompatible", JsonParser.parseString(err).asJsonObject.get("code").asString)
     }
 }

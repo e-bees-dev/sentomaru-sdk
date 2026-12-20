@@ -13,7 +13,7 @@ const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
 const config = {
   watchFolders: [path.resolve(__dirname, '..', 'src')],
   resolver: {
-    extraNodeModules: new Proxy({}, {get: (_, name) => path.join(__dirname, 'node_modules', String(name))}),
+    extraNodeModules: new Proxy({}, {get: (_, name) => path.join(__dirname, 'node_modules', String(name))}), // nosemgrep: path-join-resolve-traversal -- nome de módulo resolvido pelo Metro no build local, não entrada externa
   },
 };
 

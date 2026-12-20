@@ -138,6 +138,8 @@ dependencies {
     // D-05c measures the opted-in RASP set, root-manager <queries> included.
     implementation(project(":signals-rasp"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // w202 G05: the injected runtime's ui-shield, measured on the emulator (UiSignalsEmulatorInstrumentedTest); only in the test APK.
+    androidTestImplementation(project(":protect-runtime"))
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

@@ -106,6 +106,7 @@ class SignalEventsAppIntegrityTest {
             "native_instrumentation" to "frida_map,frida_port,frida_thread,hook_map,partial,timeout,tracer_attached",
             "native_injection" to "app_data_lib,foreign_lib,ld_preload,memfd_lib,partial,timeout",
             "app_virtualized" to "data_dir_foreign,partial,source_dir_foreign,timeout,uid_mismatch",
+            "native_hook_indicated" to "frida_map,frida_thread,glib_thread,libc_prologue,partial,timeout",
             "boot_integrity" to "boot_state_custom,bootloader_unlocked,partial,selinux_permissive,timeout",
             "code_integrity" to "apk_list,apk_unreadable,duplicate_entry,entry_unreadable,executor,hash_failed,main_thread,no_code_files,not_compared,partial,timeout,too_large,too_many_files",
         )

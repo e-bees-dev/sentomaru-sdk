@@ -1,0 +1,261 @@
+package br.com.ebees.sentomaru.perf
+
+import android.app.Application
+import android.app.UiAutomation
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.os.Build
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.WindowManager
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import br.com.ebees.sentomaru.runtime.UiShieldLab
+import br.com.ebees.sentomaru.signals.ScreenShieldHost
+import br.com.ebees.sentomaru.signals.SignalObservation
+import br.com.ebees.sentomaru.signals.detectors.A11yRiskDetector
+import br.com.ebees.sentomaru.signals.detectors.OverlayDetector
+import br.com.ebees.sentomaru.signals.detectors.ScreenCaptureDetector
+import br.com.ebees.sentomaru.signals.detectors.SyntheticInputDetector
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * w202 G05: the four UI signals (`overlay`, `a11y_risk`, `synthetic_input`, `screen_capture`) and the effect of the CLI's ui-shield,
+ * measured on the AVD of the RASP emulator track (API 34 google_apis x86_64), with real system input and windows: touches are
+ * injected through the input dispatcher (UiAutomation), the overlay is a window of ANOTHER app (the plan 44 technique app
+ * `tecnicas-sobreposicao`, a different uid: only that sets the obscured flags), the accessibility service is the one of
+ * `tecnicas-a11y`, and the screenshot is the system one (KEYCODE_SYSRQ). The marked screen is [MarkedProbeActivity].
+ *
+ * Run one case per `am instrument -e class ...#<case>` (each case needs its own process: the shields install once per process),
+ * by `verification/run_ui_signals_emulator.py`, which installs the two technique apps first. Never on a phone by this runner,
+ * never in the PR CI. The settings and app ops a case changes are put back in [cleanUp].
+ *
+ * Limits (also in the Android claims sheet): an emulator, not a device; an injected touch always carries a virtual device id on
+ * this platform, so a real finger is never measured here; the accessibility-event flag of a dispatched gesture is not measured.
+ */
+@RunWith(AndroidJUnit4::class)
+class UiSignalsEmulatorInstrumentedTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context get() = instrumentation.targetContext
+    // Not suppressing the other accessibility services: the a11y_risk case must see the one it enables.
+    private val ui: UiAutomation by lazy { instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES) }
+    private var probe: MarkedProbeActivity? = null
+    private var a11yBefore: Pair<String, String>? = null
+
+    @After
+    fun cleanUp() {
+        probe?.let { p -> instrumentation.runOnMainSync { p.finish() } }
+        shell("am force-stop $OVERLAY_PKG") // its window goes with its process
+        a11yBefore?.let { (services, enabled) ->
+            shell("settings put secure enabled_accessibility_services ${services.ifEmpty { "null" }}")
+            shell("settings put secure accessibility_enabled ${enabled.ifEmpty { "0" }}")
+        }
+    }
+
+    // ---- overlay ----
+
+    @Test
+    fun overlayIsClearForATouchWithoutOverlay() {
+        startProbe()
+        drain()
+        tapUnderOverlayStrip()
+        val o = OverlayDetector().detect(context)
+        assertEquals(o.detail.toString(), "clear", o.detail["result"])
+        assertEquals("1", o.detail["touches"])
+        assertEquals(1, MarkedProbeActivity.clicks.get())
+    }
+
+    @Test
+    fun overlayIsObscuredUnderAnotherAppsWindow() {
+        startProbe()
+        showOverlay()
+        drain()
+        tapUnderOverlayStrip()
+        val o = OverlayDetector().detect(context)
+        assertEquals(o.detail.toString(), "obscured", o.detail["result"])
+        assertEquals("1", o.detail["obscured"])
+        // Without the ui-shield the obscured touch still becomes a click: that is what the shield changes.
+        assertEquals(1, MarkedProbeActivity.clicks.get())
+    }
+
+    // ---- ui-shield (the runtime the CLI injects; policy parsed as from the manifest meta-data) ----
+
+    @Test
+    fun uiShieldHidesAnotherAppsOverlayOnTheMarkedScreen() {
+        assumeTrue(Build.VERSION.SDK_INT >= 31) // setHideOverlayWindows
+        assertTrue(UiShieldLab.install(context.applicationContext as Application, MarkedProbeActivity::class.java.name, true))
+        startProbe()
+        showOverlay()
+        drain()
+        tapUnderOverlayStrip()
+        val o = OverlayDetector().detect(context)
+        assertEquals("the overlay window is hidden while the marked screen shows: " + o.detail, "clear", o.detail["result"])
+        assertEquals(1, MarkedProbeActivity.clicks.get())
+    }
+
+    @Test
+    fun uiShieldDropsATouchThatCameThroughAnOverlay() {
+        assertTrue(UiShieldLab.install(context.applicationContext as Application, MarkedProbeActivity::class.java.name, false))
+        startProbe()
+        showOverlay()
+        drain()
+        tapUnderOverlayStrip()
+        val o = OverlayDetector().detect(context)
+        // The screen still sees the touch (and the overlay signal counts it), but the filtered window never turns it into a click.
+        assertEquals(o.detail.toString(), "obscured", o.detail["result"])
+        assertEquals(0, MarkedProbeActivity.clicks.get())
+    }
+
+    @Test
+    fun uiShieldMarksTheWindowItShields() {
+        assertTrue(UiShieldLab.install(context.applicationContext as Application, MarkedProbeActivity::class.java.name, true))
+        val p = startProbe()
+        onMain {
+            val window = p.window
+            assertTrue("FLAG_SECURE", window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            assertTrue(window.decorView.filterTouchesWhenObscured)
+            if (Build.VERSION.SDK_INT >= 34) assertTrue("accessibility data sensitive", window.decorView.isAccessibilityDataSensitive)
+        }
+    }
+
+    @Test
+    fun screenshotShowsTheProbeWithoutTheShield() {
+        startProbe()
+        assertEquals(MarkedProbeActivity.PROBE_COLOR, centerPixel())
+    }
+
+    @Test
+    fun uiShieldKeepsTheProbeOutOfAScreenshot() {
+        assertTrue(UiShieldLab.install(context.applicationContext as Application, MarkedProbeActivity::class.java.name, true))
+        startProbe()
+        assertNotEquals("the secure window is not in the screenshot", MarkedProbeActivity.PROBE_COLOR, centerPixel())
+    }
+
+    // ---- a11y_risk ----
+
+    @Test
+    fun a11yRiskSeesAnEnabledServiceAsListedOrUnlisted() {
+        a11yBefore = shell("settings get secure enabled_accessibility_services").trim().let { if (it == "null") "" else it } to
+            shell("settings get secure accessibility_enabled").trim().let { if (it == "null") "" else it }
+        assertNotEquals("listed", A11yRiskDetector(listOf(A11Y_PKG)).detect(context).detail["result"])
+        shell("settings put secure enabled_accessibility_services $A11Y_SERVICE")
+        shell("settings put secure accessibility_enabled 1")
+        val listed = poll { A11yRiskDetector(listOf(A11Y_PKG)).detect(context).takeIf { it.detail["result"] == "listed" } }
+        assertEquals("DETECTED", listed?.state?.name)
+        assertEquals("unlisted_present", A11yRiskDetector(listOf("br.com.example.not.installed")).detect(context).detail["result"])
+        shell("settings put secure enabled_accessibility_services null")
+        shell("settings put secure accessibility_enabled 0")
+        assertTrue("listed after the service was disabled",
+            poll { A11yRiskDetector(listOf(A11Y_PKG)).detect(context).takeIf { it.detail["result"] != "listed" } } != null)
+    }
+
+    // ---- synthetic_input ----
+
+    @Test
+    fun syntheticInputFlagsAnInjectedTouchOnTheMarkedScreen() {
+        startProbe()
+        drain()
+        assertFalse("injected_touch before any touch", indicators(SyntheticInputDetector().detect(context)).contains("injected_touch"))
+        tapUnderOverlayStrip()
+        val o = SyntheticInputDetector().detect(context)
+        assertEquals(o.detail.toString(), "DETECTED", o.state.name)
+        assertTrue(o.detail.toString(), indicators(o).contains("injected_touch"))
+    }
+
+    // ---- screen_capture ----
+
+    @Test
+    fun screenCaptureCountsASystemScreenshotOfTheMarkedScreen() {
+        assumeTrue(Build.VERSION.SDK_INT >= 34) // registerScreenCaptureCallback
+        ScreenShieldHost.install(context.applicationContext as Application, arrayOf(MarkedProbeActivity::class.java.name), "marked")
+        startProbe()
+        val before = ScreenCaptureDetector().detect(context)
+        assertEquals(before.detail.toString(), "none", before.detail["result"])
+        shell("input keyevent KEYCODE_SYSRQ")
+        val captured = poll { ScreenCaptureDetector().detect(context).takeIf { it.detail["result"] == "captured" } }
+        assertEquals("DETECTED", captured?.state?.name)
+        assertEquals("1", captured?.detail?.get("captures"))
+    }
+
+    // ---- helpers ----
+
+    private fun startProbe(): MarkedProbeActivity {
+        MarkedProbeActivity.clicks.set(0)
+        val p = instrumentation.startActivitySync(Intent(context, MarkedProbeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            as MarkedProbeActivity
+        probe = p
+        instrumentation.waitForIdleSync()
+        return p
+    }
+
+    /** The technique app's half-transparent, never-touchable strip (600 px from the top) over every app; the probe comes back on top. */
+    private fun showOverlay() {
+        shell("appops set $OVERLAY_PKG SYSTEM_ALERT_WINDOW allow")
+        shell("am start -W -n $OVERLAY_PKG/.SobreposicaoActivity --es modo parcial --es voltar 1")
+        assertTrue("the marked screen is back in front", poll { onMain { probe!!.hasWindowFocus() }.takeIf { it } } == true)
+        assertTrue("the technique app shows its overlay window",
+            poll { shell("dumpsys window windows").takeIf { it.contains("ty=APPLICATION_OVERLAY") } } != null)
+        SystemClock.sleep(500)
+    }
+
+    /** Clears what the shared monitors hold (an earlier read, the probe's own start). */
+    private fun drain() {
+        OverlayDetector().detect(context)
+        SyntheticInputDetector().detect(context)
+    }
+
+    /** One tap (DOWN, UP) through the input dispatcher, inside the technique app's strip. */
+    private fun tapUnderOverlayStrip() {
+        val x = onMain { probe!!.window.decorView.width / 2f }
+        val down = SystemClock.uptimeMillis()
+        for ((action, time) in listOf(MotionEvent.ACTION_DOWN to down, MotionEvent.ACTION_UP to down + 60)) {
+            val event = MotionEvent.obtain(down, time, action, x, STRIP_Y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            assertTrue("injectInputEvent", ui.injectInputEvent(event, true))
+            event.recycle()
+        }
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun centerPixel(): Int {
+        SystemClock.sleep(500)
+        val shot = ui.takeScreenshot() ?: throw AssertionError("no screenshot")
+        return shot.getPixel(shot.width / 2, shot.height / 2) or Color.BLACK // opaque
+    }
+
+    private fun indicators(o: SignalObservation) = o.detail["indicators"].orEmpty().split(",")
+
+    private fun shell(command: String): String =
+        ui.executeShellCommand(command).let { fd -> android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { String(it.readBytes()) } }
+
+    private fun <T : Any> poll(timeoutMs: Long = 10_000, read: () -> T?): T? {
+        val end = SystemClock.uptimeMillis() + timeoutMs
+        while (true) {
+            read()?.let { return it }
+            if (SystemClock.uptimeMillis() > end) return null
+            SystemClock.sleep(250)
+        }
+    }
+
+    private fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        instrumentation.runOnMainSync { result = runCatching(block) }
+        return result!!.getOrThrow()
+    }
+
+    companion object {
+        const val OVERLAY_PKG = "br.com.ebees.sentomaru.lab.tecnicas.sobreposicao"
+        const val A11Y_PKG = "br.com.ebees.sentomaru.lab.tecnicas.a11y"
+        const val A11Y_SERVICE = "$A11Y_PKG/$A11Y_PKG.LabA11yService"
+        // Inside the technique app's 600 px strip (gravity top, layout in screen), on a full-screen probe.
+        const val STRIP_Y = 300f
+    }
+}

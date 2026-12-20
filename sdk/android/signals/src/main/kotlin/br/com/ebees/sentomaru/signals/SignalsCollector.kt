@@ -235,6 +235,19 @@ class SignalsCollector @JvmOverloads constructor(
         fun virtualDetectors(clock: Clock = Clock.systemUTC()): List<SignalDetector> =
             listOf(AppVirtualizedDetector(clock))
 
+        /** G13 Android RASP: catalog `budgetMs` of `native_hook_indicated`. Provisional until measured on a device. */
+        const val NATIVE_HOOK_BUDGET_MS = 30L
+
+        /**
+         * G13 Android RASP native-hook detector (catalog 1.23.0), consultive, heuristic and opt-in: never part of the other lists.
+         * Reads `/proc/self/{maps,task}`, the libc file named by `maps` and the same bytes of `/proc/self/mem`; only fixed indicator
+         * codes leave the detector. Use with a deadline that adds [NATIVE_HOOK_BUDGET_MS].
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun nativeHookDetectors(clock: Clock = Clock.systemUTC()): List<SignalDetector> =
+            listOf(NativeHookDetector(clock))
+
         private fun isAndroidMainThread(): Boolean = Looper.getMainLooper()?.isCurrentThread == true
     }
 

@@ -258,7 +258,7 @@ test('eventos E01 a E15: em ordem, inicializando e inscrevendo sozinhos, sinais 
   const withSignals = signs.filter((a) => (a.optional as Record<string, string> | undefined)?.['x-sentomaru-signals'] !== undefined);
   assert.deepEqual(withSignals.map((a) => String(a.targetUri).split('/').at(-1)), ['basica', 'basica', 'sensivel', 'transferir']);
   const header = JSON.parse((withSignals[0]!.optional as Record<string, string>)['x-sentomaru-signals']!);
-  assert.equal(header.catalogVersion, '1.22.0');
+  assert.equal(header.catalogVersion, '1.24.0');
   // E05: assinatura esperada trocada; só ela.
   const snapshots = r.calls.filter((c) => c.method === 'collectSignalsSnapshot').map((c) => c.args.expectedSignerDigests);
   assert.deepEqual(snapshots, [undefined, [WRONG_SIGNER], undefined, undefined]);
@@ -467,16 +467,18 @@ test('rc.1, contrato de treino: nada que o servidor deriva e o export descarta s
   for (const c of r.calls) assert.ok(!('attestedVersionCode' in c.args) && !('versionCode' in c.args), c.method);
 });
 
-test('rc.3, versões: facade, módulo Android do RN e app do lab em 1.0.0-rc.3, sem pacote publicado', () => {
+test('rc.3, versões: facade, módulo Android do RN e app do lab em 1.0.0-rc.4, pacote sem private', () => {
   const pkg = readJson('sdk/react-native/package.json');
-  assert.equal(pkg.version, '1.0.0-rc.3');
+  assert.equal(pkg.version, '1.0.0-rc.4');
   const gradle = readFileSync(new URL('sdk/react-native/app/android/app/build.gradle', REPO), 'utf8');
   const coords = [...gradle.matchAll(/br\.com\.ebees\.sentomaru:([a-z-]+):([^"]+)"/g)];
   assert.ok(coords.length >= 4, 'o app depende dos módulos Android do SDK');
-  for (const [, name, version] of coords) assert.equal(version, '1.0.0-rc.3', name);
+  for (const [, name, version] of coords) assert.equal(version, '1.0.0-rc.4', name);
   const lock = readFileSync(new URL('sdk/react-native/app/android/app/gradle.lockfile', REPO), 'utf8');
-  for (const [, name] of coords) assert.match(lock, new RegExp(`br\\.com\\.ebees\\.sentomaru:${name}:1\\.0\\.0-rc\\.3`), name);
-  assert.equal(pkg.private, true, 'nada publicado');
+  for (const [, name] of coords) assert.match(lock, new RegExp(`br\\.com\\.ebees\\.sentomaru:${name}:1\\.0\\.0-rc\\.4`), name);
+  // #749 (dono, 15/12/2026): `private: true` saiu; nada publicado ainda, o que segura é o workflow (chave, Environment, NPM_TOKEN).
+  assert.equal(pkg.private, undefined, 'publicável, sem private');
+  assert.deepEqual(pkg.publishConfig, { access: 'public', provenance: false });
 });
 
 // L18 (28/11): o lab imprime o motivo do 422 hardware-not-proven (token limitado), e nada muda sem o token (servidor antigo).

@@ -8,8 +8,8 @@ cd "$(dirname "$0")"
 SDK=$(xcrun --sdk iphoneos --show-sdk-path); T=arm64-apple-ios15.0; SRC=../../Sources
 OUT=out; APP=$OUT/SentomaruGeoDevice.app; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$APP"
 common=(-sdk "$SDK" -target "$T" -O -swift-version 5)
-xcrun swiftc "${common[@]}" -parse-as-library -module-name SentomaruCore -emit-module -emit-module-path "$OUT/mods/SentomaruCore.swiftmodule" -wmo -c $SRC/SentomaruCore/*.swift -o "$OUT/core.o"
-xcrun swiftc "${common[@]}" -parse-as-library -I "$OUT/mods" -module-name Sentomaru -emit-module -emit-module-path "$OUT/mods/Sentomaru.swiftmodule" -wmo -c $SRC/Sentomaru/*.swift -o "$OUT/sdk.o"
+xcrun swiftc "${common[@]}" -parse-as-library -module-name SentomaruCore -emit-module -emit-module-path "$OUT/mods/SentomaruCore.swiftmodule" -wmo -c "$SRC"/SentomaruCore/*.swift -o "$OUT/core.o"
+xcrun swiftc "${common[@]}" -parse-as-library -I "$OUT/mods" -module-name Sentomaru -emit-module -emit-module-path "$OUT/mods/Sentomaru.swiftmodule" -wmo -c "$SRC"/Sentomaru/*.swift -o "$OUT/sdk.o"
 xcrun swiftc "${common[@]}" -I "$OUT/mods" -module-name SentomaruGeoDevice -wmo -c main.swift ../EventLab/App/LabPin.swift -o "$OUT/app.o"
 xcrun swiftc -sdk "$SDK" -target "$T" "$OUT/core.o" "$OUT/sdk.o" "$OUT/app.o" -o "$APP/SentomaruGeoDevice" \
   -framework UIKit -framework Foundation -framework Security -framework DeviceCheck -framework CryptoKit -framework CoreTelephony -framework CallKit -framework LocalAuthentication -framework CoreLocation

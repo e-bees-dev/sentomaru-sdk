@@ -1,7 +1,7 @@
 {
   "name": "@ebees/sentomaru-capacitor",
-  "version": "1.0.0-rc.3",
-  "private": true,
+  "version": "1.0.0-rc.4",
+  "publishConfig": { "access": "public", "provenance": false },
   "description": "Sentomaru SDK for Capacitor. Thin typed layer over the Android SDK; not published to a public registry.",
   "type": "module",
   "main": "src/index.ts",

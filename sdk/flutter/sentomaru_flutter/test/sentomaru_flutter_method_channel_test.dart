@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sentomaru_flutter/sentomaru_flutter.dart';
@@ -11,6 +12,7 @@ void main() {
   const channel = MethodChannel('sentomaru_flutter');
 
   tearDown(() {
+    debugDefaultTargetPlatformOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
@@ -421,6 +423,59 @@ void main() {
           'code',
           SentomaruErrorCode.channelError,
         )),
+      );
+    });
+  });
+
+  group('operationIntegrityToken (G28)', () {
+    test('invokes channel on Android and returns token', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      MethodCall? seen;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        seen = call;
+        return 'pi-token.jwt.sig';
+      });
+
+      final body = Uint8List.fromList([1, 2, 3]);
+      final token = await platform.operationIntegrityToken(
+        operationId: 'op-1234567890abcdef',
+        bodyBytes: body,
+      );
+
+      expect(token, 'pi-token.jwt.sig');
+      expect(seen?.method, 'operationIntegrityToken');
+      expect((seen?.arguments as Map)['operationId'], 'op-1234567890abcdef');
+      expect((seen?.arguments as Map)['body'], body);
+    });
+
+    test('returns null off Android without touching channel', () async {
+      var called = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        called = true;
+        return 'unexpected';
+      });
+      for (final target in [TargetPlatform.iOS, TargetPlatform.macOS, TargetPlatform.linux, TargetPlatform.windows]) {
+        debugDefaultTargetPlatformOverride = target;
+        expect(
+          await platform.operationIntegrityToken(operationId: 'op-1', bodyBytes: Uint8List(0)),
+          isNull,
+        );
+      }
+      expect(called, isFalse);
+    });
+
+    test('is strictly fail-open when channel throws', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        throw PlatformException(code: 'ChannelError', message: 'boom');
+      });
+
+      expect(
+        await platform.operationIntegrityToken(operationId: 'op-1', bodyBytes: Uint8List(0)),
+        isNull,
       );
     });
   });

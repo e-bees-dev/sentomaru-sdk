@@ -7,7 +7,7 @@ export 'src/models.dart';
 export 'src/malware_list_status.dart';
 export 'src/principal_store.dart';
 export 'src/pinning/pinned_connection.dart' show SentomaruBadCertificateCallback;
-export 'src/pinning/pinning_install.dart' show SentomaruPinningDioExtension, SentomaruPinningInstall;
+export 'src/pinning/pinning_install.dart' show SentomaruPinningDioExtension, SentomaruPinningInstall, sentomaruPinnedHttpClient;
 export 'src/pinning/sentomaru_pins.dart'
     show SentomaruPins, SentomaruPinnedDomain, SentomaruTransportEvent, SentomaruTransportEventReason;
 export 'src/reattestation.dart';

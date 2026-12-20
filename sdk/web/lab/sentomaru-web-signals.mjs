@@ -7,7 +7,7 @@
 // passive reads only; no storage, no network, no timer, no element, no dynamic code; a condition that cannot be read is `null`, never `false`.
 
 export const SCHEMA = 'sentomaru-web-signals/1';
-export const COLLECTOR_VERSION = '0.2.0';
+export const COLLECTOR_VERSION = '0.3.0';
 
 // Names of the browser's global automation artifacts, checked with the `in` operator (a passive presence check: no getter runs). The list is an initial,
 // UNMEASURED choice; the W-22 bench decides what stays.
@@ -25,7 +25,12 @@ function s1(navigator) {
   return typeof flag === 'boolean' ? flag : null;
 }
 
-/** S2: three local conditions of a headless build. true if any holds, false if at least one was readable and none holds, null if none was readable. */
+/**
+ * S2: three local conditions of a headless build. true if any holds, false if at least one was readable and none holds, null if none was readable.
+ * 0.3.0 (W-22, lan199 smoke of 17/12/2026): an outer window of 0x0 holds only when the inner window (the viewport the page is laid out in) is 0x0 as well.
+ * A real Chrome with its window outside the display (xvfb) reports outer 0x0 with a normal viewport (inner 1279x712, 5 of 5 runs); a window with
+ * geometry is not a headless build. With the inner window unreadable the condition is not evaluated (it neither holds nor counts as clear).
+ */
 function s2(navigator, scope) {
   const results = [];
   const userAgent = read(() => navigator?.userAgent);
@@ -33,7 +38,13 @@ function s2(navigator, scope) {
   const languages = read(() => navigator?.languages);
   if (Array.isArray(languages)) results.push(languages.length === 0);
   const width = read(() => scope?.outerWidth), height = read(() => scope?.outerHeight);
-  if (typeof width === 'number' && typeof height === 'number') results.push(width === 0 && height === 0);
+  if (typeof width === 'number' && typeof height === 'number') {
+    if (width !== 0 || height !== 0) results.push(false);
+    else {
+      const innerWidth = read(() => scope?.innerWidth), innerHeight = read(() => scope?.innerHeight);
+      if (typeof innerWidth === 'number' && typeof innerHeight === 'number') results.push(innerWidth === 0 && innerHeight === 0);
+    }
+  }
   return results.length === 0 ? null : results.some(Boolean);
 }
 

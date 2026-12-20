@@ -27,7 +27,7 @@ apply plugin: 'com.android.library'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 // Same single source as the Flutter plugin (the vendor's test sdk registry check keeps them equal).
-def sentomaruSdkVersion = "1.0.0-rc.3"
+def sentomaruSdkVersion = "1.0.0-rc.4"
 def sentomaruSdkRepo = {
     def override = project.findProperty("sentomaru.sdkRepo") ?: System.getenv("SENTOMARU_SDK_REPO")
     def dir = override ? new File(override as String) : new File(projectDir, "../../android/build/repo")
@@ -92,7 +92,9 @@ android {
     }
     sourceSets {
         main {
-            java.srcDirs += ["src/main/kotlin", "../../hybrid-core/src/main/kotlin"]
+            // #749 (w205): byte copy of sdk/hybrid-core that travels with the package (the Cordova model; checked by
+            // verification/devsecops/test_sdk_wrapper_release.py), so a tarball install builds too.
+            java.srcDirs += ["src/main/kotlin", "hybrid-core"]
         }
         test {
             java.srcDirs += ["src/test/kotlin"]

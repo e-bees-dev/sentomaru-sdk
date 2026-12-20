@@ -440,6 +440,36 @@ public class UnityPackageTests
         Assert.True(checkedPairs >= 34);
     }
 
+    /// <summary>
+    /// w202 G12: the native debugger_attached signal (JDWP) reaches a Unity app on Android. Each reply of the vectors crosses the text
+    /// channel the Unity Android transport uses (the fake `call`) and reads, in the netstandard2.1 build, into the stated typed detail.
+    /// </summary>
+    [Fact]
+    public async Task TheNativeDebuggerAttachedSignalReachesTheUnityFacadeTypedInTheNetStandard21Build()
+    {
+        var count = 0;
+        foreach (var vector in Vectors().GetProperty("debuggerAttached").EnumerateArray())
+        {
+            count++;
+            string? method = null;
+            var sdk = new SentomaruSdk(new TextChannelNativeSentomaru((m, args, timeout) =>
+            {
+                method = m;
+                return "{\"value\":" + vector.GetProperty("reply").GetRawText() + "}";
+            }));
+            var reply = await sdk.CollectSignalsSnapshotAsync(rasp: true);
+            Assert.Equal("collectSignalsSnapshot", method);
+            var detail = SignalsReader.ReadDebuggerAttached(SignalsReader.ReadSnapshot(reply).Find("debugger_attached")!);
+            var expect = vector.GetProperty("expect");
+            Assert.Equal(Bool(expect.GetProperty("jdwpConnected")), detail!.JdwpConnected);
+            Assert.Equal(Bool(expect.GetProperty("jdwpWaiting")), detail.JdwpWaiting);
+            Assert.Equal(expect.GetProperty("notMeasured").EnumerateArray().Select(e => e.GetString()!).ToArray(), detail.NotMeasured.ToArray());
+        }
+        Assert.True(count >= 7);
+    }
+
+    private static bool? Bool(JsonElement e) => e.ValueKind == JsonValueKind.Null ? null : e.GetBoolean();
+
     [Fact]
     public void EverySharedScreenCaptureVectorReadsIntoTheStatedModelInTheNetStandard21Build()
     {
@@ -527,7 +557,7 @@ public class UnityPackageTests
                 new Dictionary<string, string> { ["b"] = "2", ["a"] = "caf\u00e9 \"q\" \\" }),
         });
         Assert.Equal(
-            "{\"catalogVersion\":\"1.22.0\",\"collectedAt\":\"2026-11-04T20:00:00.000Z\",\"durationMs\":7,\"observations\":[" +
+            "{\"catalogVersion\":\"1.24.0\",\"collectedAt\":\"2026-11-04T20:00:00.000Z\",\"durationMs\":7,\"observations\":[" +
             "{\"capabilityId\":\"root_artifacts\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\"," +
             "\"observedAt\":\"2026-11-04T20:00:00.500Z\",\"detail\":{\"a\":\"caf\\u00e9 \\\"q\\\" \\\\\",\"b\":\"2\"}}]}",
             SignalsHeader.Build(snapshot));

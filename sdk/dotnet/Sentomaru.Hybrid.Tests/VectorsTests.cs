@@ -97,6 +97,57 @@ public class VectorsTests
         Assert.True(count >= 4);
     }
 
+    /// <summary>w202 G12: the native debugger_attached observations (JDWP) read into the typed detail the MAUI and Unity facades expose.</summary>
+    [Fact]
+    public void EveryKotlinDebuggerAttachedReplyReadsIntoTheStatedModel()
+    {
+        var count = 0;
+        foreach (var vector in Items("debuggerAttached"))
+        {
+            count++;
+            var name = vector.GetProperty("name").GetString()!;
+            var observation = Assert.Single(SignalsReader.ReadSnapshot(Reply(vector.GetProperty("reply"))).Observations);
+            var expect = vector.GetProperty("expect");
+            Assert.Equal("debugger_attached", observation.CapabilityId);
+            Assert.Equal(Enum.Parse<SignalState>(expect.GetProperty("state").GetString()!), observation.State);
+            var detail = SignalsReader.ReadDebuggerAttached(observation);
+            Assert.NotNull(detail);
+            Assert.True(Nullable(expect.GetProperty("jdwpConnected")) == detail!.JdwpConnected, name);
+            Assert.True(Nullable(expect.GetProperty("jdwpWaiting")) == detail.JdwpWaiting, name);
+            Assert.Equal(expect.GetProperty("notMeasured").EnumerateArray().Select(e => e.GetString()!).ToArray(), detail.NotMeasured.ToArray());
+        }
+        Assert.True(count >= 7);
+    }
+
+    private static bool? Nullable(JsonElement e) => e.ValueKind == JsonValueKind.Null ? null : e.GetBoolean();
+
+    [Theory]
+    [InlineData("indicators", "jdwp_attached")]
+    [InlineData("indicators", "jdwp_connected,jdwp_connected")]
+    [InlineData("indicators", "")]
+    [InlineData("partial", "native_debugger")]
+    [InlineData("pid", "1")]
+    public void ADebuggerAttachedDetailOutsideTheNativeCodesIsAChannelError(string key, string value)
+    {
+        var data = new Dictionary<string, string> { ["indicators"] = "none", [key] = value };
+        var e = Assert.Throws<SentomaruException>(() => SignalsReader.ReadDebuggerAttached(
+            new SignalObservation("debugger_attached", "1.0.0", SignalState.Unknown, "client_observed", "t", data)));
+        Assert.Equal("ChannelError", e.Code);
+    }
+
+    [Fact]
+    public void ADebuggerAttachedCheckBothFoundAndNotRunIsAChannelErrorAndATimeoutHasNoDetail()
+    {
+        var both = new Dictionary<string, string> { ["indicators"] = "jdwp_connected", ["partial"] = "jdwp_connected" };
+        Assert.Equal("ChannelError", Assert.Throws<SentomaruException>(() => SignalsReader.ReadDebuggerAttached(
+            new SignalObservation("debugger_attached", "1.0.0", SignalState.Detected, "client_observed", "t", both))).Code);
+        // The collector's deadline replaces the observation (UNKNOWN, `timeout`): no check answered, so no detail.
+        Assert.Null(SignalsReader.ReadDebuggerAttached(new SignalObservation("debugger_attached", "1.0.0", SignalState.Unknown, "client_observed", "t",
+            new Dictionary<string, string> { ["timeout"] = "overrun" })));
+        Assert.Equal("ChannelError", Assert.Throws<SentomaruException>(() => SignalsReader.ReadDebuggerAttached(
+            new SignalObservation("app_debuggable", "1.0.0", SignalState.NotDetected, "client_observed", "t", new Dictionary<string, string>()))).Code);
+    }
+
     [Fact]
     public void TheEnvelopeDoesTheBase64RuleOfTheVectorsBothWays()
     {

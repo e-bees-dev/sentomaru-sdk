@@ -23,10 +23,17 @@ import java.nio.file.Files
  *    the SHA-256 of `pubspec.lock`; a git package carries its URL and resolved commit as a `vcs` reference.
  *
  * The result must fit `POST /shield/sboms` (2 MiB, 5000 components): otherwise `input-too-large` (exit 3).
+ *
+ * G21: `--apk FILE` (an APK, or an AAB through its `base/root/`) reads a finished package instead of a Gradle project. The
+ * only dependency metadata a release package keeps are the version markers some libraries ship as Java resources,
+ * `META-INF/<group>_<artifact>.version` (AndroidX, Material and others), so the result lists those libraries and nothing
+ * else: R8 drops the Maven metadata (`META-INF/maven/` is excluded by the Android Gradle Plugin) and most libraries
+ * ship no marker. The SBOM says so in CycloneDX terms (`compositions[0].aggregate = incomplete`) and in a
+ * `sentomaru:sbom-source` property, and the CLI prints a notice; a package with no marker is refused (`input-format`).
  */
 object Sbom {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
-    private val VALUED = setOf("--project", "--out", "--platform", "--gradle-bom", "--pub-deps", "--module", "--configuration")
+    private val VALUED = setOf("--project", "--out", "--platform", "--gradle-bom", "--pub-deps", "--module", "--configuration", "--apk")
     private val MODULE = Regex("""\A(:[A-Za-z0-9_-]+)+\z""")
     private val CONFIGURATION = Regex("""\A[A-Za-z][A-Za-z0-9]{0,99}\z""")
     private val LOCK_PACKAGE = Regex("""\A {2}([A-Za-z0-9_]+):\z""")
@@ -41,7 +48,17 @@ object Sbom {
         "access fails at this step. To skip the Gradle run, pass --gradle-bom with a CycloneDX SBOM your build already produced."
 
     const val USAGE = "usage: sentomaru sbom --project DIR --out FILE [--platform android|flutter] [--gradle-bom FILE] " +
-        "[--pub-deps FILE] [--module :app] [--configuration releaseRuntimeClasspath]"
+        "[--pub-deps FILE] [--module :app] [--configuration releaseRuntimeClasspath]\n" +
+        "       sentomaru sbom --apk APK_OR_AAB --out FILE   (partial: only the libraries that ship META-INF/*.version)"
+
+    /** Printed to stderr for `--apk`: the SBOM of a finished package is a lower bound, never the dependency list. */
+    const val APK_NOTICE = "sbom-notice: partial: the SBOM of a finished APK or AAB lists only the libraries that ship a " +
+        "META-INF/<group>_<artifact>.version marker; every other dependency is absent from it, so a policy gate over it " +
+        "can miss a vulnerable dependency. For the full list, generate the SBOM in the Gradle build (sentomaru sbom --project)."
+    const val APK_SOURCE = "apk-version-markers"
+    private val MARKER = Regex("""\A(?:base/root/)?META-INF/([a-z][a-z0-9]*(?:\.[a-z0-9]+)+)_([a-z0-9][a-z0-9._-]{0,99})\.version\z""")
+    private val MARKER_VERSION = Regex("""\A[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}\z""")
+    private const val MAX_MARKER_BYTES = 256
 
     /** The Gradle init script: applies the plugin to the module named in the environment, output in a private directory. */
     val INIT_SCRIPT = """
@@ -83,6 +100,7 @@ object Sbom {
         if (args == listOf("--help") || args == listOf("-h")) { out(USAGE); return 0 }
         return try {
             val o = parse(args)
+            if ("--apk" in o) return fromApk(o, out, err)
             val project = File(o.getValue("--project")).absoluteFile
             if (!project.isDirectory) throw ProtectException(ErrorCode.USAGE, "--project is not a directory")
             val platform = o["--platform"] ?: if (File(project, "pubspec.yaml").isFile) "flutter" else "android"
@@ -130,8 +148,78 @@ object Sbom {
             if (a in values || v == null || v.isEmpty() || v.startsWith("--")) throw ProtectException(ErrorCode.USAGE, "$a needs one value")
             values[a] = v; i += 2
         }
-        for (required in listOf("--project", "--out")) if (required !in values) throw ProtectException(ErrorCode.USAGE, "$required is required")
+        for (required in if ("--apk" in values) listOf("--out") else listOf("--project", "--out"))
+            if (required !in values) throw ProtectException(ErrorCode.USAGE, "$required is required")
+        val extra = values.keys - setOf("--apk", "--out")
+        if ("--apk" in values && extra.isNotEmpty()) throw ProtectException(ErrorCode.USAGE, "--apk takes only --out (not ${extra.first()})")
         return values
+    }
+
+    data class ApkScan(val sbom: JsonObject, val components: Int, val skipped: Int)
+
+    /** `--apk`: the partial SBOM of a finished package (see the class comment). */
+    private fun fromApk(o: Map<String, String>, out: (String) -> Unit, err: (String) -> Unit): Int {
+        val apk = File(o.getValue("--apk"))
+        if (!apk.isFile) throw ProtectException(ErrorCode.USAGE, "--apk is not a file")
+        val scan = scanApk(apk)
+        if (scan.components == 0) throw ProtectException(ErrorCode.INPUT_FORMAT, "no dependency version marker (META-INF/*.version) " +
+            "in --apk: the package keeps no dependency metadata; generate the SBOM in the Gradle build (sentomaru sbom --project)")
+        err(APK_NOTICE)
+        val bytes = (gson.toJson(scan.sbom) + "\n").toByteArray()
+        if (bytes.size > MAX_BYTES) throw ProtectException(ErrorCode.INPUT_TOO_LARGE, "${bytes.size} bytes, above the 2 MiB of POST /shield/sboms")
+        val target = File(o.getValue("--out"))
+        target.absoluteFile.parentFile?.mkdirs()
+        target.writeBytes(bytes)
+        out(gson.toJson(linkedMapOf("sbom" to target.path, "sha256" to Declare.sha256(bytes), "platform" to "apk",
+            "source" to APK_SOURCE, "complete" to false, "components" to scan.components, "skippedMarkers" to scan.skipped)))
+        return 0
+    }
+
+    /**
+     * Reads the version markers of [file] (APK, or AAB through base/root/). A marker whose name does not split into a
+     * dotted group and an artifact (`kotlinx_coroutines_core.version`, for example: the group is not recoverable) or whose
+     * content is not one short version token is skipped and counted, never guessed.
+     */
+    fun scanApk(file: File): ApkScan {
+        val found = sortedMapOf<String, Pair<String, String>>()   // purl -> (group, artifact), ordered for a stable output
+        val versions = HashMap<String, String>()
+        var skipped = 0
+        try {
+            java.util.zip.ZipFile(file).use { zip ->
+                for (entry in zip.entries()) {
+                    if (entry.isDirectory || !entry.name.endsWith(".version")) continue
+                    val inMetaInf = entry.name.startsWith("META-INF/") || entry.name.startsWith("base/root/META-INF/")
+                    if (!inMetaInf || entry.name.removePrefix("base/root/").removePrefix("META-INF/").contains('/')) continue
+                    val name = MARKER.matchEntire(entry.name)
+                    val raw = zip.getInputStream(entry).use { it.readNBytes(MAX_MARKER_BYTES + 1) }
+                    val version = raw.toString(Charsets.UTF_8).trim()
+                    if (name == null || raw.size > MAX_MARKER_BYTES || !MARKER_VERSION.matches(version)) { skipped++; continue }
+                    val (group, artifact) = name.groupValues[1] to name.groupValues[2]
+                    val purl = "pkg:maven/$group/$artifact@${URLEncoder.encode(version, Charsets.UTF_8)}"
+                    found[purl] = group to artifact
+                    versions[purl] = version
+                }
+            }
+        } catch (e: java.util.zip.ZipException) {
+            throw ProtectException(ErrorCode.INPUT_FORMAT, "--apk is not a ZIP package")
+        }
+        if (found.size > MAX_COMPONENTS) throw ProtectException(ErrorCode.INPUT_TOO_LARGE, "${found.size} components, above the $MAX_COMPONENTS of POST /shield/sboms")
+        val components = JsonArray()
+        for ((purl, ga) in found) components.add(JsonObject().apply {
+            addProperty("type", "library"); addProperty("bom-ref", purl); addProperty("group", ga.first)
+            addProperty("name", ga.second); addProperty("version", versions.getValue(purl)); addProperty("purl", purl)
+        })
+        val sbom = JsonObject().apply {
+            addProperty("bomFormat", "CycloneDX"); addProperty("specVersion", "1.6"); addProperty("version", 1)
+            add("metadata", JsonObject().apply {
+                add("properties", JsonArray().apply { add(JsonObject().apply {
+                    addProperty("name", "sentomaru:sbom-source"); addProperty("value", APK_SOURCE) }) })
+            })
+            add("components", components)
+            // CycloneDX: the inventory is known to be incomplete (only the libraries that ship a marker).
+            add("compositions", JsonArray().apply { add(JsonObject().apply { addProperty("aggregate", "incomplete") }) })
+        }
+        return ApkScan(sbom, found.size, skipped)
     }
 
     private fun readJson(file: File, name: String): JsonObject = try {

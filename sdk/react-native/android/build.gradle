@@ -29,10 +29,10 @@ apply plugin: 'com.android.library'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 // Same single source as the Flutter plugin (the vendor's test sdk registry check keeps them equal).
-def sentomaruSdkVersion = "1.0.0-rc.3"
+def sentomaruSdkVersion = "1.0.0-rc.4"
 
-// The module reads two things that live next to it in the repository: the Maven repository built from sdk/android, and the bridge core
-// (sdk/hybrid-core). Both paths are taken from the REAL location of this folder (a link made by `npm i <checkout>/sdk/react-native`
+// The module reads the Maven repository built from sdk/android, which lives next to it in the repository, and the bridge core, which
+// travels with the package (android/hybrid-core, #749). Both paths are taken from the REAL location of this folder (a link made by `npm i <checkout>/sdk/react-native`
 // resolves into the checkout, so the layout holds). A package that was copied out of the checkout (`npm i --install-links`, a tarball)
 // has neither: refuse early, naming the exact fix, instead of the Gradle messages that come later (R4).
 def moduleDir = projectDir.canonicalFile
@@ -48,12 +48,13 @@ def sentomaruSdkRepo = {
     }
     dir.canonicalFile
 }.call()
-def hybridCoreDir = new File(moduleDir, "../../hybrid-core/src/main/kotlin").canonicalFile
-if (!hybridCoreDir.isDirectory()) {
+// #749 (w205): the bridge core travels with the package, byte copy of sdk/hybrid-core in android/hybrid-core (the Cordova model;
+// verification/devsecops/test_sdk_wrapper_release.py fails when a copy differs), so a tarball install builds too.
+def hybridCoreDir = new File(moduleDir, "hybrid-core").canonicalFile
+if (!new File(hybridCoreDir, "SentomaruBridge.kt").isFile()) {
     throw new GradleException(
-        "The Sentomaru bridge core was not found at ${hybridCoreDir.path}. This package must sit in the Sentomaru checkout " +
-            "(sdk/react-native, with sdk/hybrid-core next to it): install it by link, `npm i <checkout>/sdk/react-native`. " +
-            "If you copied the package (npm --install-links, a tarball), copy <checkout>/sdk/hybrid-core to ${new File(moduleDir, "../../hybrid-core").path}.")
+        "The Sentomaru bridge core was not found at ${hybridCoreDir.path}: the package is incomplete. Reinstall it " +
+            "(`npm i <checkout>/sdk/react-native`, or the published tarball).")
 }
 
 // The SDK AARs are `implementation` dependencies of this module, so the APP resolves them too: the repository must be on every

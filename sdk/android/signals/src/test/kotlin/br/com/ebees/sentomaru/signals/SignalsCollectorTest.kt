@@ -103,7 +103,9 @@ class SignalsCollectorTest {
         assertEquals(SignalsCatalog.BOOT_CAPABILITY_IDS, boot)
         val virtual = SignalsCollector.virtualDetectors(clock).map { it.capabilityId }
         assertEquals(SignalsCatalog.VIRTUAL_CAPABILITY_IDS, virtual)
-        assertEquals(SignalsCatalog.CAPABILITIES.map { it.capabilityId }, production + rasp + appIntegrity + deviceThreat + screen + session + instrumentation + injection + boot + virtual)
+        val nativeHook = SignalsCollector.nativeHookDetectors(clock).map { it.capabilityId }
+        assertEquals(SignalsCatalog.NATIVE_HOOK_CAPABILITY_IDS, nativeHook)
+        assertEquals(SignalsCatalog.CAPABILITIES.map { it.capabilityId }, production + rasp + appIntegrity + deviceThreat + screen + session + instrumentation + injection + boot + virtual + nativeHook)
         assertTrue(rasp.none { it in production })
         for (stub in listOf("mock_location_detected", "accessibility_bot_detected", "virtual_sandbox_detected")) {
             assertFalse("$stub is not measured and must not be reported", stub in production)

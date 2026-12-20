@@ -143,6 +143,14 @@ abstract class SentomaruFlutterPlatform extends PlatformInterface {
   /// Subscribed only while the app listens to `SentomaruClient.signalEvents`. A platform without native signal events
   /// (iOS) gives an empty stream; this default does too, so an implementation that predates 0.14.0 keeps working.
   Stream<Object?> signalEvents() => const Stream.empty();
+
+  /// G28 (Android): returns a Play Integrity token bound to [operationId] and [bodyBytes], or `null` when unavailable
+  /// or outside Android. Strictly fail-open.
+  Future<String?> operationIntegrityToken({
+    required String operationId,
+    required Uint8List bodyBytes,
+  }) async =>
+      null;
 }
 
 /// Optional native capability for managing the Android malware-list lifecycle.

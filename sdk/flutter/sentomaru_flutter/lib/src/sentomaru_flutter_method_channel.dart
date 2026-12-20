@@ -316,6 +316,23 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform implements 
     return methodChannel.invokeMethod<T>(method, arguments);
   }
 
+  /// G28 (Android): per-operation Play Integrity token; strictly fail-open (never throws, `null` off Android).
+  @override
+  Future<String?> operationIntegrityToken({
+    required String operationId,
+    required Uint8List bodyBytes,
+  }) async {
+    if (!_android) return null;
+    try {
+      return await methodChannel.invokeMethod<String>('operationIntegrityToken', {
+        'operationId': operationId,
+        'body': bodyBytes,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<T?> _invoke<T>(String method, [dynamic arguments]) async {
     try {
       return await methodChannel.invokeMethod<T>(method, arguments);

@@ -12,7 +12,7 @@ xcrun swiftc "${common[@]}" -module-name SentomaruCore -emit-module -emit-module
 xcrun swiftc "${common[@]}" -I "$OUT/mods" -module-name Sentomaru -emit-module -emit-module-path "$OUT/mods/Sentomaru.swiftmodule" \
   -wmo -c ../Sources/Sentomaru/*.swift -o "$OUT/sdk.o"
 xcrun swiftc "${common[@]}" -I "$OUT/mods" -module-name SentomaruLab -c "${LAB_MAIN:-main.swift}" -o "$OUT/lab.o"
-xcrun swiftc -sdk "$SDK" -target $T "$OUT/core.o" "$OUT/sdk.o" "$OUT/lab.o" -o "$OUT/SentomaruLab.app/SentomaruLab" \
+xcrun swiftc -sdk "$SDK" -target "$T" "$OUT/core.o" "$OUT/sdk.o" "$OUT/lab.o" -o "$OUT/SentomaruLab.app/SentomaruLab" \
   -framework UIKit -framework Foundation -framework Security -framework DeviceCheck -framework CryptoKit
 cp Info.plist "$OUT/SentomaruLab.app/Info.plist"
 echo "built $OUT/SentomaruLab.app (unsigned)"

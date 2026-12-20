@@ -21,8 +21,16 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
      * null = unknown, and [reenrollmentReason] never answers [ReenrollmentReason.APP_UPDATED]. Zero or negative counts
      * as unknown.
      */
-    appVersionCode: Long? = null) {
+    appVersionCode: Long? = null,
+    /**
+     * G18: the device identifier declared in every enrollment and rotation body (`deviceId`), so that a suspended device stays
+     * suspended after `reset()` + `enroll()` with another account. [initialize] reads `Settings.Secure.ANDROID_ID` (stable per app
+     * signing key, Android user and device since Android 8; changes on factory reset). Declared, not attested: the server keeps only
+     * a keyed pseudonym of it. Null, or a value outside [DeviceIdentifier.acceptable], sends nothing.
+     */
+    deviceId: String? = null) {
     private val appVersionCode: Long? = appVersionCode?.takeIf { it > 0 }
+    private val deviceId: String? = DeviceIdentifier.acceptable(deviceId)
     private var lifecycleGeneration = 0L
     private var renewalFailedAt: java.time.Instant? = null
     /** [SentomaruError.code] of the last failed renewal (set and cleared with [renewalFailedAt]); null if it had none. */
@@ -122,7 +130,7 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
                 }
                 throw e
             }
-            body = EnrollmentBody.encode(challenge.token, material, requiresHardware, config, integrityToken)
+            body = EnrollmentBody.encode(challenge.token, material, requiresHardware, config, integrityToken, deviceId = deviceId)
             pending = InstallationRecord(config.identity, pending.alias, challenge, strongBox, body, requiresHardware = requiresHardware,
                 generation = pending.generation, retiredKeys = pending.retiredKeys, pendingRotation = pending.pendingRotation,
                 versionCode = attestedVersion)
@@ -210,7 +218,7 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
                 }
                 throw e
             }
-            val body = EnrollmentBody.encode(challenge.token, material, requiresHardware, config, integrityToken)
+            val body = EnrollmentBody.encode(challenge.token, material, requiresHardware, config, integrityToken, deviceId = deviceId)
             pending = PendingRotation(newAlias, challenge, strongBox, body, requiresHardware, appVersionCode)
         }
         return sendRotation(currentRecord, pending, generation, send)
@@ -298,6 +306,17 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
         }
         interrupted()
         return signed
+    }
+
+    /**
+     * G28: advisory Play Integrity STANDARD token bound to one operation ([IntegrityRequestHash.forOperation]), from the
+     * source configured by `playIntegrityCloudProjectNumber`. Null when Play Integrity is not configured or on any
+     * failure. Call it off the main thread; never under the client lock (Google may take seconds).
+     */
+    fun operationIntegrityToken(operationId: String, body: ByteArray): String? {
+        val source = integrity ?: return null
+        val name = packageName ?: return null
+        return OperationIntegrity(source, name).token(operationId, body)
     }
 
     @Synchronized fun sessionId(): String? = record()?.grant?.sessionId
@@ -619,7 +638,8 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
             }
             val integrity = config.playIntegrityCloudProjectNumber?.let { PlayIntegrityTokenSource(context, it) }
             return SentomaruClient(config, AndroidInstallationKeys(), AndroidInstallationStore(context, config),
-                integrity = integrity, packageName = context.packageName, appVersionCode = appVersionCode(context)).also {
+                integrity = integrity, packageName = context.packageName, appVersionCode = appVersionCode(context),
+                deviceId = DeviceIdentifier.read(context)).also {
                 it.pinnedHostSet = br.com.ebees.sentomaru.sdk.transport.PinnedHosts.fromManifest(context)
                 clients[identity] = it
             }
@@ -634,21 +654,23 @@ class SentomaruClient @JvmOverloads constructor(val config: SentomaruConfig, int
 internal object EnrollmentBody {
     /** D-04d: a rotation's body: the same schema plus the `predecessor` member (before `integrityToken`). */
     fun encode(token: String, material: RotationMaterial, requiresHardware: Boolean, config: SentomaruConfig,
-        integrityToken: String? = null): ByteArray =
-        encode(token, material.material, requiresHardware, config, integrityToken, material.member())
+        integrityToken: String? = null, deviceId: String? = null): ByteArray =
+        encode(token, material.material, requiresHardware, config, integrityToken, material.member(), deviceId)
 
     fun encode(token: String, material: KeyMaterial, requiresHardware: Boolean, config: SentomaruConfig,
-        integrityToken: String? = null, predecessor: String = ""): ByteArray {
+        integrityToken: String? = null, predecessor: String = "", deviceId: String? = null): ByteArray {
         val encoder = Base64.getEncoder()
         val chain = material.chain()
         if (chain.size > 5 || chain.any { it.isEmpty() || it.size > 4096 }) fail(EnrollmentError.KeyUnavailable())
         val certificates = if (chain.isEmpty()) "" else ",\"attestationChain\":[" +
             chain.joinToString(",") { "\"${encoder.encodeToString(it)}\"" } + "]"
         val integrity = IntegrityRequestHash.acceptable(integrityToken)?.let { ",\"integrityToken\":\"$it\"" } ?: ""
+        // G18: only a value of the wire form (checked again here), after the predecessor and before sdkModes.
+        val device = DeviceIdentifier.acceptable(deviceId)?.let { ",\"deviceId\":\"$it\"" } ?: ""
         // sdkModes before integrityToken (never after it): every existing test anchors the optional integrityToken,
         // present or not, as the LAST member before the closing brace.
         return ("{\"challenge\":\"$token\",\"requiresHardware\":$requiresHardware," +
-            "\"publicKey\":\"${encoder.encodeToString(material.publicKey())}\"$certificates$predecessor" +
+            "\"publicKey\":\"${encoder.encodeToString(material.publicKey())}\"$certificates$predecessor$device" +
             "${SdkModesJson.encode(config)}$integrity}").toByteArray(Charsets.UTF_8)
     }
 }
@@ -659,7 +681,7 @@ internal object EnrollmentBody {
  */
 internal object SdkModesJson {
     const val SDK = "sentomaru_android"
-    const val SDK_VERSION = "1.0.0-rc.3"
+    const val SDK_VERSION = "1.0.0-rc.4"
 
     /** Plano 43, lacuna 8: `sentomaru_android`, or `sentomaru_android+<wrapper>` when a wrapper built the config. */
     fun sdk(config: SentomaruConfig): String = config.wrapper?.let { "$SDK+$it" } ?: SDK

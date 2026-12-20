@@ -1,7 +1,13 @@
 # Changelog
 
-## Não lançado
+## 1.0.0-rc.4 (pré-release, 20/12/2026)
 
+- Sobe com o trem alinhado dos SDKs para `1.0.0-rc.4` (SDK Android `1.0.0-rc.4`, `plugin.xml` e `EnrollmentBody.swift` atualizados). Sem mudança de API pública; nada publicado neste commit.
+
+## 1.0.0-rc.3 (pré-release, 16/12/2026; npm `@ebees/sentomaru-cordova`, dist-tag `next`)
+
+- #749 (dono, 15/12/2026): registro npm, escopo `@ebees`; `private: true` saiu e `publishConfig` é público. Publicado no npm em 16/12/2026 pelo dono (`sdk-wrappers-release.yml`, dist-tag `next`; o npm também deu `latest`, por ser a primeira versão do pacote: instale com a versão explícita ou `@next`).
+- G14 (#754, aditivo, nada publicado): pinning da seção `network-pinning` no HTTP nativo do app. Android: `SentomaruNetworkPins.kt` entrou na cópia do `hybrid-core` e no `plugin.xml`, para um `OkHttpClient` de plugin. iOS: `SentomaruHybridPinning` do `SentomaruHybridCore`. O `fetch` da página (WebView) fica fora. Sem dependência nova. Só teste de host (o módulo compila o arquivo; o teste roda no Capacitor); nada em aparelho.
 - rc.3: a cópia iOS do SDK ganhou `Verdict.swift` (`scripts/vendor-ios.mjs`). Sem fachada JavaScript.
 - #641 (contrato v1.25, aditivo): a cópia iOS de `Refusal.swift` foi regenerada pelo `scripts/vendor-ios.mjs` e passa a ler `challengeKind: "presence_signature"` como `presenceRequired`, como o SDK iOS; `presenceExpected` do app segue como reserva para servidor anterior à v1.25. Sem mudança de API nem de versão. Nada publicado.
 

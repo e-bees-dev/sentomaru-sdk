@@ -33,9 +33,16 @@ object Cli {
     //   UI-shield runtime changes after cli-v0.6.4 (1968bb806, e8d380b2e); the Action gains the `pair:` input (ExampleBackend#1748).
     //   0.6.6 (published 10/12/2026, tag cli-v0.6.6; ExampleBackend#1748): a profile whose every control only checks (build-obfuscation, network-signing) ends
     //   exit 0 with `outcome: verified` and no output file (it was `control-failed` `nothing to apply`); the `sbom` warning change already on main.
-    const val BUILD = "0.6.6"
+    //   After cli-v0.6.6, unpublished, still 0.6.6: `sbom --apk` (G21, 14/12/2026), the partial SBOM of a finished APK or AAB.
+    //   #753 (w205, unpublished, still 0.6.6): `seal-ios`, the iOS producer of the sealed format in the app's build.
+    const val BUILD = "0.6.7"
     /** D-16-lab-gate: the stable `detail` of the `usage` refusal of SENTOMARU_LAB=1 in a registered run (cli-v1.md). */
     const val LAB_GATE_REGISTERED = "lab-gate-registered: SENTOMARU_LAB=1 needs --lab-unregistered"
+    /**
+     * w202 G03 (after cli-v0.6.6, not released): the stable `detail` suffix of the `app-incompatible` refusal of an APK input
+     * with a control that edits an AAB only (`network-pinning`), in the dry run and in the real run (cli-v1.md).
+     */
+    const val APK_INPUT_UNSUPPORTED = "apk-input-unsupported (this control edits an AAB only: run it on the AAB, or remove it from the APK profile)"
     // The injected runtime (:protect-runtime). G-03b2 ships the init runtime only; the SDK client joins with G-03c.
     const val RUNTIME_SDK = "runtime-0.1.0"
 
@@ -51,6 +58,8 @@ object Cli {
         // Plano 37 (one-step Action): declare the final build, generate the SBOM, fetch the scope's profile.
         if (args.firstOrNull() == "declare") return Declare.run(args.drop(1), env, out, err)
         if (args.firstOrNull() == "sbom") return Sbom.run(args.drop(1), out, err)
+        // #753 (w205): the iOS producer of the sealed format, run in the app's Xcode build before the bundle is signed.
+        if (args.firstOrNull() == "seal-ios") return IosSeal.run(args.drop(1), out, err)
         if (args.firstOrNull() == "profile") return ProfileFetch.run(args.drop(1), env, out, err)
         // Plano 41 (C1, C3): the first step of every CI: detect the platform, exchange its OIDC token, save the credential.
         if (args.firstOrNull() == "ci") return CiLogin.run(args.drop(1), env, out, err)
@@ -114,26 +123,46 @@ object Cli {
                         throw ProtectException(ErrorCode.USAGE, "an .xcarchive input supports --dry-run only in this build")
                     if (options.sign != null && options.sign != "none") throw ProtectException(ErrorCode.USAGE, "an IPA supports --sign none only in this build")
                     if (options.lab) throw ProtectException(ErrorCode.USAGE, "the lab run does not apply to an IPA")
-                    val detectors = IosProtect.resolve(profile.controls)
+                    val iosPlan = IosProtect.resolvePlan(profile.controls)
                     val facts = IpaReader.read(options.input)
                     inputFacts = mapOf("inputSha256" to facts.sha256, "inputKind" to facts.kind)
                     report.add("input", gson.toJsonTree(mapOf("kind" to facts.kind, "sha256" to facts.sha256, "bundleId" to facts.bundleId,
                         "shortVersion" to facts.shortVersion, "buildVersion" to facts.buildVersion, "executable" to facts.executable,
                         "hasProvisioningProfile" to facts.hasProvisioningProfile)))
-                    val result = IosProtect.run(options.input, facts, detectors, options.out)
+                    val result = IosProtect.run(options.input, facts, iosPlan, options.out)
                     produced = result.file
                     report.add("output", gson.toJsonTree(mapOf("sha256" to result.sha256, "signed" to false, "signingCertSha256" to null,
                         "sizeDeltaBytes" to result.sizeDeltaBytes)))
-                    report.add("controls", gson.toJsonTree(listOf(mapOf("id" to IosProtect.CONTROL, "version" to "1", "status" to "applied",
-                        "changes" to result.changes.map { mapOf("id" to it.id, "target" to it.target) }, "notInstrumentable" to emptyList<Any>(),
-                        "evidence" to mapOf("detectors" to result.detectors.joinToString(","), "plistFormat" to result.plistFormat,
-                            "removedCodeSignatureEntries" to result.removedCodeSignature.toString(), "applies" to "sdk-collector")))))
-                    report.add("iosChanges", gson.toJsonTree(mapOf("level" to "N1", "applied" to true, "plistKeys" to listOf(IosProtect.KEY),
+                    val controlEntries = ArrayList<Map<String, Any>>()
+                    val plistKeys = ArrayList<String>()
+                    if (iosPlan.detectors != null) {
+                        plistKeys.add(IosProtect.KEY)
+                        controlEntries.add(mapOf("id" to IosProtect.CONTROL, "version" to "1", "status" to "applied",
+                            "changes" to result.changes.filter { it.target == IosProtect.KEY }.map { mapOf("id" to it.id, "target" to it.target) },
+                            "notInstrumentable" to emptyList<Any>(),
+                            "evidence" to mapOf("detectors" to result.detectors.joinToString(","), "plistFormat" to result.plistFormat,
+                                "removedCodeSignatureEntries" to result.removedCodeSignature.toString(), "applies" to "sdk-collector")))
+                    }
+                    if (iosPlan.pinning != null) {
+                        plistKeys.add(IosProtect.PINNING_KEY)
+                        controlEntries.add(mapOf("id" to IosProtect.PINNING_CONTROL, "version" to "1", "status" to "applied",
+                            "changes" to result.changes.filter { it.target == IosProtect.PINNING_KEY }.map { mapOf("id" to it.id, "target" to it.target) },
+                            "notInstrumentable" to emptyList<Any>(),
+                            "evidence" to mapOf("pinnedHosts" to result.pinnedHosts.joinToString(","), "plistFormat" to result.plistFormat,
+                                "removedCodeSignatureEntries" to result.removedCodeSignature.toString(), "applies" to "ats-urlsession")))
+                    }
+                    report.add("controls", gson.toJsonTree(controlEntries))
+                    report.add("iosChanges", gson.toJsonTree(mapOf("level" to "N1", "applied" to true, "plistKeys" to plistKeys,
                         "unchanged" to IosPlan.UNCHANGED, "environment" to "hml-only",
                         "commercialLimit" to IosDryRunReport.COMMERCIAL_LIMIT)))
                     report.add("signing", gson.toJsonTree(mapOf("mode" to "none", "status" to "skipped")))
                     warn("output-unsigned", "the .ipa is unsigned (_CodeSignature removed): re-sign it with your own identity and profile before installing")
-                    warn("device-signals-needs-sdk", "the list only takes effect in an app that links the Sentomaru SDK and attaches the collected signals itself; decided for the HML only")
+                    if (iosPlan.detectors != null) {
+                        warn("device-signals-needs-sdk", "the list only takes effect in an app that links the Sentomaru SDK and attaches the collected signals itself; decided for the HML only")
+                    }
+                    if (iosPlan.pinning != null) {
+                        warn("ios-pinning-ats-scope", "NSPinnedDomains applies to Apple ATS (URLSession/WKWebView) only, not direct sockets (e.g. Flutter dart:io)")
+                    }
                     report.add("registration", gson.toJsonTree(mapOf("status" to "not-registered", "buildId" to null)))
                     warn("ipa-run-not-registered", "an iOS run is not registered on the API in this build")
                     produced = null
@@ -195,7 +224,13 @@ object Cli {
             // without relying on the refusal coming first).
             val context = ControlContext(today(), lab = !real && env["SENTOMARU_LAB"] == "1", sections = profile.controls, warn = ::warn)
             val resolved = Controls.resolve(profile, context)
-            val planned = resolved.map { (control, section) -> control.plan(section.fields, artifact, context) }
+            // w202 G03: a control that changes the binary but does not edit an APK (network-pinning: the APK resource
+            // table, resources.arsc, is not edited by this build) is refused here, in the compatibility stage, so the dry
+            // run (the CI gate) gives the same answer as the real run instead of `planned` followed by `control-failed`.
+            if (artifact.kind == ArtifactKind.APK) resolved.firstOrNull { it.first.changesBinary && !it.first.appliesToApk }?.let {
+                throw ProtectException(ErrorCode.APP_INCOMPATIBLE, "${it.first.id}: $APK_INPUT_UNSUPPORTED")
+            }
+            val planned =resolved.map { (control, section) -> control.plan(section.fields, artifact, context) }
             if (planned.any { it.id == NetworkSigning.id }) warn("network-signing-install-line",
                 "the CLI checks that the SDK or plugin is linked, not that the app installs it in one line with the profile hosts and routes")
             // ExampleBackend#1748: every control of the profile only checks (none changes the binary): the run verifies, it writes no artifact.

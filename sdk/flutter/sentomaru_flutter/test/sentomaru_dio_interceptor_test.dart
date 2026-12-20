@@ -95,6 +95,14 @@ class InterceptorFakePlatform implements SentomaruFlutterPlatform {
   @override
   Future<T?> invokeTransaction<T>(String method, Map<String, Object?>? arguments) async => null;
 
+  /// G28: per-operation Play Integrity token handler for tests.
+  Future<String?> Function(String operationId, Uint8List bodyBytes)? onOperationIntegrityToken;
+
+  @override
+  Future<String?> operationIntegrityToken({required String operationId, required Uint8List bodyBytes}) async {
+    return onOperationIntegrityToken?.call(operationId, bodyBytes);
+  }
+
   bool lastScreen = false;
 
   @override
@@ -922,6 +930,140 @@ void main() {
         expect(config.validate, throwsA(isA<SentomaruException>()));
       }
       expect(renewing.toMap()['renewalUrl'], renewing.renewalUrl);
+    });
+  });
+
+  group('G28 per-operation Play Integrity (x-sentomaru-play-integrity)', () {
+    const config = SentomaruConfig(
+      organization: 'ebees',
+      app: 'example-app',
+      environment: 'dev',
+      enrollmentUrl: 'https://api.ebees.com.br/enroll',
+      allowedHosts: {'api.ebees.com.br'},
+    );
+
+    Future<(Dio, EchoHttpClientAdapter, InterceptorFakePlatform)> makeDio({
+      SentomaruOperationIntegrity? operationIntegrity,
+      bool initialize = true,
+    }) async {
+      final platform = InterceptorFakePlatform();
+      final client = SentomaruClient(platform: platform);
+      if (initialize) await client.initialize(config);
+      final dio = Dio();
+      final adapter = EchoHttpClientAdapter();
+      dio.httpClientAdapter = adapter;
+      dio.addSentomaru(client, operationIntegrity: operationIntegrity);
+      return (dio, adapter, platform);
+    }
+
+    test('attaches x-sentomaru-play-integrity on covered operation with operationId and does not include it in RFC 9421 optional', () async {
+      final (dio, adapter, platform) = await makeDio(
+        operationIntegrity: const SentomaruOperationIntegrity(operations: {'pix_transfer'}),
+      );
+      String? seenOpId;
+      Uint8List? seenBody;
+      platform.onOperationIntegrityToken = (opId, body) async {
+        seenOpId = opId;
+        seenBody = body;
+        return 'eyJhbGciOiJFUzI1NiJ9.payload.sig';
+      };
+
+      await dio.post(
+        'https://api.ebees.com.br/v1/pix',
+        data: {'amount': '10.00'},
+        options: Options(
+          headers: {
+            operationIdHeader: 'op-1234567890abcdef',
+            playIntegrityHeader: 'caller-spoofed-token',
+          },
+          extra: {'sentomaru_operation': 'pix_transfer'},
+        ),
+      );
+
+      expect(seenOpId, 'op-1234567890abcdef');
+      expect(utf8.decode(seenBody!), '{"amount":"10.00"}');
+      expect(adapter.lastRequest!.headers[playIntegrityHeader], 'eyJhbGciOiJFUzI1NiJ9.payload.sig');
+      final signedOptional = platform.signedCalls.single['optional'] as Map<String, String>;
+      expect(signedOptional.containsKey(playIntegrityHeader), isFalse);
+    });
+
+    test('strips caller-supplied header when operation is not covered or has no operationId', () async {
+      final (dio, adapter, platform) = await makeDio(
+        operationIntegrity: const SentomaruOperationIntegrity(operations: {'pix_transfer'}),
+      );
+      var called = 0;
+      platform.onOperationIntegrityToken = (_, _) async {
+        called++;
+        return 'token';
+      };
+
+      await dio.post(
+        'https://api.ebees.com.br/v1/other',
+        data: {'x': 1},
+        options: Options(
+          headers: {operationIdHeader: 'op-1234567890abcdef', playIntegrityHeader: 'spoofed'},
+          extra: {'sentomaru_operation': 'other_op'},
+        ),
+      );
+      expect(adapter.lastRequest!.headers.containsKey(playIntegrityHeader), isFalse);
+
+      await dio.post(
+        'https://api.ebees.com.br/v1/pix',
+        data: {'x': 1},
+        options: Options(
+          headers: {playIntegrityHeader: 'spoofed'},
+          extra: {'sentomaru_operation': 'pix_transfer'},
+        ),
+      );
+      expect(adapter.lastRequest!.headers.containsKey(playIntegrityHeader), isFalse);
+      expect(called, 0);
+    });
+
+    test('omits header fail-open when token is null, invalid, too large, or throws', () async {
+      final (dio, adapter, platform) = await makeDio(
+        operationIntegrity: const SentomaruOperationIntegrity(),
+      );
+      final badTokens = <Future<String?> Function(String, Uint8List)>[
+        (_, _) async => null,
+        (_, _) async => '',
+        (_, _) async => 'bad token with space',
+        (_, _) async => 'bad\ntoken',
+        (_, _) async => 'a' * (maxPlayIntegrityHeaderBytes + 1),
+        (_, _) async => throw StateError('native failure'),
+      ];
+      for (final fn in badTokens) {
+        platform.onOperationIntegrityToken = fn;
+        await dio.post(
+          'https://api.ebees.com.br/v1/pix',
+          data: {'x': 1},
+          options: Options(
+            headers: {operationIdHeader: 'op-1234567890abcdef', playIntegrityHeader: 'spoofed'},
+            extra: {'sentomaru_operation': 'pix_transfer'},
+          ),
+        );
+        expect(adapter.lastRequest!.headers.containsKey(playIntegrityHeader), isFalse);
+      }
+    });
+
+    test('strips x-sentomaru-play-integrity on unallowed host and uninitialized undeclared requests', () async {
+      final (dio, adapter, _) = await makeDio(
+        operationIntegrity: const SentomaruOperationIntegrity(),
+      );
+      await dio.get(
+        'https://other.example.com/public',
+        options: Options(headers: {playIntegrityHeader: 'spoofed'}),
+      );
+      expect(adapter.lastRequest!.headers.containsKey(playIntegrityHeader), isFalse);
+
+      final (uninitDio, uninitAdapter, _) = await makeDio(
+        operationIntegrity: const SentomaruOperationIntegrity(),
+        initialize: false,
+      );
+      await uninitDio.get(
+        'https://api.ebees.com.br/public',
+        options: Options(headers: {playIntegrityHeader: 'spoofed'}),
+      );
+      expect(uninitAdapter.lastRequest!.headers.containsKey(playIntegrityHeader), isFalse);
     });
   });
 }

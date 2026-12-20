@@ -89,7 +89,17 @@ class SentomaruDioInterceptor extends Interceptor {
   /// Geo rule, opt-in, null (off) by default: the signed header `x-sentomaru-location` on the signed operations.
   final SentomaruLocationSharing? location;
 
-  SentomaruDioInterceptor(this.client, {required Dio dio, this.onRiskEvent, this.routes, this.location}) : _dio = dio;
+  /// G28 (Android), opt-in, null (off) by default: attaches the unsigned `x-sentomaru-play-integrity` header to covered operations.
+  final SentomaruOperationIntegrity? operationIntegrity;
+
+  SentomaruDioInterceptor(
+    this.client, {
+    required Dio dio,
+    this.onRiskEvent,
+    this.routes,
+    this.location,
+    this.operationIntegrity,
+  }) : _dio = dio;
 
   Dio get _followUps => _followDio ??= Dio()
     ..httpClientAdapter = _dio.httpClientAdapter
@@ -258,6 +268,27 @@ class SentomaruDioInterceptor extends Interceptor {
         options.headers[name] = value;
       });
 
+      // G28 (Android, opt-in): per-operation Play Integrity header is NOT in `optional` (not covered by RFC 9421).
+      // Strip any caller-supplied value, fetch fail-open, validate shape, and attach only when valid.
+      final integrity = operationIntegrity;
+      if (integrity != null) {
+        _removeHeaders(options.headers, const [playIntegrityHeader]);
+        if (integrity.covers(operation) && operationId != null) {
+          String? token;
+          try {
+            token = await client.operationIntegrityToken(
+              operationId: operationId.toString(),
+              bodyBytes: frozenBody,
+            );
+          } catch (_) {
+            token = null;
+          }
+          if (_isValidPlayIntegrityToken(token)) {
+            options.headers[playIntegrityHeader] = token!;
+          }
+        }
+      }
+
       // Ensure Content-Type is strictly exact application/json.
       options.headers['content-type'] = profileContentType;
       options.extra[_signedKey] = true;
@@ -422,7 +453,7 @@ class SentomaruDioInterceptor extends Interceptor {
       // Becomes GET (HEAD stays HEAD) without body; no longer the signed operation.
       method = method == 'HEAD' ? 'HEAD' : 'GET';
       data = null;
-      _removeHeaders(headers, [...callerHeaders, 'x-sentomaru-signals', operationIdHeader, txSignatureHeader, SentomaruLocationSharing.headerName, 'content-type', 'content-length']);
+      _removeHeaders(headers, [...callerHeaders, 'x-sentomaru-signals', operationIdHeader, txSignatureHeader, playIntegrityHeader, SentomaruLocationSharing.headerName, 'content-type', 'content-length']);
       for (final key in [..._operationExtraKeys, ..._signalsExtraKeys, 'sentomaru_operation_id', 'sentomaru_tx_signature']) {
         extra.remove(key);
       }
@@ -492,7 +523,15 @@ class SentomaruDioInterceptor extends Interceptor {
   }
 
   void _stripSentomaruHeaders(Map<String, dynamic> headers) {
-    _removeHeaders(headers, [...callerHeaders, ...signatureHeaders, 'x-sentomaru-signals', operationIdHeader, txSignatureHeader, SentomaruLocationSharing.headerName]);
+    _removeHeaders(headers, [...callerHeaders, ...signatureHeaders, 'x-sentomaru-signals', operationIdHeader, txSignatureHeader, playIntegrityHeader, SentomaruLocationSharing.headerName]);
+  }
+
+  static bool _isValidPlayIntegrityToken(String? token) {
+    if (token == null || token.isEmpty || token.length > maxPlayIntegrityHeaderBytes) return false;
+    for (final unit in token.codeUnits) {
+      if (unit < 0x21 || unit > 0x7E) return false;
+    }
+    return true;
   }
 
   dynamic _findHeaderCaseInsensitive(Map<String, dynamic> headers, String target) {
@@ -512,6 +551,24 @@ const operationIdHeader = 'x-sentomaru-operation-id';
 /// D-25: header of the transaction signature (`sentomaru-tx-v2.<nonce>.<issuedAt>.<signature>`; v1 `sentomaru-tx-v1.<nonce>.<signature>` is still accepted by the server), proof of human presence at
 /// signing time, never that the person saw the value. Grammar validated by the native core.
 const txSignatureHeader = 'x-sentomaru-tx-signature';
+
+/// G28 (Android): header carrying the per-operation Play Integrity token (not covered by RFC 9421 signature).
+const playIntegrityHeader = 'x-sentomaru-play-integrity';
+
+/// Maximum byte length of [playIntegrityHeader] accepted before attachment.
+const int maxPlayIntegrityHeaderBytes = 8192;
+
+/// G28 (Android): opt-in configuration for per-operation Play Integrity in [SentomaruDioInterceptor].
+/// When [operations] is `null`, every signed operation with an `operationId` is covered.
+class SentomaruOperationIntegrity {
+  const SentomaruOperationIntegrity({this.operations});
+
+  /// Operations covered by per-operation Play Integrity; `null` covers all signed operations.
+  final Set<String>? operations;
+
+  /// Whether [operation] is covered by this configuration.
+  bool covers(String operation) => operations == null || operations!.contains(operation);
+}
 
 /// Largest `x-sentomaru-signals` value the server accepts (it rejects the whole forwarded message above it).
 const int maxSignalsHeaderLength = 4096;
@@ -549,19 +606,30 @@ extension SentomaruDioExtension on Dio {
   ///
   /// Geo rule: [location], off by default, adds the signed header `x-sentomaru-location` to the signed operations
   /// (see [SentomaruLocationSharing]); the app's own source decides whether a position exists.
+  ///
+  /// G28 (Android): [operationIntegrity], off by default, attaches the unsigned header `x-sentomaru-play-integrity`
+  /// on covered signed operations with an operation id (fail-open).
   SentomaruDioInterceptor addSentomaru(
     SentomaruClient client, {
     void Function(SentomaruRiskEvent event)? onRiskEvent,
     SentomaruRoutes? routes,
     SentomaruPins? pins,
     SentomaruLocationSharing? location,
+    SentomaruOperationIntegrity? operationIntegrity,
   }) {
     // A route host the client does not allow could only ever fail closed: refuse the installation instead.
     if (routes != null && client.isInitialized && !client.config.allowedHosts.containsAll(routes.hosts)) {
       throw ArgumentError('network-signing.hosts not within allowedHosts');
     }
     if (pins != null) addSentomaruPinning(pins);
-    final interceptor = SentomaruDioInterceptor(client, dio: this, onRiskEvent: onRiskEvent, routes: routes, location: location);
+    final interceptor = SentomaruDioInterceptor(
+      client,
+      dio: this,
+      onRiskEvent: onRiskEvent,
+      routes: routes,
+      location: location,
+      operationIntegrity: operationIntegrity,
+    );
     interceptors.add(interceptor);
     return interceptor;
   }

@@ -440,11 +440,12 @@ class ApkInjectionTest {
                 assertEquals(err, code, JsonParser.parseString(err).asJsonObject.get("code").asString)
                 assertFalse(out.list().orEmpty().toList().toString(), out.list().orEmpty().any { it.endsWith(".apk") || it.endsWith(".tmp") || it.endsWith(".signing") })
             }
-            // A control that does not edit an APK in this build.
+            // A control that does not edit an APK in this build (w202 G03): refused in the compatibility stage (5), no
+            // longer as control-failed (6) after the plan.
             val previous = Cli.today
             Cli.today = { java.time.LocalDate.of(2026, 10, 26) }
             try {
-                refused(6, "control-failed", work.resolve("o1"), *sign(), controls = "$runtime,$pinning")
+                refused(5, "app-incompatible", work.resolve("o1"), *sign(), controls = "$runtime,$pinning")
             } finally {
                 Cli.today = previous
             }
@@ -481,6 +482,32 @@ class ApkInjectionTest {
         val (code, _, err) = run("--input", apk.path, "--profile", profile("$runtime,${shield()}").path, "--out", out.path, "--dry-run", "--sign", "none")
         assertEquals(err, 0, code)
         assertFalse(out.list().orEmpty().any { it.endsWith(".apk") })
+    }
+
+    @Test fun theDryRunRefusesNetworkPinningOnAnApkUpFront() {
+        // w202 G03: the CI gate (dry run) gives the real run's answer: app-incompatible, exit 5, with a stable detail
+        // naming the control; before, it answered `planned` (exit 0) and only the real run failed (control-failed, 6).
+        val previous = Cli.today
+        Cli.today = { java.time.LocalDate.of(2026, 10, 26) }
+        try {
+            for (controls in listOf(pinning, "$runtime,$pinning", "$runtime,${shield()},$pinning")) {
+                val out = work.resolve("out-dry-pin-${controls.hashCode()}")
+                val (code, _, err) = run("--input", apk.path, "--profile", profile(controls).path, "--out", out.path, "--dry-run", "--sign", "none")
+                assertEquals(err, 5, code)
+                val error = JsonParser.parseString(err).asJsonObject
+                assertEquals(err, "app-incompatible", error.get("code").asString)
+                assertEquals(err, "network-pinning: ${Cli.APK_INPUT_UNSUPPORTED}", error.get("detail").asString)
+                assertFalse(out.list().orEmpty().any { it.endsWith(".apk") })
+            }
+            // A profile error still comes first (exit 4 before 5): an expired pin-set on an APK is profile-format.
+            Cli.today = { java.time.LocalDate.of(2027, 4, 1) }
+            val out = work.resolve("out-dry-pin-expired")
+            val (code, _, err) = run("--input", apk.path, "--profile", profile(pinning).path, "--out", out.path, "--dry-run", "--sign", "none")
+            assertEquals(err, 4, code)
+            assertEquals(err, "profile-format", JsonParser.parseString(err).asJsonObject.get("code").asString)
+        } finally {
+            Cli.today = previous
+        }
     }
 
     @Test fun axmlRefusesAHostileManifestWithInputFormat() {

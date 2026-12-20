@@ -59,6 +59,13 @@ class SnapshotVectorsTest {
             val s = snapshots.getJSONObject(i)
             check(s.getString("name"), s.getJSONArray("observations"), s.getJSONObject("reply"))
         }
+        // w202 G12: the native debugger_attached observations (JDWP) cross the same core unchanged, codes and partial included.
+        val debugger = vectors.getJSONArray("debuggerAttached")
+        assertEquals(true, debugger.length() >= 7)
+        for (i in 0 until debugger.length()) {
+            val c = debugger.getJSONObject(i)
+            check(c.getString("name"), JSONArray().put(c.getJSONObject("observation")), c.getJSONObject("reply"))
+        }
     }
 
     @Test

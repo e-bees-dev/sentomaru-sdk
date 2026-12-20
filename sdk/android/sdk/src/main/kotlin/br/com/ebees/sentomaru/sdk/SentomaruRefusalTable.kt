@@ -44,6 +44,7 @@ internal object SentomaruRefusalTable {
         "body-limit" to "bodyTooLarge",
         "llm-guardrail-body-limit" to "bodyTooLarge",
         "operation-replayed" to "operationReplayed",
+        "replay" to "operationReplayed",
         "hardware-not-proven" to "enrollmentRefused",
         "challenge-invalid" to "enrollmentRefused",
         "reattestation-disabled" to "enrollmentRefused",

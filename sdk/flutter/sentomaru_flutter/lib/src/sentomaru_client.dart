@@ -133,6 +133,22 @@ class SentomaruClient {
     );
   }
 
+  /// G28 (Android): returns a Play Integrity token bound to [operationId] and [bodyBytes] for the
+  /// `x-sentomaru-play-integrity` header, or `null` when unavailable, not configured, or off Android. Strictly fail-open.
+  Future<String?> operationIntegrityToken({
+    required String operationId,
+    required Uint8List bodyBytes,
+  }) async {
+    try {
+      return await _platform.operationIntegrityToken(
+        operationId: operationId,
+        bodyBytes: bodyBytes,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// LIFE-02: an enrollment or rotation answer that arrives after [reset] (logout, account switch) belongs to the
   /// previous session: it is dropped with `cancelled`, so the state stream never says `enrolled` after the logout.
   void _throwIfLogoutHappened(int lifecycle) {

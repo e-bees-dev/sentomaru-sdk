@@ -266,4 +266,26 @@ final class PinnedSessionDelegateTests: XCTestCase {
         let (unpinned, _) = other.decide(host: "other.test", trust: try lab.trust(for: "self"))
         XCTAssertEqual(unpinned, .performDefaultHandling, "a host the section does not name is never this delegate's decision")
     }
+
+    func testTransportEnforcesPinsWhenConfiguredAndDefaultsWithoutPins() throws {
+        let lab = try PinningLab()
+        let pins = try SentomaruPins.fromProfileSection([
+            "version": "1", "expiration": "2099-01-01",
+            "domains": [["host": "lab-pin.test", "includeSubdomains": false,
+                "pins": [lab.opensslPins["a"]!], "backupPins": [fakePin(0xDD)]]],
+        ])
+        let pinned = SentomaruTransport(allowedHosts: ["lab-pin.test"], pins: pins)
+        let (ok, cred) = pinned.sessionDelegate.decide(host: "lab-pin.test", trust: try lab.trust(for: "a"))
+        XCTAssertEqual(ok, .useCredential)
+        XCTAssertNotNil(cred)
+
+        let (bad, badCred) = pinned.sessionDelegate.decide(host: "lab-pin.test", trust: try lab.trust(for: "x"))
+        XCTAssertEqual(bad, .cancelAuthenticationChallenge)
+        XCTAssertNil(badCred)
+        XCTAssertEqual(pins.recentEvents().last?.reason, .pinMismatch)
+
+        let unpinned = SentomaruTransport(allowedHosts: ["lab-pin.test"])
+        let (fallback, _) = unpinned.sessionDelegate.decide(host: "lab-pin.test", trust: try lab.trust(for: "self"))
+        XCTAssertEqual(fallback, .performDefaultHandling, "without pins, transport uses system trust")
+    }
 }

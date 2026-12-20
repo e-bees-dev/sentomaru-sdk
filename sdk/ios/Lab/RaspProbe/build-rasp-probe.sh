@@ -8,8 +8,8 @@ T=arm64-apple-ios15.0-simulator
 SRC=../../Sources
 OUT=out; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/SentomaruRaspProbe.app"
 common=(-sdk "$SDK" -target "$T" -O -swift-version 5 -parse-as-library)
-xcrun swiftc "${common[@]}" -module-name SentomaruCore -emit-module -emit-module-path "$OUT/mods/SentomaruCore.swiftmodule" -wmo -c $SRC/SentomaruCore/*.swift -o "$OUT/core.o"
-xcrun swiftc "${common[@]}" -I "$OUT/mods" -module-name Sentomaru -emit-module -emit-module-path "$OUT/mods/Sentomaru.swiftmodule" -wmo -c $SRC/Sentomaru/*.swift -o "$OUT/sdk.o"
+xcrun swiftc "${common[@]}" -module-name SentomaruCore -emit-module -emit-module-path "$OUT/mods/SentomaruCore.swiftmodule" -wmo -c "$SRC"/SentomaruCore/*.swift -o "$OUT/core.o"
+xcrun swiftc "${common[@]}" -I "$OUT/mods" -module-name Sentomaru -emit-module -emit-module-path "$OUT/mods/Sentomaru.swiftmodule" -wmo -c "$SRC"/Sentomaru/*.swift -o "$OUT/sdk.o"
 xcrun swiftc -sdk "$SDK" -target "$T" -O -swift-version 5 -I "$OUT/mods" -module-name SentomaruRaspProbe -wmo -c main.swift -o "$OUT/app.o"
 xcrun swiftc -sdk "$SDK" -target "$T" "$OUT/core.o" "$OUT/sdk.o" "$OUT/app.o" -o "$OUT/SentomaruRaspProbe.app/SentomaruRaspProbe" \
   -framework UIKit -framework Foundation -framework Security -framework DeviceCheck -framework CryptoKit -framework CoreTelephony -framework CallKit -framework LocalAuthentication

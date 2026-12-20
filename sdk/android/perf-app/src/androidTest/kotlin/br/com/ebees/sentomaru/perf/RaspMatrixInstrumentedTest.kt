@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
  * D-05d-2: the emulator layer of the RASP matrix (the vendor's matrix check), driven by
  * the vendor's run d05d emulator check on an AVD (never on the reference device, never in the PR CI).
  * Arguments:
- * - `d05d` = `collect`, `debugger` or `frida`; absent, the test returns at once (guard clause, as `RaspCostInstrumentedTest`),
+ * - `d05d` = `collect`, `debugger`, `frida` or `g13hook`; absent, the test returns at once (guard clause, as `RaspCostInstrumentedTest`),
  *   so a plain `connectedDebugAndroidTest` stays green without measuring anything;
  * - collect: `rounds` (default 20) rounds of the six D-05 detectors (`raspDetectors()`), each one guarded like the
  *   collector (`RaspCost.detectOnce`: a throw is ERROR `thrown=1`, never clean). The deadline is the collector's
@@ -30,6 +30,12 @@ import org.junit.runner.RunWith
  *   `d05d-frida-hooked` in this app's files directory when its hooks are in place. The test waits up to `fridaS`
  *   (default 60) seconds for the marker and takes `rounds` more rounds (phase `hooked`). Without the marker there is no
  *   `hooked` phase and the runner counts the scenario as not ok;
+ * - g13hook (G13, catalog 1.23.0; written and OFF: no runner drives it yet, and Frida is neither in the repository nor in the
+ *   `rasp-emulator` job): the same handshake as `frida`, with `nativeHookDetectors()` instead of the six D-05 detectors and
+ *   the marker `g13-native-hook-attached`. The runner would attach `verification/rasp/frida/g13-native-hook.js`, which only
+ *   places inline hooks on libc (it rewrites nothing), so the phase `attached` is expected to read `native_hook_indicated`
+ *   DETECTED (`frida_thread`, `frida_map` or `libc_prologue`) and the phase `before` NOT_DETECTED. Nothing is measured until
+ *   that runner exists;
  * - in every mode the JSON (states and details per capability, fixed codes only) goes to the instrumentation result
  *   `d05d`, with `debuggable` (the `FLAG_DEBUGGABLE` of this build) for the runner to check the build it installed.
  * Off the main thread (the instrumentation thread; checked).
@@ -46,7 +52,7 @@ class RaspMatrixInstrumentedTest {
         val context = instrumentation.targetContext
         val rounds = arguments.getString("rounds")?.toInt() ?: 20
         require(rounds in 1..500) { "rounds must be 1..500" }
-        val detectors = SignalsCollector.raspDetectors()
+        val detectors = if (mode == "g13hook") SignalsCollector.nativeHookDetectors() else SignalsCollector.raspDetectors()
         val take = {
             val tally = Tally()
             repeat(rounds) { detectors.forEach { tally.countOnly(RaspCost.detectOnce(it, context)) } }
@@ -74,17 +80,18 @@ class RaspMatrixInstrumentedTest {
                         phases.put("connected", take())
                     }
                 }
-                "frida" -> {
+                "frida", "g13hook" -> {
                     val fridaS = arguments.getString("fridaS")?.toLong() ?: 60
-                    val marker = File(context.filesDir, FRIDA_MARKER).apply { delete() }
+                    val g13 = mode == "g13hook"
+                    val marker = File(context.filesDir, if (g13) G13_MARKER else FRIDA_MARKER).apply { delete() }
                     phases.put("before", take())
                     instrumentation.sendStatus(STATUS_CODE, Bundle().apply { putString("d05dFrida", "ready") })
                     val hooked = poll(fridaS * 1_000) { marker.exists() }
                     result.put("hooked", hooked)
-                    if (hooked) phases.put("hooked", take())
+                    if (hooked) phases.put(if (g13) "attached" else "hooked", take())
                     marker.delete()
                 }
-                else -> throw IllegalArgumentException("d05d must be collect, debugger or frida")
+                else -> throw IllegalArgumentException("d05d must be collect, debugger, frida or g13hook")
             }
         } finally {
             instrumentation.addResults(Bundle().apply { putString("d05d", result.put("phases", phases).toString()) })
@@ -102,6 +109,7 @@ class RaspMatrixInstrumentedTest {
 
     private companion object {
         const val FRIDA_MARKER = "d05d-frida-hooked"
+        const val G13_MARKER = "g13-native-hook-attached"
         const val STATUS_CODE = 3 // not one of AndroidJUnitRunner's status codes (1, 0, -1, -2, -3, -4)
     }
 }

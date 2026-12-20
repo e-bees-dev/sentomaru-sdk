@@ -23,7 +23,7 @@ buildscript {
 //   (a consumer without the Sentomaru source extracts the published Maven zip instead: verify_sdk.py --dest <new dir>
 //   verifies it and extracts <dir>/maven, the SDK distribution notes)
 // Location override: Gradle property `sentomaru.sdkRepo` or env SENTOMARU_SDK_REPO (absolute path).
-val sentomaruSdkVersion = "1.0.0-rc.3"
+val sentomaruSdkVersion = "1.0.0-rc.4"
 val sentomaruSdkRepo: File = run {
     val override = (findProperty("sentomaru.sdkRepo") as String?) ?: System.getenv("SENTOMARU_SDK_REPO")
     val dir = override?.let { File(it) } ?: File(projectDir, "../../../android/build/repo")
@@ -82,12 +82,17 @@ android {
         getByName("test") {
             java.srcDirs("src/test/kotlin")
         }
+        // Plan 44 F4 (issue 757): the device proof of txConfirmAndSign, run by hand with `am instrument` (never in CI: no device).
+        getByName("androidTest") {
+            java.srcDirs("src/androidTest/kotlin")
+        }
     }
 
     defaultConfig {
         // Same floor as the SDK AARs (SDK-REL-3). A host below 28 fails at manifest merge instead of crashing at
         // runtime on API 24-27; there is no tools:overrideLibrary.
         minSdk = 28
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // G-03c: `sentomaru protect` (network-signing) finds the plugin by class name in the app's DEX.
         consumerProguardFiles("consumer-rules.pro")
     }
@@ -122,4 +127,8 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
     testImplementation("org.json:json:20240303")
+    // Same versions as the sample host's androidTest (sample/android/app), so nothing new is resolved; not shipped.
+    androidTestImplementation("androidx.test:runner:1.2.0")
+    androidTestImplementation("androidx.test:rules:1.2.0")
+    androidTestImplementation("junit:junit:4.13.2")
 }

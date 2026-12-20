@@ -208,4 +208,18 @@ final class KeychainTests: XCTestCase {
         XCTAssertEqual(state, .notEnrolled)
         XCTAssertTrue(try KeychainItems(location: location).accounts().isEmpty)
     }
+
+    /// G18: the device identifier is created once (a lowercase UUID), read back the same on later calls and by a new source
+    /// (a new client after reset), and lives in its own service, so deleting the installation record does not touch it.
+    func testDeviceIdentifierIsStableAndOutsideTheInstallationRecord() throws {
+        let source = KeychainDeviceIdentifier(location: location(service: service + ".other"))
+        let first = try XCTUnwrap(source.identifier())
+        XCTAssertNotNil(UUID(uuidString: first))
+        XCTAssertEqual(first, first.lowercased())
+        XCTAssertEqual(source.identifier(), first)
+        let store = KeychainInstallationStore(location: location, account: "scope")
+        try store.write(nil)
+        XCTAssertEqual(KeychainDeviceIdentifier(location: location(service: service + ".other")).identifier(), first)
+    }
+
 }

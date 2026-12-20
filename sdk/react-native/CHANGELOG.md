@@ -1,8 +1,15 @@
 # Changelog
 
-## Não lançado
+## 1.0.0-rc.4 (pré-release, 20/12/2026)
 
-- Nada ainda.
+- Sobe com o trem alinhado dos SDKs para `1.0.0-rc.4` (SDK Android `1.0.0-rc.4`, podspecs e `Podfile.lock` atualizados). Sem mudança de API pública; nada publicado neste commit.
+
+## 1.0.0-rc.3 (pré-release, 16/12/2026; npm `@ebees/sentomaru-react-native`, dist-tag `next`)
+
+- #749 (dono, 15/12/2026): registro npm, escopo `@ebees`; `private: true` saiu e `publishConfig` é público. Publicado no npm em 16/12/2026 pelo dono (`sdk-wrappers-release.yml`, dist-tag `next`; o npm também deu `latest`, por ser a primeira versão do pacote: instale com a versão explícita ou `@next`).
+- G14 (aditivo, Android, nada publicado): `SentomaruPinnedOkHttpClientFactory.install(context, secaoJson)` aplica a seção `network-pinning` do perfil ao cliente OkHttp do módulo de rede do React Native (`SentomaruNetworkPins`, `SentomaruPinningRefusedException`). Sem dependência nova. Só teste de host; a cola com o React Native não tem teste; nada em aparelho.
+- G14 (#754, aditivo, iOS, nada publicado): `SentomaruReactNativePinning.install(profileSectionJson:)` e `sessionConfiguration()` para o `RCTSetCustomNSURLSessionConfigurationProvider`; o `SentomaruPinnedURLProtocol` aplica a mesma seção à sessão do `RCTHTTPRequestHandler` (`SentomaruPinningRefusedError`, mesmo `reason` e mensagem do Android). O pod declara o `Sentomaru`, que já vinha pelo `SentomaruHybridCore`; nenhuma dependência nova. Código e teste de host (macOS); a cola com o React Native, o handshake TLS pelo protocolo e o aparelho sem prova.
+- G14 (#754, sem mudança de API): o código de pinning foi para o núcleo compartilhado (`sdk/hybrid-core` no Android, `SentomaruHybridCore` no iOS), com o Capacitor e o Cordova; os nomes do React Native seguem como `typealias`. O `Package.swift` e o pod do bridge voltam a depender só do `SentomaruHybridCore`.
 
 ## 1.0.0-rc.2 (pré-release, 08/12/2026: só o código-fonte, na tag `v1.0.0-rc.2` de `e-bees-dev/sentomaru-sdk`; pacote não publicado)
 

@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- J-03 lab app. Two launchable activities with the same layout: BaselineActivity never touches the SDK,
-     SdkActivity initializes it on the main thread, as an app would at startup. -->
+     SdkActivity initializes it on the main thread, as an app would at startup. w202 G05: MarkedProbeActivity is the marked
+     screen of the UI signals emulator test; HIDE_OVERLAY_WINDOWS and DETECT_SCREEN_CAPTURE (both normal-protection, no
+     dialog) are what an app that installs the ui-shield and the screen shield declares. G27 (plan 44 F4): USE_BIOMETRIC is what an
+     app that uses the SDK's confirmation screen with PlatformBiometricAuthenticator declares (TransactionConfirmationInstrumentedTest). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <application
         android:allowBackup="false"
         android:label="Sentomaru Perf">
         <activity android:name=".BaselineActivity" android:exported="true" />
         <activity android:name=".SdkActivity" android:exported="true" />
+        <activity android:name=".MarkedProbeActivity" android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
     </application>
 </manifest>

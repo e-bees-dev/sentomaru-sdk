@@ -56,7 +56,20 @@ class SentomaruFlutterTransactionTest {
             signed = listOf(operationId, body, reason, cancelLabel, biometricOnly)
             signOutcome(onSigned, onError)
         }
+        var confirmed: List<Any?>? = null
+        var confirmOutcome: (((String) -> Unit, (String) -> Unit) -> Unit) = { ok, _ -> ok("sentomaru-tx-v3.n.t.h.s") }
+        override fun confirmAndSign(operationId: String, body: ByteArray, summary: SentomaruFlutterTransaction.Summary,
+                                    texts: Map<String, String>, reason: String, cancelLabel: String, biometricOnly: Boolean,
+                                    onSigned: (String) -> Unit, onError: (String) -> Unit) {
+            thread = Thread.currentThread()
+            confirmed = listOf(operationId, body, summary, texts, reason, cancelLabel, biometricOnly)
+            confirmOutcome(onSigned, onError)
+        }
     }
+
+    private val summaryMap = mapOf<String, Any?>(
+        "amount" to "12.34", "currency" to "BRL", "recipientName" to "Favorecido Fictício", "recipientKey" to "lab@exemplo.invalid",
+    )
 
     private val challengeMap = mapOf(
         "challengeId" to "11111111-1111-4111-8111-111111111111", "token" to "11111111-1111-4111-8111-111111111111",
@@ -73,17 +86,17 @@ class SentomaruFlutterTransactionTest {
     }
 
     @Test
-    fun handlesExactlyTheSixMethods() {
+    fun handlesExactlyTheSevenMethods() {
         val plugin = SentomaruFlutterTransaction({ null }, { it.run() })
-        for (m in listOf("txKeyCreate", "txSign", "txIsEnrolled", "txDiscard", "txKeyCommit", "txKeyAbort")) assertTrue(m, plugin.handles(m))
+        for (m in listOf("txKeyCreate", "txSign", "txIsEnrolled", "txDiscard", "txKeyCommit", "txKeyAbort", "txConfirmAndSign")) assertTrue(m, plugin.handles(m))
         for (m in listOf("sign", "offlineSeal", "txSignX", "")) assertFalse(m, plugin.handles(m))
         plugin.shutdown()
     }
 
     @Test
     fun beforeInitializeEveryMethodIsNotInitialized() {
-        for (m in listOf("txKeyCreate", "txSign", "txIsEnrolled", "txDiscard", "txKeyCommit", "txKeyAbort")) {
-            assertEquals(m, "NotInitialized", run(null, m, mapOf("operationId" to "x", "body" to ByteArray(0), "challenge" to challengeMap)).error)
+        for (m in listOf("txKeyCreate", "txSign", "txIsEnrolled", "txDiscard", "txKeyCommit", "txKeyAbort", "txConfirmAndSign")) {
+            assertEquals(m, "NotInitialized", run(null, m, mapOf("operationId" to "x", "body" to ByteArray(0), "challenge" to challengeMap, "summary" to summaryMap)).error)
         }
     }
 
@@ -224,5 +237,74 @@ class SentomaruFlutterTransactionTest {
         posted.forEach { it.run() }
         assertEquals(1, r.replies)
         plugin.shutdown()
+    }
+
+    // ---- Plan 44 F4 (issue 757): txConfirmAndSign
+
+    @Test
+    fun confirmAndSignPassesSummaryTextsAndDefaultsAndReturnsTheV3Header() {
+        val port = FakePort()
+        val r = run(port, "txConfirmAndSign", mapOf("operationId" to "op-1", "body" to "{}".toByteArray(),
+            "summary" to summaryMap + ("recipientInstitution" to "Banco Fictício"), "texts" to mapOf("confirm" to "Confirm")))
+        assertEquals("sentomaru-tx-v3.n.t.h.s", r.value)
+        val (op, _, summary, texts, reason, cancel, biometricOnly) = port.confirmed!!.let { Seven(it) }
+        assertEquals("op-1", op)
+        summary as SentomaruFlutterTransaction.Summary
+        assertEquals(listOf("12.34", "BRL", "Favorecido Fictício", "lab@exemplo.invalid", "Banco Fictício"),
+            listOf(summary.amount, summary.currency, summary.recipientName, summary.recipientKey, summary.recipientInstitution))
+        assertEquals(mapOf("confirm" to "Confirm"), texts)
+        assertEquals(SentomaruFlutterTransaction.DEFAULT_REASON, reason)
+        assertEquals(SentomaruFlutterTransaction.DEFAULT_CANCEL, cancel)
+        assertEquals(true, biometricOnly) // strong biometric unless Dart says otherwise
+        assertFalse("the summary never appears in a log line", summary.toString().contains("Favorecido"))
+    }
+
+    @Test
+    fun confirmAndSignRefusesAMalformedSummaryOrTextsBeforeTheSdk() {
+        val bad = listOf(
+            mapOf("operationId" to "op", "body" to ByteArray(0)),                                                       // no summary
+            mapOf("operationId" to "op", "body" to ByteArray(0), "summary" to summaryMap - "recipientKey"),           // a field missing
+            mapOf("operationId" to "op", "body" to ByteArray(0), "summary" to summaryMap + ("amount" to 12.34)),      // not a string
+            mapOf("operationId" to "op", "body" to ByteArray(0), "summary" to summaryMap + ("recipientInstitution" to 1)),
+            mapOf("operationId" to "op", "body" to ByteArray(0), "summary" to summaryMap, "texts" to mapOf("other" to "x")),
+            mapOf("operationId" to "op", "body" to ByteArray(0), "summary" to summaryMap, "texts" to mapOf("confirm" to " ")),
+            mapOf("operationId" to "op", "body" to ByteArray(0), "summary" to summaryMap, "texts" to "Confirm"),
+            mapOf("body" to ByteArray(0), "summary" to summaryMap),
+        )
+        for (args in bad) {
+            val port = FakePort()
+            assertEquals(args.toString(), "InvalidRequest:PARAMS", run(port, "txConfirmAndSign", args).error)
+            assertNull("reached the SDK", port.confirmed)
+        }
+    }
+
+    @Test
+    fun confirmAndSignErrorsAreTheClosedCodesAndNeverASignature() {
+        for ((sdk, channel) in listOf("TxSummaryInvalid" to "Transaction:INVALID_SUMMARY", "TxScreenObscured" to "Transaction:SCREEN_OBSCURED",
+                "TxCancelled" to "Transaction:CANCELLED", "TxNotEnrolled" to "Transaction:NOT_ENROLLED", "TxSigningFailed" to "Transaction:SIGNING_FAILED")) {
+            assertEquals(channel, SentomaruFlutterTransaction.transactionCode(sdk))
+            val port = FakePort().apply { confirmOutcome = { _, err -> err(SentomaruFlutterTransaction.transactionCode(sdk)) } }
+            val r = run(port, "txConfirmAndSign", mapOf("operationId" to "op", "body" to ByteArray(0), "summary" to summaryMap))
+            assertEquals(channel, r.error)
+            assertNull(r.value)
+            assertEquals(1, r.replies)
+        }
+    }
+
+    @Test
+    fun confirmationCaptionsReplaceOnlyTheOnesSent() {
+        val texts = AndroidTransactionPort.confirmationTexts(mapOf("title" to "Confirm the payment", "cancel" to "Cancel"))
+        val defaults = br.com.ebees.sentomaru.sdk.ConfirmationTexts()
+        assertEquals("Confirm the payment", texts.title)
+        assertEquals("Cancel", texts.cancel)
+        assertEquals(defaults.confirm, texts.confirm)
+        assertEquals(defaults.amount, texts.amount)
+        assertEquals(SentomaruFlutterTransaction.TEXT_KEYS, setOf("title", "amount", "recipient", "key", "institution", "confirm", "cancel"))
+    }
+
+    private class Seven(val l: List<Any?>) {
+        operator fun component1() = l[0]; operator fun component2() = l[1]; operator fun component3() = l[2]
+        operator fun component4() = l[3]; operator fun component5() = l[4]; operator fun component6() = l[5]
+        operator fun component7() = l[6]
     }
 }

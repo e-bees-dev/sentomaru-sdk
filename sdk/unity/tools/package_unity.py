@@ -32,7 +32,8 @@ MTIME = 1_700_000_000  # fixed: reproducible archive
 
 
 def guid(rel: str) -> str:
-    return hashlib.md5(("com.ebees.sentomaru.unity/" + rel).encode()).hexdigest()
+    # GUID estável do .meta do Unity (não é segurança): usedforsecurity=False deixa o mesmo valor e diz isso ao FIPS e ao SAST.
+    return hashlib.md5(("com.ebees.sentomaru.unity/" + rel).encode(), usedforsecurity=False).hexdigest()
 
 
 def meta_text(rel: str, is_dir: bool) -> str:

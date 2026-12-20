@@ -156,6 +156,21 @@ final class AppAttestVectorTests: XCTestCase {
             keyId: try XCTUnwrap(dto["keyId"]), attestationObject: Data(count: 32769))))
     }
 
+    /// G18: the declared device identifier sits after the predecessor and before sdkModes, lowercased; a value outside the wire
+    /// form (or none) writes nothing, so an SDK without a source sends the same bytes as before.
+    func testEnrollmentBodyDeclaresTheDeviceIdentifierOnlyInTheWireForm() throws {
+        let token = Data(repeating: 7, count: 32).base64EncodedString()
+        let evidence = AppAttestEvidence(keyId: Data(repeating: 1, count: 32).base64EncodedString(), attestationObject: Data([1, 2, 3]))
+        let uuid = "0F1E2D3C-4B5A-4968-8776-655443322110"
+        let body = String(decoding: try EnrollmentBody.encode(token: token, publicKey: Data([4]), appAttest: evidence,
+                                                             predecessor: ",\"predecessor\":{}", deviceId: uuid), as: UTF8.self)
+        XCTAssertTrue(body.hasSuffix(",\"predecessor\":{},\"deviceId\":\"\(uuid.lowercased())\"}"), body)
+        let plain = try EnrollmentBody.encode(token: token, publicKey: Data([4]), appAttest: evidence)
+        for bad in [nil, "", "abc", "a\"bcdefgh", "-1a2b3c4d5e6f", String(repeating: "a", count: 65)] {
+            XCTAssertEqual(try EnrollmentBody.encode(token: token, publicKey: Data([4]), appAttest: evidence, deviceId: bad), plain)
+        }
+    }
+
     /// `1.2.840.113635.100.8.2` → `SEQUENCE { [1] EXPLICIT OCTET STRING (32) }` in the credential certificate.
     static func nonceExtension(_ certificate: Data) throws -> Data {
         let bytes = [UInt8](certificate)

@@ -103,7 +103,7 @@ object AssetEncryption : Control {
     /** The production source of `dek`, `salt` and nonces (a test checks that it is a [SecureRandom]). */
     internal val randomSource: SecureRandom get() = secure
 
-    private fun secureBytes(n: Int): ByteArray = ByteArray(n).also { secure.nextBytes(it) }
+    internal fun secureBytes(n: Int): ByteArray = ByteArray(n).also { secure.nextBytes(it) }
 
     private fun bad(field: String): Nothing = throw ProtectException(ErrorCode.PROFILE_FORMAT, "$id.$field")
 

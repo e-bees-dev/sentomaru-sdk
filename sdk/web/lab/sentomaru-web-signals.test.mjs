@@ -5,7 +5,7 @@ import { collectSignals, AUTOMATION_GLOBALS, SCHEMA, COLLECTOR_VERSION } from '.
 
 const vectors = JSON.parse(readFileSync(new URL('../../../contracts/web/web-bot-signals-vectors-v1.json', import.meta.url), 'utf8'));
 const NAVIGATOR_READS = new Set(['webdriver', 'userAgent', 'platform', 'languages', 'maxTouchPoints']);
-const SCOPE_READS = new Set(['navigator', 'outerWidth', 'outerHeight']);
+const SCOPE_READS = new Set(['navigator', 'outerWidth', 'outerHeight', 'innerWidth', 'innerHeight']);
 
 /** A simulated global scope from a vector's `env`. Records every property read and presence check; any write, definition or deletion fails the test. */
 function simulate(env, log = { reads: [], has: [] }) {

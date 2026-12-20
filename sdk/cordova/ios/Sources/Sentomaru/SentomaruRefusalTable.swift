@@ -43,6 +43,7 @@ enum SentomaruRefusalTable {
         "body-limit": "bodyTooLarge",
         "llm-guardrail-body-limit": "bodyTooLarge",
         "operation-replayed": "operationReplayed",
+        "replay": "operationReplayed",
         "hardware-not-proven": "enrollmentRefused",
         "challenge-invalid": "enrollmentRefused",
         "reattestation-disabled": "enrollmentRefused",

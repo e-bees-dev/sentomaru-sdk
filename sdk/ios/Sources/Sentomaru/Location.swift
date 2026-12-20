@@ -17,6 +17,28 @@ public struct SentomaruLocationFix: Sendable, Equatable {
     }
 }
 
+/// #816 Fatia 4: iOS 15+ `CLLocation.sourceInformation` flags, passed by the app (the SDK never requests location permission).
+/// `isProducedByAccessory` fires for Apple CarPlay and legitimate external Bluetooth GPS — it MUST map to `UNKNOWN`
+/// (`external_accessory`), NEVER `DETECTED`. Only `isSimulatedBySoftware == true` maps to `DETECTED` (`software_simulated`).
+public struct SentomaruLocationSourceFlags: Sendable, Equatable {
+    public let isSimulatedBySoftware: Bool
+    public let isProducedByAccessory: Bool
+
+    public init(isSimulatedBySoftware: Bool, isProducedByAccessory: Bool) {
+        self.isSimulatedBySoftware = isSimulatedBySoftware
+        self.isProducedByAccessory = isProducedByAccessory
+    }
+
+    #if canImport(CoreLocation)
+    @available(iOS 15.0, macOS 12.0, *)
+    public init?(location: CLLocation) {
+        guard let info = location.sourceInformation else { return nil }
+        self.isSimulatedBySoftware = info.isSimulatedBySoftware
+        self.isProducedByAccessory = info.isProducedByAccessory
+    }
+    #endif
+}
+
 /// Geo rule (the geo condition of the Sentomaru policy contract), opt-in and OFF by default: pass a
 /// `SentomaruLocationSharing` as `location:` to `SentomaruURLSession` and the signed requests carry the header
 /// `x-sentomaru-location` with the approximate position of the device. The header is a declaration of the app: the request

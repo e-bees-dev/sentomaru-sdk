@@ -1,8 +1,15 @@
 # Changelog
 
+## 1.0.0-rc.4
+
+Not published. Moves with the aligned SDK train to `1.0.0-rc.4`: `compat.json`, `package.json`, and the Android wrapper dependency point to `1.0.0-rc.4`. No public API change in the package.
+
 ## 1.0.0-rc.3
 
 Updates the Android SDK dependency to the internal 1.0.0-rc.3 candidate. The Unity package remains unpublished.
+
+- G14 (#754, additive, nothing published): `SentomaruPins` (the `network-pinning` profile section, the React Native Android rules and field paths), `SentomaruUnityPinning.Apply(request, pins)` and `SentomaruPinnedCertificateHandler` for `UnityWebRequest`; `SentomaruPinningRefusedException` has the Android `cleartext`/`trailing_dot` reasons and messages. No new dependency. Host tests only (`sdk/dotnet/Sentomaru.Hybrid.Unity.Tests/PinningTests.cs`); the UnityEngine glue, a TLS handshake, the editor and a device are not proven.
+- G14 (#754): `SentomaruPins` and `SentomaruPinningRefusedException` moved to the `Sentomaru.Hybrid` facade (namespace `Sentomaru.Hybrid`, shared with .NET/MAUI); the package copies the facade as before. Unpublished, so no alias is kept.
 
 ## 1.0.0-rc.2
 

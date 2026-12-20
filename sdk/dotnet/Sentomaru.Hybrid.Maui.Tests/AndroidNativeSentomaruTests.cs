@@ -234,6 +234,37 @@ public class AndroidNativeSentomaruTests
         Assert.True(ranToCompletion);
     }
 
+    /// <summary>
+    /// w202 G12: the native debugger_attached signal (JDWP) reaches a MAUI app through this adapter. Each reply of the vectors (what the
+    /// Kotlin detector and bridge core produce) goes through the fake `SentomaruTextBridge.call`, and the typed detail is the stated one.
+    /// </summary>
+    [Fact]
+    public async Task TheNativeDebuggerAttachedSignalReachesTheMauiFacadeTyped()
+    {
+        var count = 0;
+        foreach (var vector in Vectors.GetProperty("debuggerAttached").EnumerateArray())
+        {
+            count++;
+            string? method = null, sent = null;
+            var native = new AndroidNativeSentomaru((m, argsJson, timeoutMs) =>
+            {
+                method = m;
+                sent = argsJson;
+                return "{\"value\":" + vector.GetProperty("reply").GetRawText() + "}";
+            });
+            var reply = await new SentomaruSdk(native).CollectSignalsSnapshotAsync(rasp: true);
+            Assert.Equal("collectSignalsSnapshot", method);
+            using (var args = JsonDocument.Parse(sent!)) Assert.True(args.RootElement.GetProperty("rasp").GetBoolean());
+            var detail = SignalsReader.ReadDebuggerAttached(SignalsReader.ReadSnapshot(reply).Find("debugger_attached")!);
+            var expect = vector.GetProperty("expect");
+            Assert.Equal(Bool(expect.GetProperty("jdwpConnected")), detail!.JdwpConnected);
+            Assert.Equal(Bool(expect.GetProperty("jdwpWaiting")), detail.JdwpWaiting);
+        }
+        Assert.True(count >= 7);
+    }
+
+    private static bool? Bool(JsonElement e) => e.ValueKind == JsonValueKind.Null ? null : e.GetBoolean();
+
     [Fact]
     public void TheFakeTransportCoversEveryReplyShapeTheFacadeKnows()
         => Assert.All(Methods, m => Assert.Contains(m.Reply, new[] { "void", "string", "string?", "map", "list", "bool", "bytes" }));

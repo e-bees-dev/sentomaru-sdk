@@ -84,3 +84,43 @@ SentomaruPinningInstall installSentomaruPinning(
   _installed[dio] = pins;
   return SentomaruPinningInstall.installed;
 }
+
+/// G14: a `dart:io` [HttpClient] whose connections to pinned hosts are checked like the [Dio] line, for code that does
+/// not go through a [Dio] (`package:http` via `IOClient(client)`, or a raw [HttpClient]). The plugin does not depend on
+/// `package:http`: the app wraps the returned client itself.
+///
+/// On Android the client carries the same [PinnedConnectionFactory] as [SentomaruPinningDioExtension.addSentomaruPinning]
+/// (leaf SPKI checked after the handshake and before the first byte of the request; proxy and http to a pinned host
+/// refused; back to the trust of [context] after the expiration). [context] applies to every direct https connection,
+/// [onBadCertificate] only to hosts outside the section. Elsewhere the outcome is
+/// [SentomaruPinningInstall.unsupportedPlatform] and the client is a plain `HttpClient(context: context)` (with
+/// [onBadCertificate] as its `badCertificateCallback`): nothing is pinned.
+///
+/// Only the returned client is covered: another [HttpClient], an `http.Client()` built without it, or a WebView is not.
+(HttpClient, SentomaruPinningInstall) sentomaruPinnedHttpClient(
+  SentomaruPins pins, {
+  SecurityContext? context,
+  SentomaruBadCertificateCallback? onBadCertificate,
+}) =>
+    createSentomaruPinnedHttpClient(pins,
+        context: context, onBadCertificate: onBadCertificate, platformSupported: Platform.isAndroid);
+
+/// Internal (not exported): [sentomaruPinnedHttpClient] with the platform decided by the caller and the seams of tests.
+(HttpClient, SentomaruPinningInstall) createSentomaruPinnedHttpClient(
+  SentomaruPins pins, {
+  SecurityContext? context,
+  SentomaruBadCertificateCallback? onBadCertificate,
+  required bool platformSupported,
+  SentomaruTcpConnector? connector,
+  SentomaruTlsConnector? tlsConnector,
+}) {
+  final client = HttpClient(context: context);
+  if (!platformSupported) {
+    if (onBadCertificate != null) client.badCertificateCallback = onBadCertificate;
+    return (client, SentomaruPinningInstall.unsupportedPlatform);
+  }
+  final factory = PinnedConnectionFactory(pins,
+      context: context, onBadCertificate: onBadCertificate, connector: connector, tlsConnector: tlsConnector);
+  client.connectionFactory = factory.call;
+  return (client, SentomaruPinningInstall.installed);
+}

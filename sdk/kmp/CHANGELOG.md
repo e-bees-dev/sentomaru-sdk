@@ -2,7 +2,10 @@
 
 ## Não lançado
 
-- Nada ainda.
+## 1.0.0-rc.4 (pré-release, 20/12/2026)
+
+- Sobe com o trem alinhado dos SDKs para `1.0.0-rc.4`. Nada publicado neste commit; quem publica é o dono.
+- G14 (#754, aditivo, nada publicado): o `androidMain` compila o `SentomaruNetworkPins` do `sdk/hybrid-core` (seção `network-pinning` num `OkHttpClient`, por exemplo o do motor OkHttp do Ktor). No iOS não há código no KMP: o app usa o `PinnedSessionDelegate` do SDK iOS. Sem dependência nova. Só teste de host do `hybrid-core`; os testes de host do KMP não rodaram nesta data; nada em aparelho.
 
 ## 1.0.0-rc.2 (pré-release, 08/12/2026: só o código-fonte, na tag `v1.0.0-rc.2` de `e-bees-dev/sentomaru-sdk`; pacote não publicado)
 

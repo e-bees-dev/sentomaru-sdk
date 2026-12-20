@@ -8,7 +8,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
 /**
- * D-25 (Android): the Flutter methods `txKeyCreate`, `txKeyCommit`, `txKeyAbort`, `txSign`, `txIsEnrolled` and `txDiscard` of `SentomaruTransactionSigner`
+ * D-25 (Android): the Flutter methods `txKeyCreate`, `txKeyCommit`, `txKeyAbort`, `txSign`, `txConfirmAndSign`, `txIsEnrolled` and `txDiscard` of `SentomaruTransactionSigner`
  * in Dart, over the SDK's transaction signer; the same channel and the same closed error codes `Transaction:<CASE>` the iOS
  * plugin answers. Differences from iOS:
  *  - `txKeyCreate` needs the enrollment `challenge` (the key is attested by the platform) and returns the enrollment request
@@ -18,6 +18,11 @@ import java.util.concurrent.RejectedExecutionException
  *  - Without a foreground `FragmentActivity`, without enrolled biometrics or with an unavailable sensor the result is a typed
  *    error, never a signature. There is no path that signs without the prompt.
  * A signature proves a person who can unlock the device was present; it does not prove the person saw the value.
+ *
+ * Plan 44 F4 (issue 757): `txConfirmAndSign` shows the summary on the SDK's own protected screen and, only after the person
+ * confirmed there, signs a v3 header over the body and the hash of the summary shown. The summary crosses the channel once,
+ * as a map of strings, and is never stored or logged here. Two more closed codes: `Transaction:INVALID_SUMMARY` (a field out of
+ * its format, nothing shown) and `Transaction:SCREEN_OBSCURED` (the confirm touch was covered, nothing signed, recoverable).
  */
 class SentomaruFlutterTransaction internal constructor(
     private val port: () -> Port?,
@@ -36,6 +41,15 @@ class SentomaruFlutterTransaction internal constructor(
         fun createKey(challenge: Challenge, biometricOnly: Boolean, strongBox: Boolean): ByteArray
         fun sign(operationId: String, body: ByteArray, reason: String, cancelLabel: String, biometricOnly: Boolean,
                  onSigned: (String) -> Unit, onError: (String) -> Unit)
+        /** Plan 44 F4: the SDK's confirmation screen, then the prompt, then a v3 header. Exactly one callback. */
+        fun confirmAndSign(operationId: String, body: ByteArray, summary: Summary, texts: Map<String, String>, reason: String,
+                           cancelLabel: String, biometricOnly: Boolean, onSigned: (String) -> Unit, onError: (String) -> Unit)
+    }
+
+    /** The summary as Dart sends it; the SDK checks the formats (an invalid one is `Transaction:INVALID_SUMMARY`). */
+    internal class Summary(val amount: String, val currency: String, val recipientName: String, val recipientKey: String,
+                           val recipientInstitution: String?) {
+        override fun toString(): String = "Summary(<redacted>)"
     }
 
     /** The server challenge as Dart sends it back (`challengeId`, `token`, `attestationChallenge`, `expiresAt`). */
@@ -59,6 +73,17 @@ class SentomaruFlutterTransaction internal constructor(
                         val strongBox = flag(args, "strongBox", default = false)
                         if (challenge == null || flag == null || strongBox == null) fail(result, INVALID_PARAMS)
                         else ok(result, p.createKey(challenge, flag, strongBox))
+                    }
+                    CONFIRM_AND_SIGN -> {
+                        val operationId = args?.get("operationId") as? String
+                        val body = args?.get("body") as? ByteArray
+                        val biometricOnly = flag(args, "biometricOnly")
+                        val summary = summary(args?.get("summary"))
+                        val texts = texts(args?.get("texts"))
+                        val reason = (args?.get("reason") as? String) ?: DEFAULT_REASON
+                        val cancel = (args?.get("cancelLabel") as? String) ?: DEFAULT_CANCEL
+                        if (operationId == null || body == null || biometricOnly == null || summary == null || texts == null) fail(result, INVALID_PARAMS)
+                        else p.confirmAndSign(operationId, body, summary, texts, reason, cancel, biometricOnly, { ok(result, it) }, { fail(result, it) })
                     }
                     else -> {
                         val operationId = args?.get("operationId") as? String
@@ -96,7 +121,10 @@ class SentomaruFlutterTransaction internal constructor(
         const val DISCARD = "txDiscard"
         const val KEY_COMMIT = "txKeyCommit"
         const val KEY_ABORT = "txKeyAbort"
-        val METHODS = setOf(KEY_CREATE, SIGN, IS_ENROLLED, DISCARD, KEY_COMMIT, KEY_ABORT)
+        const val CONFIRM_AND_SIGN = "txConfirmAndSign"
+        val METHODS = setOf(KEY_CREATE, SIGN, IS_ENROLLED, DISCARD, KEY_COMMIT, KEY_ABORT, CONFIRM_AND_SIGN)
+        /** The captions of the confirmation screen Dart may replace (`ConfirmationTexts`); any other key is invalid. */
+        val TEXT_KEYS = setOf("title", "amount", "recipient", "key", "institution", "confirm", "cancel")
         const val NOT_INITIALIZED = "NotInitialized"
         const val CHANNEL_ERROR = "ChannelError"
         const val INVALID_PARAMS = "InvalidRequest:PARAMS"
@@ -107,6 +135,29 @@ class SentomaruFlutterTransaction internal constructor(
         private fun flag(args: Map<*, *>?, key: String, default: Boolean = true): Boolean? {
             if (args == null || !args.containsKey(key) || args[key] == null) return default
             return args[key] as? Boolean
+        }
+
+        /** Required strings, optional institution; a present non-string is invalid (null). Formats are the SDK's to check. */
+        private fun summary(raw: Any?): Summary? {
+            val m = raw as? Map<*, *> ?: return null
+            val institution = m["recipientInstitution"]
+            if (institution != null && institution !is String) return null
+            return Summary(
+                m["amount"] as? String ?: return null, m["currency"] as? String ?: return null,
+                m["recipientName"] as? String ?: return null, m["recipientKey"] as? String ?: return null, institution as String?,
+            )
+        }
+
+        /** Absent = the SDK's Portuguese captions; present = a map of the [TEXT_KEYS] to non-empty strings. */
+        private fun texts(raw: Any?): Map<String, String>? {
+            if (raw == null) return emptyMap()
+            val m = raw as? Map<*, *> ?: return null
+            val out = HashMap<String, String>()
+            for ((k, v) in m) {
+                if (k !is String || k !in TEXT_KEYS || v !is String || v.isBlank()) return null
+                out[k] = v
+            }
+            return out
         }
 
         private fun challenge(raw: Any?): Challenge? {
@@ -126,6 +177,8 @@ class SentomaruFlutterTransaction internal constructor(
             "TxNoUserAuthentication" -> "Transaction:NO_USER_AUTHENTICATION"
             "TxUnavailable" -> "Transaction:UNAVAILABLE"
             "TxSigningFailed" -> "Transaction:SIGNING_FAILED"
+            "TxSummaryInvalid" -> "Transaction:INVALID_SUMMARY"
+            "TxScreenObscured" -> "Transaction:SCREEN_OBSCURED"
             else -> code(sdkCode)
         }
 

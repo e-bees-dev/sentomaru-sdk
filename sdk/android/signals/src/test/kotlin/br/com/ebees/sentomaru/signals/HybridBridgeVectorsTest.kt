@@ -1,6 +1,7 @@
 package br.com.ebees.sentomaru.signals
 
 import android.content.Context
+import br.com.ebees.sentomaru.signals.detectors.DebuggerAttachedDetector
 import br.com.ebees.sentomaru.signals.detectors.ScreenCaptureDetector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,6 +49,36 @@ class HybridBridgeVectorsTest {
             }
             val env = ScreenSignalsTest.ScreenEnv(sdk = (case["sdk"] as Long).toInt())
             val got = ScreenCaptureDetector(monitor, clock, env).detect(context)
+            val want = case["observation"] as Map<*, *>
+            assertEquals(name, want["capabilityId"], got.capabilityId)
+            assertEquals(name, want["version"], got.version)
+            assertEquals(name, want["state"], got.state.name)
+            assertEquals(name, want["source"], got.source)
+            assertEquals(name, want["observedAt"], got.observedAt)
+            assertEquals(name, want["detail"], got.detail)
+        }
+    }
+
+    /**
+     * w202 G12: the native `debugger_attached` detector (JDWP) is the one the MAUI and Unity facades read; driven by the `env` answers
+     * of the vectors (a call that throws is `"throws"`), it must produce exactly the observation the vector states.
+     */
+    @Test
+    fun theDetectorProducesEachDebuggerAttachedObservationOfTheVectors() {
+        val cases = list(vectors["debuggerAttached"])
+        assertTrue(cases.size >= 7)
+        for (case in cases) {
+            val name = case["name"] as String
+            val clock = Clock.fixed(Instant.parse(vectors["collectedAt"] as String), ZoneOffset.UTC)
+            val answers = case["env"] as Map<*, *>
+            val failing = buildSet {
+                if (answers["connected"] == "throws") add("isDebuggerConnected")
+                if (answers["waiting"] == "throws") add("isWaitingForDebugger")
+            }
+            val env = RaspEnv(waitingForDebugger = answers["waiting"] == true, failing = failing).apply {
+                debuggerConnected = answers["connected"] == true
+            }
+            val got = DebuggerAttachedDetector(clock, env).detect(context)
             val want = case["observation"] as Map<*, *>
             assertEquals(name, want["capabilityId"], got.capabilityId)
             assertEquals(name, want["version"], got.version)

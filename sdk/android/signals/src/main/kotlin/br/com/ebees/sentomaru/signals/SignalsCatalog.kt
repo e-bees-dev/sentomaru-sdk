@@ -20,7 +20,7 @@ data class CapabilityDefinition(
  * capabilities are set by the API, never by the SDK). `SignalsCatalogContractTest` compares it with the JSON.
  */
 object SignalsCatalog {
-    const val VERSION = "1.22.0"
+    const val VERSION = "1.24.0"
 
     /** Catalog 1.0.0 capabilities, frozen until the J-04 report: `SignalsCollector.defaultDetectors()`. */
     val DEFAULT_CAPABILITY_IDS: List<String> = listOf(
@@ -57,8 +57,11 @@ object SignalsCatalog {
     /** Android RASP (catalog 1.21.0) consultive virtual-container capability, opt-in: `SignalsCollector.virtualDetectors()`. */
     val VIRTUAL_CAPABILITY_IDS: List<String> = listOf("app_virtualized")
 
+    /** G13 Android RASP (catalog 1.23.0) consultive, heuristic native-hook capability, opt-in: `SignalsCollector.nativeHookDetectors()`. */
+    val NATIVE_HOOK_CAPABILITY_IDS: List<String> = listOf("native_hook_indicated")
+
     /**
-     * D-15a: the closed `type` of a `SentomaruSignalEvent` per capability. Only the D-05, D-12c, D-19, native_injection, boot_integrity and app_virtualized capabilities emit
+     * D-15a: the closed `type` of a `SentomaruSignalEvent` per capability. Only the D-05, D-12c, D-19, native_injection, boot_integrity, app_virtualized and native_hook_indicated capabilities emit
      * events; the six catalog 1.0.0 ones never do (`installer_source` carries a package name and `app_signing_digest` a
      * digest in their detail, and both are frozen).
      */
@@ -85,6 +88,7 @@ object SignalsCatalog {
         "native_injection" to "native_injection",
         "boot_integrity" to "boot_integrity",
         "app_virtualized" to "app_virtualized",
+        "native_hook_indicated" to "native_hook",
     )
 
     /**
@@ -131,6 +135,7 @@ object SignalsCatalog {
         "native_injection" to setOf("ld_preload", "foreign_lib", "app_data_lib", "memfd_lib", "partial", "timeout"),
         "boot_integrity" to setOf("bootloader_unlocked", "boot_state_custom", "selinux_permissive", "partial", "timeout"),
         "app_virtualized" to setOf("data_dir_foreign", "source_dir_foreign", "uid_mismatch", "partial", "timeout"),
+        "native_hook_indicated" to setOf("frida_map", "frida_thread", "glib_thread", "libc_prologue", "partial", "timeout"),
     )
 
     /**
@@ -234,7 +239,7 @@ object SignalsCatalog {
             version = "1.0.0",
             description = "D-05: the running app has FLAG_DEBUGGABLE set in its ApplicationInfo (debug build, or a release repackaged with the flag on).",
             source = "client_observed",
-            supportedPlatforms = listOf("android"),
+            supportedPlatforms = listOf("android", "ios"),
             minSdk = 28,
             supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
             budgetMs = 2L,
@@ -300,7 +305,7 @@ object SignalsCatalog {
             version = "1.0.0",
             description = "D-12c (D-13, declared): fixed class of the package that installed the app (InstallSourceInfo.installingPackageName, API 30+): play (com.android.vending), none (no installer recorded) or other; initiatingPackageName goes as a second class in detail.",
             source = "client_observed",
-            supportedPlatforms = listOf("android"),
+            supportedPlatforms = listOf("android", "ios"),
             minSdk = 28,
             supportedStates = listOf(SignalState.DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
             budgetMs = 5L,
@@ -355,7 +360,7 @@ object SignalsCatalog {
             version = "1.1.0",
             description = "D-24e (consultive, declared): a virtual touch or pointer input device is registered (InputDevice.isVirtual with a touchscreen, mouse, stylus or touchpad source), the trace of input injected by a remote-control tool or a virtualized environment.",
             source = "client_observed",
-            supportedPlatforms = listOf("android"),
+            supportedPlatforms = listOf("android", "ios"),
             minSdk = 28,
             supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
             budgetMs = 5L,
@@ -399,7 +404,7 @@ object SignalsCatalog {
             version = "1.0.0",
             description = "F-07 (consultive, declared): the last location fix the app can already read carries the platform's mock-provider flag (Location.isMock, API 31, or isFromMockProvider below); sent as a result code, never a coordinate, provider, accuracy or time.",
             source = "client_observed",
-            supportedPlatforms = listOf("android"),
+            supportedPlatforms = listOf("android", "ios"),
             minSdk = 28,
             supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
             budgetMs = 5L,
@@ -459,6 +464,17 @@ object SignalsCatalog {
             supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
             budgetMs = 3L,
             limitations = "Declared by the app, not verified by the server and evadable: a container that rewrites what the Context reports (ApplicationInfo, PackageManager) returns a clean answer, and the OEM Dual Apps and work profile run as a separate Android user with a normal data directory and uid, so they are NOT detected (a limit, not a feature). NOT_DETECTED means only that these checks found nothing in this collection. Indicators (Context only, no hidden API, no NDK): data_dir_foreign (applicationInfo.dataDir is not exactly a known data root plus this package), source_dir_foreign (applicationInfo.sourceDir starts under /data/data, /data/user, /data/user_de, /storage, /sdcard or /mnt/sdcard: a container keeps the guest APK there) and uid_mismatch (PackageManager.getPackageUid has no package with this name, or returns a uid different from Process.myUid()). A device with an unusual data root (an OEM path outside the known list) is a false positive on data_dir_foreign. result: DETECTED when at least one indicator appears; UNKNOWN when none appeared and a check did not run (detail partial); NOT_DETECTED only when every check ran. Detail carries the fixed indicator codes and the partial codes only. Opt-in: never in defaultDetectors(), raspDetectors(), appIntegrityDetectors(), deviceThreatDetectors(), screenDetectors(), sessionDetectors(), instrumentationDetectors(), injectionDetectors() nor bootDetectors(): SignalsCollector.virtualDetectors(). budgetMs is provisional (not measured on a device; no container was run; no false-positive rate measured). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+        ),
+        CapabilityDefinition(
+            capabilityId = "native_hook_indicated",
+            version = "1.0.0",
+            description = "G13 Android RASP (consultive, heuristic): native instrumentation indicated, never asserted: Frida artifacts in the mapped files, Frida or glib threads, or an inline hook on libc (open, read, connect, ptrace differ from the file on disk). Fixed codes only.",
+            source = "client_observed",
+            supportedPlatforms = listOf("android"),
+            minSdk = 28,
+            supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
+            budgetMs = 30L,
+            limitations = "Indicated, never certain; declared by the app and evadable (renamed agent or thread, hook elsewhere or past the first 16 bytes, hook on the reads). frida_map (frida-agent, frida-gadget, gum-js-loop, linjector in maps), frida_thread (gum-js-loop, pool-frida), glib_thread (gmain plus gdbus; glib apps have them too), libc_prologue (/proc/self/mem differs from libc.so on disk). A legitimate libc hook is a false positive. UNKNOWN when a read or symbol fails. Opt-in: SignalsCollector.nativeHookDetectors(). Not measured on a device or emulator. Observe only: no rule, template or policy uses it.",
         ),
     )
 }

@@ -49,7 +49,7 @@ function enabled(projectRoot) {
 module.exports = function hook(context) {
   const root = context.opts.projectRoot;
   if (!enabled(root)) {
-    console.log(`sbom-gradle-hook: off; to add the CycloneDX Gradle plugin to platforms/android, set <preference name="${PREFERENCE}" value="true" /> in config.xml`);
+    console.log(`sbom-gradle-hook: off; to add the CycloneDX Gradle plugin to platforms/android, set <preference name="${PREFERENCE}" value="true" /> in config.xml`); // nosemgrep: html-in-template-string -- só console.log de constante, não é HTML
     return;
   }
   const done = apply(root);

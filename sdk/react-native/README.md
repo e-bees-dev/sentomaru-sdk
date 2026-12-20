@@ -78,6 +78,41 @@ Not a bridge method (the facade stays one method per contract method): a helper 
 
 **Sensitive operations and `expectedSignerDigests`.** When the operation is listed in the scope policy's `sensitiveOperations` and the policy cites a client signal that the snapshot does not carry, the server adds the built-in rule `builtin_sensitive_signals` (challenge, priority 0, reason `SIGNALS_MISSING`) and the adapter answers `401 challenge-required` with no `challengeKind`. The three app-integrity signals (`app_signer_mismatch`, `installer_class`, `code_integrity`) enter the snapshot only when the app asks for them, and `app_signer_mismatch` is `NOT_DETECTED` on a healthy app only with the `expectedSignerDigests` list (lowercase hex SHA-256 of the certificate that signs the app; more than one during a rotation). So if the scope policy cites `app_signer_mismatch` (the lab policy's `rule_deny_app_mismatch` does), an app that does not ask for that signal gets `401 challenge-required` on every sensitive operation, even on a healthy device with a valid signature. Operations outside `sensitiveOperations` are not affected; if the policy does not cite these signals the list is optional. Ask the scope owner which signals the policy cites before going to production. Measured on 28/11/2026 on an Android test device: without the list, the lab's two sensitive operations returned `401 challenge-required`; with it, 200.
 
+## Pinning da chave do servidor no Android (G14, sem prova em aparelho)
+
+Nativo, não JavaScript: o módulo de rede do React Native (`fetch`, `XMLHttpRequest`) pede o cliente OkHttp uma vez, ao
+subir. Instale a fábrica no `MainApplication.onCreate`, antes do React Native, com a seção `network-pinning` do perfil
+`protect` (a mesma que a CLI lê), em JSON:
+
+```kotlin
+SentomaruPinnedOkHttpClientFactory.install(this, secaoNetworkPinningJson)
+```
+
+A fábrica monta o cliente que o React Native montaria (`OkHttpClientProvider.createClientBuilder`) e aplica
+`SentomaruNetworkPins`: `CertificatePinner` do OkHttp com `pins` e `backupPins` enquanto o pin-set vale; `http` e host
+com ponto final recusados sempre (`SentomaruPinningRefusedException`). Seção malformada: `IllegalArgumentException`
+com o caminho do campo. Só o cliente do módulo de rede; WebSocket, imagens, WebView e bibliotecas com cliente próprio
+não passam por ela (o iOS tem seção própria abaixo). A expiração é lida quando o cliente é montado; com domínios aninhados o OkHttp
+aceita a união dos pinos das duas entradas. Testes de host em `sdk/capacitor/android/src/test/.../hybrid/SentomaruNetworkPinsTest.kt` (o código está no `hybrid-core`, aqui por `typealias`) (a cola com o React Native não tem teste); prova:
+`docs/sdk/provas/pinning-rn-flutter-http-testes-2026-12-14.md`.
+
+## Pinning da chave do servidor no iOS (G14, #754): código e teste de host, sem prova em aparelho
+
+No `AppDelegate`, antes do React Native, com a mesma seção `network-pinning` em JSON:
+
+```swift
+try SentomaruReactNativePinning.install(profileSectionJson: secaoNetworkPinningJson)
+RCTSetCustomNSURLSessionConfigurationProvider { SentomaruReactNativePinning.sessionConfiguration() }
+```
+
+A configuração põe o `SentomaruPinnedURLProtocol` primeiro na sessão do `RCTHTTPRequestHandler` (`fetch`,
+`XMLHttpRequest`). Para um host da seção: `http` e ponto final recusados sempre (`SentomaruPinningRefusedError`, mesmo
+`reason` e mensagem do Android), e, enquanto o pin-set vale, o desafio TLS decidido pelo `PinnedSessionDelegate` do SDK
+iOS. Seção malformada: `SentomaruPinsFormatError` com o caminho do campo. Expiração à meia-noite UTC. WebSocket,
+imagens, WebView e bibliotecas com `URLSession` própria ficam fora. Testes de host em
+`sdk/ios-hybrid-core/Tests/SentomaruHybridCoreTests/PinningTests.swift` (sem rede; o código está no `SentomaruHybridCore`, aqui por `typealias`); a cola com o React Native, o
+handshake TLS pelo protocolo, o simulador e o aparelho não têm prova: `docs/sdk/provas/pinning-rn-ios-testes-2026-12-16.md`.
+
 ## Message for the end user
 
 `userMessage(situation, locale?, overrides?)`, `userMessageForCode(code, ...)` and `SentomaruError.userMessage(locale?, overrides?)` give the fixed text that tells the user some critical operations are blocked until approval (`pt-BR`, `en`, `es`; contract `contracts/sdk/user-message-v1.md`). It carries no code, reason or detection detail; the host may override the text per language. A code that is not a block (cancelled, not initialized, bad configuration or request, unknown) gives `null`: the app decides. Codes and behaviour do not change.

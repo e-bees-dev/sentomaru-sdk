@@ -1,10 +1,34 @@
 import Foundation
+import Security
 
 /// Never follows a redirect: the 3xx goes back to the caller, so no signed body or credential goes anywhere else.
+/// When initialized with `pins`, also enforces SPKI pinning on every TLS server-trust challenge via ``PinnedSessionDelegate``.
 final class RefuseRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    private let pinning: PinnedSessionDelegate?
+
+    init(pins: SentomaruPins? = nil) {
+        self.pinning = pins.map(PinnedSessionDelegate.init(pins:))
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)
+    }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard let pinning,
+              challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        let (disposition, credential) = pinning.decide(host: challenge.protectionSpace.host, trust: trust)
+        completionHandler(disposition, credential)
+    }
+
+    func decide(host: String, trust: SecTrust) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        pinning?.decide(host: host, trust: trust) ?? (.performDefaultHandling, nil)
     }
 }
 
@@ -53,8 +77,10 @@ public final class SentomaruTransport: Sendable {
 
     let allowedHosts: Set<String>
     let session: URLSession
+    let sessionDelegate: RefuseRedirects
 
-    public init(allowedHosts: Set<String>, configuration: URLSessionConfiguration = .ephemeral) {
+    public init(allowedHosts: Set<String>, configuration: URLSessionConfiguration = .ephemeral,
+                pins: SentomaruPins? = nil) {
         self.allowedHosts = allowedHosts
         // A copy: the caller's configuration object is never changed.
         let configuration = (configuration.copy() as? URLSessionConfiguration) ?? .ephemeral
@@ -62,11 +88,14 @@ public final class SentomaruTransport: Sendable {
         configuration.timeoutIntervalForResource = 30
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
-        self.session = URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
+        let delegate = RefuseRedirects(pins: pins)
+        self.sessionDelegate = delegate
+        self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }
 
-    public convenience init(config: SentomaruConfig, configuration: URLSessionConfiguration = .ephemeral) {
-        self.init(allowedHosts: config.allowedHosts, configuration: configuration)
+    public convenience init(config: SentomaruConfig, configuration: URLSessionConfiguration = .ephemeral,
+                            pins: SentomaruPins? = nil) {
+        self.init(allowedHosts: config.allowedHosts, configuration: configuration, pins: pins)
     }
 
     /// Enrollment and rotation (`SentomaruClient.enroll`/`rotate` `send`).
@@ -186,10 +215,10 @@ public final class SentomaruURLSession: Sendable {
     /// permission. The SDK never asks for it. See the SDK location guide delivered with the integrator documentation.
     public init(client: SentomaruClient, transport: SentomaruTransport? = nil,
                 configuration: URLSessionConfiguration = .default, signals: SignalsCollector? = nil,
-                location: SentomaruLocationSharing? = nil) {
+                location: SentomaruLocationSharing? = nil, pins: SentomaruPins? = nil) {
         self.client = client
-        self.transport = transport ?? SentomaruTransport(config: client.config)
-        self.session = URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
+        self.transport = transport ?? SentomaruTransport(config: client.config, pins: pins)
+        self.session = URLSession(configuration: configuration, delegate: RefuseRedirects(pins: pins), delegateQueue: nil)
         self.signals = signals
         self.location = location
     }

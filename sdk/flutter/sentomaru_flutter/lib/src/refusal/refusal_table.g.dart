@@ -75,6 +75,7 @@ const Map<String, SentomaruRefusalType> gateRefusalCodes = {
   "body-limit": SentomaruRefusalType.bodyTooLarge,
   "llm-guardrail-body-limit": SentomaruRefusalType.bodyTooLarge,
   "operation-replayed": SentomaruRefusalType.operationReplayed,
+  "replay": SentomaruRefusalType.operationReplayed,
   "hardware-not-proven": SentomaruRefusalType.enrollmentRefused,
   "challenge-invalid": SentomaruRefusalType.enrollmentRefused,
   "reattestation-disabled": SentomaruRefusalType.enrollmentRefused,
