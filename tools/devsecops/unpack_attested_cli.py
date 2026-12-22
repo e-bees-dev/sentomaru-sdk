@@ -74,7 +74,7 @@ def verify(args):
     if dest.exists():
         raise Invalid("dest-exists")
     work = Path(tempfile.mkdtemp(prefix="sentomaru-attest-"))
-    os.chmod(work, 0o700)
+    os.chmod(work, 0o700)  # nosemgrep: insecure-file-permissions -- 0o700 é só do dono; a regra compara o número (0o700 > 0o650)
     try:
         copy = work / f"{prefix}.zip"
         with open(copy, "xb") as f:
@@ -83,7 +83,7 @@ def verify(args):
                    "--signer-workflow", args.signer_workflow, "--source-ref", args.source_ref,
                    "--deny-self-hosted-runners", "--format", "json"]
         try:
-            done = subprocess.run(command, capture_output=True, timeout=180, check=False)
+            done = subprocess.run(command, capture_output=True, timeout=180, check=False)  # nosemgrep: dangerous-subprocess-use-audit -- argv em lista, sem shell; executável fixo, fixado por hash ou do operador
         except (OSError, subprocess.TimeoutExpired):
             raise Invalid("gh-unavailable")
         if done.returncode != 0:

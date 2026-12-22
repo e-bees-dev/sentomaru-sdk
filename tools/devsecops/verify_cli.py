@@ -125,7 +125,7 @@ def private_copy(dist, names):
     """The four files copied once into a fresh 0700 directory: everything below reads only this copy, so a file
     swapped in --dist after the check (TOCTOU) never reaches the verifier, the digest or the extraction."""
     work = Path(tempfile.mkdtemp(prefix="sentomaru-verify-"))
-    os.chmod(work, 0o700)
+    os.chmod(work, 0o700)  # nosemgrep: insecure-file-permissions -- 0o700 é a restrição: só o dono entra no diretório privado
     for name in names:
         source = dist / name
         if not source.is_file() or source.is_symlink():

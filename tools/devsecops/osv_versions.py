@@ -117,6 +117,7 @@ def maven(a, b):
 
 # ---- PEP 440
 
+# nosemgrep: regex_dos -- medido linear com entrada bombeada (32 mil caracteres em menos de 10 ms); separadores fixos
 _PEP440 = re.compile(r"""^v?(?:(?P<epoch>\d+)!)?(?P<release>\d+(?:\.\d+)*)
     (?:[-_.]?(?P<pre_l>a|alpha|b|beta|c|rc|pre|preview)[-_.]?(?P<pre_n>\d+)?)?
     (?:(?:-(?P<post_n1>\d+))|(?:[-_.]?(?P<post_l>post|rev|r)[-_.]?(?P<post_n2>\d+)?))?

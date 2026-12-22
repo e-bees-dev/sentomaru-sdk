@@ -88,6 +88,7 @@ def strict_json(data, code):
 
 def cosign_verify(cosign, key, signature, statement):
     try:
+        # nosemgrep: dangerous-subprocess-use-audit -- argv em lista, sem shell; o cosign é a cópia privada já conferida contra o pino do operador
         result = subprocess.run([cosign, 'verify-blob', '--key', key, '--bundle', signature,
                                  '--insecure-ignore-tlog=true', statement],
                                 capture_output=True, timeout=120, env={'PATH': os.defpath, 'HOME': os.path.dirname(key)})
@@ -192,7 +193,7 @@ def copy_cosign(cosign, private):
                 except OSError:
                     raise Invalid('cosign-copy') from None
     try:
-        os.chmod(private, 0o700)
+        os.chmod(private, 0o700)  # nosemgrep: insecure-file-permissions -- 0o700 é a restrição: a cópia privada do cosign só o dono lê e executa
     except OSError:
         raise Invalid('cosign-copy') from None
 
@@ -210,7 +211,7 @@ def verify(args):
     # R M-3 of D-16b). Verify and parse the same private copy of the bytes, so nothing can swap a file between the steps.
     work = Path(tempfile.mkdtemp(prefix='shield-verify-'))
     try:
-        os.chmod(work, 0o700)
+        os.chmod(work, 0o700)  # nosemgrep: insecure-file-permissions -- 0o700 é a restrição: só o dono entra no diretório privado
         private = work / 'cosign'
         copy_cosign(cosign, private)
         if sha256_file(private) != args.cosign_sha256:
