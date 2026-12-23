@@ -18,7 +18,8 @@ import java.util.Base64
  * `network_security_config`) applied to an OkHttp client built in code. Shared by the Android layers through
  * sdk/hybrid-core (#754): React Native's networking module (its `SentomaruPinnedOkHttpClientFactory`), a Capacitor or
  * Cordova plugin's own OkHttp client, the OkHttp engine of a KMP app (Ktor `OkHttp { preconfigured = ... }`), or any
- * other [OkHttpClient.Builder] of the app. It does not reach a WebView or JavaScript `fetch`.
+ * other [OkHttpClient.Builder] of the app. It does not reach a WebView or JavaScript `fetch` by itself: on Android,
+ * [SentomaruWebViewPins] uses it for the `GET` and `HEAD` requests a WebView hands to `shouldInterceptRequest`.
  *
  * What [applyTo] adds to the builder:
  * - while the pin-set is active (`now` before or at midnight, in the device's time zone, of the expiration date), an

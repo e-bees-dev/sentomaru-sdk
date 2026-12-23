@@ -7,7 +7,7 @@
 // the Sentomaru checkout is: there is no default. The app build names the repository with SENTOMARU_SDK_REPO (or
 // -Psentomaru.sdkRepo, the same names the Capacitor, React Native and Flutter modules accept), and an absent or empty repository
 // stops the build here, naming the fix, instead of the later "Could not find br.com.ebees.sentomaru:core" (K2).
-def sentomaruSdkVersion = "1.0.0-rc.4"
+def sentomaruSdkVersion = "1.0.0-rc.5"
 def sentomaruSdkRepo = {
     def override = rootProject.findProperty("sentomaru.sdkRepo") ?: System.getenv("SENTOMARU_SDK_REPO")
     def fix = "Build it first: cd <Sentomaru>/sdk/android && ./gradlew publishAllPublicationsToLocalRepoRepository, then run the build with " +
@@ -36,6 +36,10 @@ dependencies {
     implementation "br.com.ebees.sentomaru:core:${sentomaruSdkVersion}"
     implementation "br.com.ebees.sentomaru:sealed:${sentomaruSdkVersion}"
     implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    // #840: the system prompt of `txSign` / `txConfirmAndSign` (HybridBiometricPromptAuthenticator); the same line as the Flutter plugin.
+    implementation "androidx.biometric:biometric:1.1.0"
+    // biometric 1.1.0 alone drags fragment 1.2.5 (lifecycle 2.2.0), older than every host app has: same pin as the Capacitor module.
+    implementation "androidx.fragment:fragment:1.8.4"
 }
 
 // R8 (a release build with minifyEnabled): Cordova creates plugin classes by NAME from config.xml (Class.forName), and this plugin's

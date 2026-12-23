@@ -30,6 +30,9 @@ interface PlatformEnvironment {
     fun getInstallerPackageName(context: Context): String?
     fun osVersion(): Pair<Int, String>
 
+    /** #827: Build.VERSION.SECURITY_PATCH (yyyy-MM-dd), or null when this environment does not provide it. */
+    fun securityPatch(): String? = null
+
     // D-05 (opt-in RASP detectors). Each call either answers or throws: a call that throws (access denied, read
     // failed, not provided by this environment) is a check that did not run, which the detector reports as UNKNOWN
     // with detail `partial`, never NOT_DETECTED. The defaults throw, so an environment written before the D-05 reports
@@ -203,6 +206,8 @@ object AndroidPlatformEnvironment : PlatformEnvironment {
 
     override fun osVersion(): Pair<Int, String> =
         Pair(Build.VERSION.SDK_INT, Build.VERSION.RELEASE)
+
+    override fun securityPatch(): String? = Build.VERSION.SECURITY_PATCH
 
     override fun isWaitingForDebugger(): Boolean = Debug.waitingForDebugger()
 

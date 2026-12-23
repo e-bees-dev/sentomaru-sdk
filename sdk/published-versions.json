@@ -1,13 +1,14 @@
 {
   "comment": "Versão-alvo da release da Action do SDK (actions/shield/sdk/action.yml, padrões sdk-version e plugin-version) e se ela foi publicada. Plano 43, L4: a árvore sobe de rc sem publicar; o padrão da Action segue este arquivo, nunca a árvore. Só quem publica muda published para true, com a evidência. Os lançamentos que já saíram (pré-releases rc.N autorizadas pelo dono) ficam em publishedReleases, à parte do alvo da Action: o alvo só muda junto com os padrões da Action, quando o dono decide (targetDecision).",
   "actionReleaseTarget": {
-    "android": "1.0.0-rc.3",
-    "flutter": "1.0.0-rc.3"
+    "android": "1.0.0-rc.4",
+    "flutter": "1.0.0-rc.4"
   },
   "published": true,
   "evidence": [
     "publishedReleases[0]: conjunto assinado do sdk-release.yml run 47680087376 (commit d05ad928d) no CodeArtifact e pré-release v1.0.0-rc.2 em e-bees-dev/sentomaru-sdk (59ca37c7a), verify_sdk.py como terceiro em 08/12/2026",
     "publishedReleases[1]: conjunto assinado do sdk-release.yml run 49043127026 (commit 5ff601a09) no CodeArtifact e pré-release v1.0.0-rc.3 em e-bees-dev/sentomaru-sdk (66f1413c6), verify_sdk.py sobre o release baixado em 13/12/2026",
+    "publishedReleases[2]: conjunto assinado do sdk-release.yml run 50664193524 (commit fc2d8fdf6) no CodeArtifact e pré-release v1.0.0-rc.4 em e-bees-dev/sentomaru-sdk, verify_sdk.py como terceiro em 20/12/2026",
     "histórico: a 1.0.0-rc.1 (alvo até 08/12/2026) nunca foi assinada nem publicada (docs/devsecops/CLAIMS_DEVSECOPS_V1.md:55, docs/devsecops/sdk-rc1-1.0.0-roteiro.md)"
   ],
   "publishedReleases": [
@@ -42,9 +43,26 @@
       "publicTag": "v1.0.0-rc.3",
       "publicCommit": "66f1413c69fbbccb55d3433366dc6bd1ed85c85f",
       "verified": "verify_sdk.py sobre o release baixado, 13/12/2026"
+    },
+    {
+      "android": "1.0.0-rc.4",
+      "flutter": "1.0.0-rc.4",
+      "kmp": "1.0.0-rc.4",
+      "kmpEvidence": "conjunto assinado do mesmo run com sentomaru-kmp-maven-1.0.0-rc.4.zip e sentomaru-kmp-ios-1.0.0-rc.4.zip (verify_sdk.py --with-kmp, 20/12/2026)",
+      "prerelease": true,
+      "decision": "publicação disparada em 20/12/2026 (run 50664193524, fora da coordenação); registro e pré-release pública com o sim do dono em 20/12/2026",
+      "signedCommit": "fc2d8fdf65c9ee491dd5f69b356bf6debe96ee2c",
+      "signRun": 50664193524,
+      "channels": [
+        "CodeArtifact sentomaru/sdk (Maven br.com.ebees.sentomaru:*:1.0.0-rc.4 e genérico ebees/sentomaru_flutter 1.0.0-rc.4)",
+        "e-bees-dev/sentomaru-sdk tag v1.0.0-rc.4 (pré-release com o conjunto assinado, com KMP, e os dois verificadores)"
+      ],
+      "publicTag": "v1.0.0-rc.4",
+      "publicCommit": "a4132c33b068dc1f300f7f4d3f37216d29d6d31a",
+      "verified": "verify_sdk.py --with-kmp sobre o conjunto baixado do CodeArtifact (chave shield-cli-release-hml-g1, pino ec993b12…, cosign v3.1.3), 20/12/2026"
     }
   ],
-  "targetDecision": "dono, 20/12/2026: o alvo da Action (padrões sdk-version e plugin-version de actions/shield/sdk e distribution/sentomaru-shield/sdk) passa de 1.0.0-rc.2 para 1.0.0-rc.3, a versão publicada (CodeArtifact e tag v1.0.0-rc.3), mantendo a árvore em 1.0.0-rc.4 no máximo +1 rc à frente do padrão da Action.",
+  "targetDecision": "23/12/2026, preparo da árvore 1.0.0-rc.5 (decisão 21 do dono, 22/12/2026), sem decisão nova: o alvo da Action (padrões sdk-version e plugin-version de actions/shield/sdk e distribution/sentomaru-shield/sdk) passa de 1.0.0-rc.3 para 1.0.0-rc.4, a versão publicada (CodeArtifact e tag v1.0.0-rc.4), pela regra que o dono registrou em 20/12/2026: a árvore fica no máximo +1 rc à frente do padrão da Action.",
   "otherSdkReleases": {
     "comment": "Versões já publicadas dos SDKs fora do sdk-release.yml (G16, dono em 14/12/2026: workflows prontos e travados, só o dono publica). tools/devsecops/sdk_wrapper_release.py check-version recusa publicar de novo uma versão listada aqui. Só quem publica acrescenta a linha, com a evidência. Lista vazia = nada publicado.",
     "ios": [],
@@ -100,6 +118,13 @@
         "date": "2026-12-10",
         "note": "republicação da 1.0.1 com os módulos",
         "evidence": "docs/plano-final/47-estado-corrente.md:41"
+      },
+      {
+        "version": "1.1.0",
+        "registry": "npm @ebees/sentomaru-web",
+        "date": "2026-12-22",
+        "note": "FormData e upload assinados",
+        "evidence": "web-sdk-release.yml run 51107489073, 22/12/2026; versão conferida no registro do npm no mesmo dia"
       }
     ]
   }

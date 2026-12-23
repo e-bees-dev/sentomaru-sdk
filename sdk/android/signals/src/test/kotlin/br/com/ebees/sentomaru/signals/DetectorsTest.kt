@@ -177,6 +177,29 @@ class DetectorsTest {
         assertEquals(SignalState.ERROR, obsError.state)
     }
 
+    /** #827: the security patch goes as detail security_patch only when it is a plain date; any other value, or a failed read, is left out. */
+    @Test
+    fun osVersionDetectorSendsTheSecurityPatchOnlyAsADate() {
+        fun patched(value: String?, fails: Boolean = false) = object : PlatformEnvironment by FakeEnv() {
+            override fun securityPatch(): String? = if (fails) throw SecurityException("denied") else value
+        }
+        val withPatch = OsVersionDetector(clock, patched("2026-12-01")).detect(dummyContext)
+        assertEquals(SignalState.DETECTED, withPatch.state)
+        assertEquals("2026-12-01", withPatch.detail["security_patch"])
+        assertEquals("15", withPatch.detail["release"])
+
+        for (odd in listOf(null, "", "2026-12", "01/12/2026", "2026-12-01 extra")) {
+            val obs = OsVersionDetector(clock, patched(odd)).detect(dummyContext)
+            assertEquals(SignalState.DETECTED, obs.state)
+            assertNull("value $odd", obs.detail["security_patch"])
+        }
+        val failed = OsVersionDetector(clock, patched(null, fails = true)).detect(dummyContext)
+        assertEquals(SignalState.DETECTED, failed.state)
+        assertNull(failed.detail["security_patch"])
+        // An environment written before #827 (default null) sends what it sent before.
+        assertEquals(setOf("sdk_int", "release"), OsVersionDetector(clock, FakeEnv()).detect(dummyContext).detail.keys)
+    }
+
     @Test
     fun unmeasuredRootPathOrInstallerLookupIsErrorNeverNotDetected() {
         val fileCheckFails = object : FakeEnv() {

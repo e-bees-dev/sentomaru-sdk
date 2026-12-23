@@ -101,7 +101,7 @@ class MockSentomaruFlutterPlatform
   Future<void> updateMalwareList(String json, Uint8List publicKeyX509) async {}
 
   @override
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat}) async =>
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat, bool nativeHook = false}) async =>
       SignalsSnapshot(collectedAt: DateTime.utc(2026, 10, 21), durationMs: 0, observations: const []);
 
   @override

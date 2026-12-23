@@ -364,6 +364,29 @@ class SentomaruTransactionSigner @JvmOverloads constructor(
         }
     }
 
+    /**
+     * #833 (the operation-summary contract): the same as the payment [confirmAndSign] for an operation WITHOUT an amount
+     * ([PixKeyChangeSummary], [OperationApprovalSummary]), under the same v3 header; the hash covers the profile's canonical form,
+     * whose first key is `kind`. Call it only when the transaction-key status lists the profile in `summaryKinds`: an older server
+     * refuses it (`422 tx-summary-unmappable` or `401 tx-summary-mismatch`) without consuming anything. Same callbacks and errors.
+     */
+    fun confirmAndSign(operationId: String, body: ByteArray, summary: OperationSummary, confirmation: OperationSummaryConfirming,
+                       authenticator: TransactionAuthenticator, onSigned: (String) -> Unit, onError: (TransactionError) -> Unit) {
+        if (!TransactionSignature.isOperationId(operationId)) return onError(TransactionError.SigningFailed())
+        val shown = summary.normalized()
+        val summaryHash = shown?.hash() ?: return onError(TransactionError.SummaryInvalid())
+        if (activeAlias() == null) return onError(TransactionError.NotEnrolled())
+        val answered = java.util.concurrent.atomic.AtomicBoolean()
+        confirmation.confirm(shown) { outcome ->
+            if (!answered.compareAndSet(false, true)) return@confirm // a second answer of a faulty screen is ignored
+            when (outcome) {
+                ConfirmationOutcome.CANCELLED -> onError(TransactionError.Cancelled())
+                ConfirmationOutcome.SCREEN_OBSCURED -> onError(TransactionError.ScreenObscured())
+                ConfirmationOutcome.CONFIRMED -> signShown(operationId, body, summaryHash, authenticator, onSigned, onError)
+            }
+        }
+    }
+
     /** The v3 signature after the screen: the nonce and the clock are taken only now, after the person confirmed. */
     private fun signShown(operationId: String, body: ByteArray, summaryHash: ByteArray, authenticator: TransactionAuthenticator,
                           onSigned: (String) -> Unit, onError: (TransactionError) -> Unit) {

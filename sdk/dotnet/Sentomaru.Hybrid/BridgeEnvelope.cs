@@ -7,12 +7,16 @@ namespace Sentomaru.Hybrid
 {
     /// <summary>
     /// What every text-channel adapter (Unity JNI, .NET for Android binding) does around the one native entry, written once so it is tested here
-    /// and the adapter stays thin: bytes become Base64 on the way in (<c>sign.body</c>) and the Base64 of <c>sealedLoad</c> becomes bytes on the
+    /// and the adapter stays thin: bytes become Base64 on the way in (<c>sign.body</c>, <c>txSign.body</c>, <c>offlineSeal.operationDigest</c>) and the Base64 of a bytes reply (<c>sealedLoad</c>, <c>txKeyCreate</c>, <c>offlineReconcileBody</c>) becomes bytes on the
     /// way out, a reply is <c>{value}</c> or an error <c>{code, message}</c>, and an error without a stable code is a <c>ChannelError</c>
     /// (contracts/sdk/hybrid-bridge-v1.json, "notes"). No method, no default, no retry.
     /// </summary>
     public static class BridgeEnvelope
     {
+        /// <summary>The methods whose reply is <c>bytes</c> in the contract (<c>methods</c> and <c>androidExtensions</c>): the text channel carries
+        /// them as canonical Base64 and <see cref="Decode"/> turns them back into <c>byte[]</c>.</summary>
+        public static readonly IReadOnlyCollection<string> BytesReplies = new[] { "sealedLoad", "txKeyCreate", "offlineReconcileBody" };
+
         /// <summary>The arguments for a text channel: a <c>byte[]</c> goes as Base64 text; everything else is untouched.</summary>
         public static IReadOnlyDictionary<string, object?> EncodeArguments(IReadOnlyDictionary<string, object?> args)
         {
@@ -21,7 +25,7 @@ namespace Sentomaru.Hybrid
             return map;
         }
 
-        /// <summary>Unwraps the reply of <paramref name="method"/>: the value (bytes for <c>sealedLoad</c>), or throws the SDK's error.</summary>
+        /// <summary>Unwraps the reply of <paramref name="method"/>: the value (bytes for <see cref="BytesReplies"/>), or throws the SDK's error.</summary>
         public static object? Decode(string method, IReadOnlyDictionary<string, object?>? reply)
         {
             if (reply is null) throw new SentomaruException("ChannelError", $"{method}: empty native reply");
@@ -35,9 +39,9 @@ namespace Sentomaru.Hybrid
                 throw new SentomaruException(string.IsNullOrEmpty(text) ? "ChannelError" : text, message);
             }
             if (!reply.TryGetValue("value", out var value)) throw new SentomaruException("ChannelError", $"{method}: native reply has neither value nor code");
-            if (method != "sealedLoad") return value;
+            if (!BytesReplies.Contains(method)) return value;
             if (value is byte[]) return value;
-            return CanonicalBase64(value as string) ?? throw new SentomaruException("ChannelError", "sealedLoad: reply is not canonical Base64 bytes");
+            return CanonicalBase64(value as string) ?? throw new SentomaruException("ChannelError", $"{method}: reply is not canonical Base64 bytes");
         }
 
         /// <summary>

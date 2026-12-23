@@ -3,6 +3,7 @@ package br.com.ebees.sentomaru.hybrid
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.fragment.app.FragmentActivity
 import br.com.ebees.sentomaru.core.SentomaruError
 import br.com.ebees.sentomaru.core.SentomaruException
 import br.com.ebees.sentomaru.core.SignedMessage
@@ -75,6 +76,13 @@ class SentomaruBridge(
     private val sealed: SealedReader? = null,
     /** Plan 44: the marks `markScreen`/`unmarkScreen` set; the layer attaches its Activity to the same instance. */
     private val screens: ScreenMarks = ScreenMarks.shared,
+    /** #840: the foreground activity the transaction prompt and confirmation screen need; null = none (`Transaction:UNAVAILABLE`). */
+    private val activity: () -> FragmentActivity? = { null },
+    /**
+     * w221-4: the host's foreground activity of any kind; a layer whose host may not be a [FragmentActivity] (Cordova) passes it so
+     * that `txSign`/`txConfirmAndSign` answer `NoActivity` ("not a FragmentActivity") instead of `Transaction:UNAVAILABLE`.
+     */
+    private val hostActivity: () -> android.app.Activity? = { null },
 ) {
     /** The application context the layer attached; null while detached (`NoActivity`). */
     @Volatile var context: Context? = null
@@ -101,6 +109,14 @@ class SentomaruBridge(
     private val reattestExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** #840: the Android-only extensions of the contract (`androidExtensions`): transaction signature and offline chain. */
+    private val transaction = HybridTransaction({ native?.client?.let { AndroidHybridTransactionPort(it, activity, hostActivity) } }, { mainHandler.post(it) })
+    private val offline = HybridOffline({
+        val c = native?.client
+        val ctx = context
+        if (c != null && ctx != null) HybridOffline.sdkPort(ctx, c) else null
+    }, { mainHandler.post(it) })
+
     /** Every method of the contract except the framework-specific one (`scaffoldInfo`). The sealed reader (`sealed*`)
      * answers `ConfigurationError` when the layer wired none: see [SealedReader]. */
     fun onMethodCall(call: BridgeCall, result: BridgeResult) {
@@ -125,7 +141,11 @@ class SentomaruBridge(
             "markScreen", "unmarkScreen", "updateMalwareList" ->
                 ScreenMarks.screenCall(screens, call.method, { call.argument<Any>(it) })!!.fold(
                     { replySuccess(result, null) }, { replyError(result, PluginConfig.ERROR_CODE, it.message, null) })
-            else -> result.notImplemented()
+            else -> when {
+                transaction.handles(call.method) -> transaction.onMethodCall(call, result)
+                offline.handles(call.method) -> offline.onMethodCall(call, result)
+                else -> result.notImplemented()
+            }
         }
     }
 
@@ -133,6 +153,8 @@ class SentomaruBridge(
     fun shutdown() {
         context = null
         executor.shutdown()
+        transaction.shutdown()
+        offline.shutdown()
         // Review R of the D-12e: interrupt a reattestation in flight (the SDK turns the interrupt into `Cancelled` and
         // deletes its key). Its reply, if any, is still posted to the main looper after the detach; Flutter drops a
         // reply for a detached engine, so nothing reaches Dart.

@@ -354,6 +354,22 @@ class ShieldCiTest {
         assertEquals(4, JsonParser.parseString(out.readText()).asJsonObject.getAsJsonArray("components").size())
     }
 
+    /** D2 (w228): a `pub deps` whose root has no directDependencies used to give exit 0 and zero Dart packages. It is now an input-format refusal. */
+    @Test fun sbomRefusesPubDepsWithoutDirectDependencies() {
+        val project = flutterProject()
+        val old = deps.replace(""","directDependencies":["http","sentomaru_flutter","flutter"]""", "")
+        assertFalse(old, "directDependencies" in old)
+        val r = cli("sbom", "--project", project.path, "--out", tmp.root.resolve("old.json").path,
+            "--gradle-bom", file("g.json", gradleBom).path, "--pub-deps", file("d.json", old).path)
+        assertEquals(r.err, 3, r.exit)
+        assertTrue(r.err, "input-format" in r.err && "directDependencies" in r.err)
+        // an empty list is a valid project with no dependency: no refusal
+        val none = deps.replace(""""directDependencies":["http","sentomaru_flutter","flutter"]""", """"directDependencies":[]""")
+        val ok = cli("sbom", "--project", project.path, "--out", tmp.root.resolve("none.json").path,
+            "--gradle-bom", file("g2.json", gradleBom).path, "--pub-deps", file("d2.json", none).path)
+        assertEquals(ok.err, 0, ok.exit)
+    }
+
     @Test fun sbomRefusals() {
         val project = flutterProject()
         project.resolve("pubspec.lock").writeText(lock.replace("resolved-ref", "ref-missing"))

@@ -35,7 +35,7 @@ const tooLarge = length => new SentomaruSigningError('body-too-large',
  * The exact bytes the browser sends for `body`, for the RFC 9421 `Content-Digest` (W-B01, #621). Signs only what has ONE byte form:
  * empty (null/undefined), string (UTF-8), Uint8Array, ArrayBuffer and other ArrayBufferView, URLSearchParams (the `application/x-www-form-urlencoded`
  * serialization `fetch` sends, which is `toString()`), and Blob/File (its bytes; `fetch` sends them as they are).
- * FormData is REFUSED here: the multipart boundary is chosen by the browser when it sends, so no digest computed before can match the bytes the server reads.
+ * FormData is REFUSED here (use encodeFormData or signFormData, 1.1.0): the multipart boundary is chosen by the browser when it sends, so no digest computed before can match the bytes the server reads.
  * To sign a FormData, build the `Request` first (`createSentomaruFetch` does it): its body bytes are then fixed and are the ones signed.
  * A body over {@link MAX_SIGNED_BODY_BYTES} is refused (`body-too-large`).
  */
@@ -52,7 +52,7 @@ export async function normalizeBodyBytes(body) {
     bytes = new Uint8Array(await body.arrayBuffer());
   } else if (typeof FormData !== 'undefined' && body instanceof FormData) {
     throw new SentomaruSigningError('unsignable-body',
-      'a FormData body cannot be signed before it is sent: the browser picks the multipart boundary. Use createSentomaruFetch (it signs the bytes of the built Request), or send a Blob, URLSearchParams or JSON');
+      'a FormData body cannot be signed before it is sent: the browser picks the multipart boundary. Use encodeFormData/signFormData (1.1.0) or createSentomaruFetch (they sign the bytes of the built Request), or send a Blob, URLSearchParams or JSON');
   } else {
     throw new SentomaruSigningError('unsignable-body', `this body type cannot be signed (${Object.prototype.toString.call(body)}); send a string, bytes, URLSearchParams or a Blob`);
   }
@@ -68,6 +68,23 @@ export async function fileManifest(file, subtle = globalThis.crypto.subtle) {
   if (typeof Blob === 'undefined' || !(file instanceof Blob)) throw new TypeError('fileManifest takes a Blob or File');
   const hash = new Uint8Array(await subtle.digest('SHA-256', await file.arrayBuffer()));
   return { name: typeof file.name === 'string' ? file.name : '', type: file.type || '', size: file.size, sha256: toBase64(hash) };
+}
+
+/**
+ * 1.1.0 (W-B01, #631): the bytes the browser sends for a FormData, taken from the fixed serialization of a `Request` built around it (the multipart boundary is
+ * chosen there, once). Returns `{ bytes, contentType }`: send EXACTLY those bytes with that `Content-Type`, and never rebuild the FormData into a second body, since
+ * a second serialization has another random boundary and the signed digest would not match. Over {@link MAX_SIGNED_BODY_BYTES} it is refused (`body-too-large`).
+ */
+export async function encodeFormData(formData, RequestImpl = globalThis.Request) {
+  if (typeof FormData === 'undefined' || !(formData instanceof FormData)) throw new TypeError('encodeFormData takes a FormData');
+  if (typeof RequestImpl !== 'function') throw new TypeError('a Request constructor is required');
+  const request = new RequestImpl('https://sentomaru.invalid/', { method: 'POST', body: formData });
+  const contentType = request.headers.get('content-type');
+  if (!contentType || !/^multipart\/form-data;\s*boundary=/i.test(contentType)) {
+    throw new SentomaruSigningError('unsignable-body', 'the platform did not give a multipart boundary for the FormData');
+  }
+  const bytes = await normalizeBodyBytes(new Uint8Array(await request.arrayBuffer()));
+  return { bytes, contentType };
 }
 
 /** A new session key pair. `extractable: false` makes `exportKey` fail for the private key; the public key is exported by `exportPublicKey`. */
@@ -128,4 +145,26 @@ export function userMessage(situation, { locale = globalThis.navigator?.language
   const resolved = resolveLocale(locale);
   const own = overrides?.[resolved];
   return typeof own === 'string' && own.trim() !== '' ? own.trim() : DEFAULT_MESSAGES[resolved];
+}
+
+/**
+ * 1.1.0 (#631): signs a FormData over the multipart bytes already built. Returns `{ body, contentType, headers }`: send `body` (Uint8Array) as the request body and
+ * put every entry of `headers` on the request (it includes `Content-Type`, with the boundary the bytes use). `method` defaults to POST.
+ */
+export async function signFormData({ formData, RequestImpl, method = 'POST', ...rest }) {
+  const { bytes, contentType } = await encodeFormData(formData, RequestImpl);
+  const signed = await signRequest({ ...rest, method, body: bytes });
+  return { body: bytes, contentType, headers: { ...signed, 'Content-Type': contentType } };
+}
+
+/**
+ * 1.1.0 (#631): signs an upload of a Blob/File (up to {@link MAX_SIGNED_BODY_BYTES}) over its bytes. Returns `{ body, contentType, headers }` like
+ * {@link signFormData}; `Content-Type` is the file's type, or `application/octet-stream`. Bigger files: sign a request carrying `fileManifest(file)`.
+ */
+export async function signUpload({ file, method = 'PUT', ...rest }) {
+  if (typeof Blob === 'undefined' || !(file instanceof Blob)) throw new TypeError('signUpload takes a Blob or File');
+  const bytes = await normalizeBodyBytes(file);
+  const contentType = file.type || 'application/octet-stream';
+  const signed = await signRequest({ ...rest, method, body: bytes });
+  return { body: bytes, contentType, headers: { ...signed, 'Content-Type': contentType } };
 }

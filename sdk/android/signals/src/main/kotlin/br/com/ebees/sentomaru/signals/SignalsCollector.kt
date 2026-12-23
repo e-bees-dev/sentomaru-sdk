@@ -11,12 +11,17 @@ import java.time.Clock
  * With `deadlineMs` (the D-05 opt-in) the collector refuses the main thread (`snapshot` throws
  * `IllegalStateException` before any detector runs) and times each detector on a monotonic clock. The deadline is
  * not preemptive: detectors run in order on the calling thread and none is interrupted, so a detector that hangs
- * stalls the collection. A detector that ends past the deadline is reported UNKNOWN with detail `timeout=overrun`,
- * even when it had found something (the late result is deliberately discarded: past the deadline the collector does
- * not vouch for it, and it is never read as clean); the ones not started before the deadline are UNKNOWN
- * `timeout=skipped`, and the collection goes on. With `defaultDetectors() + raspDetectors()` the D-05 detectors come
- * last, so they are the ones skipped under a tight deadline. Without `deadlineMs` (`SignalsCollector()`, the frozen
- * path the J-04 measures) nothing is refused or replaced, as before the D-05.
+ * stalls the collection. A detector that ends past the deadline and found something (DETECTED) keeps its state and its
+ * detail, plus `timeout=late` (#849): the detector already ran to the end, so the positive costs nothing more, and the
+ * mark tells the policy and the report it came after the deadline. Any other late result (NOT_DETECTED, UNKNOWN,
+ * ERROR) is reported UNKNOWN with detail `timeout=overrun` (that late result is deliberately discarded and given back
+ * with [SignalDetector.discarded]: past the deadline the collector does not vouch for it, and it is never read as
+ * clean). The ones not started before the deadline are UNKNOWN `timeout=skipped`, and the collection goes on. This holds
+ * for every capability. The collector never reorders the list it was given: the ones at the end are the ones skipped
+ * under a tight deadline, so the app puts first what it most needs (with a deadline, [instrumentationDetectors] and
+ * [nativeHookDetectors] go before the RASP and app integrity lists, since the instrumentation they look for is what
+ * slows the process down). Without `deadlineMs` (`SignalsCollector()`, the frozen path the J-04 measures) nothing is
+ * refused or replaced, as before the D-05.
  *
  * In both modes a detector that throws (an `Error` included, e.g. `AbstractMethodError` from an environment compiled
  * before the D-05; never a `VirtualMachineError`) is reported ERROR with an empty detail, and the collection goes on.
@@ -189,7 +194,10 @@ class SignalsCollector @JvmOverloads constructor(
         /**
          * D-19 native instrumentation detector (catalog 1.16.0), consultive and opt-in: never part of the other lists.
          * Reads `/proc/self/{status,maps,task}` and one local TCP probe; only fixed indicator codes leave the detector.
-         * Use with a deadline, e.g. `deadlineMs = RASP_DEADLINE_MS + INSTRUMENTATION_BUDGET_MS`.
+         * Use with a deadline, e.g. `deadlineMs = RASP_DEADLINE_MS + INSTRUMENTATION_BUDGET_MS`, and then put it first in
+         * the list, before [raspDetectors] and [appIntegrityDetectors] (#849): the instrumentation it looks for slows the
+         * process down, and the collector runs the list in the order given, so the last ones are skipped. E.g.
+         * `instrumentationDetectors() + nativeHookDetectors() + defaultDetectors() + raspDetectors()`.
          */
         @JvmStatic
         @JvmOverloads
@@ -241,7 +249,9 @@ class SignalsCollector @JvmOverloads constructor(
         /**
          * G13 Android RASP native-hook detector (catalog 1.23.0), consultive, heuristic and opt-in: never part of the other lists.
          * Reads `/proc/self/{maps,task}`, the libc file named by `maps` and the same bytes of `/proc/self/mem`; only fixed indicator
-         * codes leave the detector. Use with a deadline that adds [NATIVE_HOOK_BUDGET_MS].
+         * codes leave the detector. Use with a deadline that adds [NATIVE_HOOK_BUDGET_MS], and then put it first in the list
+         * (with [instrumentationDetectors]), before [raspDetectors] and [appIntegrityDetectors] (#849): the collector never
+         * reorders the list it was given, and the last ones are the ones skipped when the hooks slow the process down.
          */
         @JvmStatic
         @JvmOverloads
@@ -267,7 +277,12 @@ class SignalsCollector @JvmOverloads constructor(
             detectors.map { detector ->
                 if (monotonicNanos() - deadlineAt >= 0) return@map timedOut(detector, "skipped")
                 val observation = detectGuarded(detector, context)
-                if (monotonicNanos() - deadlineAt > 0) { giveBack(detector); timedOut(detector, "overrun") } else observation
+                when {
+                    monotonicNanos() - deadlineAt <= 0 -> observation
+                    // #849: a late positive is the detector's own finding and is kept, marked; it is not given back.
+                    observation.state == SignalState.DETECTED -> observation.copy(detail = observation.detail + ("timeout" to "late"))
+                    else -> { giveBack(detector); timedOut(detector, "overrun") }
+                }
             }
         }
         val durationMs = (monotonicNanos() - start) / 1_000_000L
@@ -300,7 +315,9 @@ class SignalsCollector @JvmOverloads constructor(
         )
     }
 
-    // The late result is discarded: past the deadline the collector does not vouch for it, and it is never clean.
+    // A late result that is not DETECTED is discarded (past the deadline the collector does not vouch for it, and it is
+    // never clean), and so is a read that threw: the detector puts back what the read consumed. A late DETECTED is kept
+    // (`timeout=late`) and never given back, since the collection used it.
     private fun giveBack(detector: SignalDetector) { try { detector.discarded() } catch (_: Exception) { /* a failed give-back costs only that window */ } }
 
     private fun timedOut(detector: SignalDetector, reason: String) = SignalObservation(

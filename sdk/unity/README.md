@@ -84,20 +84,20 @@ dotnet test sdk/dotnet/Sentomaru.Hybrid.Unity.Tests
 
 Sem `--android-libs` e `--ios-xcframework` o tarball não leva binários nativos: serve para conferir estrutura, versões e reprodutibilidade. Para um tarball com binários (ainda local): `bash sdk/unity/tools/build_xcframework.sh --out "$OUT/xcf"`, o Gradle do módulo `android/` (ver acima) e `package_unity.py ... --android-libs <dir> --ios-xcframework "$OUT/xcf/SentomaruHybridCore.xcframework"`. Instalar num projeto de teste é *Package Manager > Add package from tarball* no Editor; não há registro nem upload nesse roteiro. O que sobra para um Editor está em `Documentation~/index.md`.
 
-## Publicação no CodeArtifact (desenhada, nada publicado)
+## Publicação no S3 (desenhada, nada publicado)
 
-Decisão de release (26/11/2026): canal do tarball = AWS CodeArtifact (o feed que o ASP.NET já usa; domínio `sentomaru`, repositório `nuget`, formato *generic*, `namespace` `ebees`, pacote `com.ebees.sentomaru.unity`); o rc.1 é só arm64 (armv7 fica como adendo). O fluxo é `tools/devsecops/unity_release.py`, no estilo do SDK e da CLI:
+Decisão de release (22/12/2026): canal = `.tgz` UPM assinado no S3 privado (`server-adapters/unity/`), sem OpenUPM, no lugar do CodeArtifact; só arm64 (armv7 fica como adendo). O fluxo é `tools/devsecops/unity_release.py`, no estilo do SDK e da CLI:
 
 ```bash
 python3 sdk/unity/tools/package_unity.py --out build/unity --android-libs <dir> --ios-xcframework <xcframework> --check-inputs
 python3 tools/devsecops/unity_release.py package --tarball build/unity/com.ebees.sentomaru.unity-<v>.tgz --out dist --repository <org/repo> --ref <ref> --workflow-path <workflow> --commit <sha>
 python3 tools/devsecops/unity_release.py check   --dist dist
 python3 tools/devsecops/unity_release.py sign    --dist dist --cosign <cosign> --cosign-sha256 <pin>   # só no workflow de release (OIDC, OpenBao)
-python3 tools/devsecops/unity_release.py publish --dist dist                                           # simulação: imprime os comandos
-python3 tools/devsecops/unity_release.py publish --dist dist --execute                                 # só no workflow de release, com a credencial dele
+python3 tools/devsecops/unity_release.py publish --dist dist                                           # simulação: imprime as chaves do S3
+python3 tools/devsecops/unity_release.py publish --dist dist --execute                                 # só no workflow de release, com o OIDC dele
 ```
 
-O conjunto é o tarball, o SBOM CycloneDX (`sentomaru-unity-sbom-<v>.cdx.json`, dependências Android do `sdk/unity/android/gradle.lockfile` que o tarball leva, sem as que o Unity já fornece), `statement.json` (in-toto/SLSA, sujeitos: tarball, SBOM e `SHA256SUMS`), `signature.sigstore.json` (cosign `sign-blob` com a chave de release do OpenBao, a mesma da CLI e do SDK) e `SHA256SUMS`, publicado por último: uma versão com `SHA256SUMS` está completa. A versão publicada nunca é sobrescrita. `verification/devsecops/test_unity_release.py` cobre tudo offline com `aws`, cosign e o assinador falsos; **nada foi assinado nem publicado**, e nenhuma credencial nova existe. O workflow é `.github/workflows/unity-release.yml` (manual, só `main`; `ios`, `package`, `sign`, `publish`, com simulação por padrão e `execute` explícito); ele **nunca rodou**, só passou no `actionlint` e em testes de texto das travas. O roteiro de quem dispara, o que falta liberar (papel do OpenBao, permissão `codeartifact:PublishPackageVersion`, Environments, runner do xcframework) e o ensaio feito estão no roteiro de release interno, que não faz parte desta árvore.
+O conjunto é o tarball, o SBOM CycloneDX (`sentomaru-unity-sbom-<v>.cdx.json`, dependências Android do `sdk/unity/android/gradle.lockfile` que o tarball leva, sem as que o Unity já fornece), `statement.json` (in-toto/SLSA, sujeitos: tarball, SBOM e `SHA256SUMS`), `signature.sigstore.json` (cosign `sign-blob` com a chave de release do OpenBao, a mesma da CLI e do SDK) e `SHA256SUMS`, publicado por último: uma versão com `SHA256SUMS` está completa. A versão publicada nunca é sobrescrita. `verification/devsecops/test_unity_release.py` cobre tudo offline com `aws` (S3), cosign e o assinador falsos; **nada foi assinado nem publicado**, e nenhuma credencial nova existe. O workflow é `.github/workflows/unity-release.yml` (manual, só `main`; `ios`, `package`, `sign`, `publish`, com simulação por padrão e `execute` explícito); ele **nunca rodou**, só passou no `actionlint` e em testes de texto das travas. O roteiro de quem dispara, o que falta liberar (papel do OpenBao, permissão `codeartifact:PublishPackageVersion`, Environments, runner do xcframework) e o ensaio feito estão no roteiro de release interno, que não faz parte desta árvore.
 
 ## Preparo de release (nada ligado)
 

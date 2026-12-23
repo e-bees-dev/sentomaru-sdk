@@ -11,10 +11,10 @@ import java.io.File
 /**
  * `sentomaru policy study`: ativação de módulos em cliente novo, Fase D (spec de 10/11/2026 §8). Monta a política
  * shadow que cobre o catálogo de sinais e as operações declaradas, no modelo de
- * `contracts/policy/templates/study-v1.json` (o mesmo que a classe de teste C#
+ * `contracts/policy/templates/study-v2.json` (o mesmo que a classe de teste C#
  * `Integrity.Tests.Policy.StudyPolicyTemplate` lê, para que as duas nunca divirjam em silêncio) — nunca um JSON
  * escrito à mão. "Pronto" (spec §8): com as listas do ExampleApp prod, o resultado é estruturalmente igual a
- * docs/api/examples/policy-exampleapp-prod-estudo-1.0.0.json, a menos de id, versão e descrição.
+ * docs/api/examples/policy-exampleapp-prod-estudo-1.5.0.json, a menos de id, versão e descrição.
  */
 object Policy {
     const val USAGE = "usage: sentomaru policy study (--scope <org>/<app>/<env> --operations <op,op,...> " +
@@ -128,8 +128,8 @@ object Policy {
             "__PRESENCE_OPERATIONS__" to (flags.presenceOperations ?: flags.sensitiveOperations),
             "__LOCATION_SENSITIVE_OPERATIONS__" to (flags.locationSensitiveOperations ?: flags.sensitiveOperations),
         )
-        val template = javaClass.getResourceAsStream("/study-v1.json")?.bufferedReader()?.readText()
-            ?: throw IllegalStateException("contracts/policy/templates/study-v1.json is not bundled in this build")
+        val template = javaClass.getResourceAsStream("/study-v2.json")?.bufferedReader()?.readText()
+            ?: throw IllegalStateException("contracts/policy/templates/study-v2.json is not bundled in this build")
         val root = JsonParser.parseString(template).asJsonObject
         root.remove("_comment")
         root.remove("_placeholders")

@@ -3,7 +3,7 @@
 # `pod install`, when it exists; without it the app reads Documents/lab-config.json.
 Pod::Spec.new do |s|
   s.name         = 'SentomaruLab'
-  s.version      = '1.0.0-rc.4'
+  s.version      = '1.0.0-rc.5'
   s.summary      = 'Sentomaru event lab: native side for React Native (iOS).'
   s.homepage     = 'https://github.com/e-bees-dev/sentomaru-sdk'
   s.license      = { :type => 'Proprietary', :text => 'Proprietary. Copyright e-bees.' }

@@ -62,10 +62,19 @@ final class TextBridgeTests: XCTestCase {
 
     func testNotImplementedMethodsAreUnimplemented() throws {
         let bridge = SentomaruTextBridge()
-        // Before initialize the dispatcher answers NotInitialized for client methods; the Android-only ones never reach a client.
-        for method in ["reattestationDue", "reattestIfDue", "reattest", "sealedConfigure", "sealedLoad", "sealedString"] {
+        // Before initialize the dispatcher answers NotInitialized for client methods; the Flutter-only one never reaches a client.
+        for method in ["scaffoldInfo", "nope"] {
             let reply = try object(bridge.callBlocking(method, argsJSON: "{}", timeoutMs: 5_000))
             XCTAssertEqual(reply["code"] as? String, "Unimplemented", method)
+        }
+    }
+
+    // w220-18: reattestation is implemented, so before `initialize` it answers NotInitialized, not Unimplemented.
+    func testReattestationBeforeInitializeIsNotInitialized() throws {
+        let bridge = SentomaruTextBridge()
+        for method in ["reattestationDue", "reattestIfDue", "reattest"] {
+            let reply = try object(bridge.callBlocking(method, argsJSON: "{}", timeoutMs: 5_000))
+            XCTAssertEqual(reply["code"] as? String, "NotInitialized", method)
         }
     }
 

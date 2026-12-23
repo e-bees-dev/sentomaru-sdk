@@ -75,7 +75,7 @@ void main() {
     });
 
     test('catalogVersion from the catalog, collectedAt and observedAt in UTC, durationMs kept', () {
-      expect(wire['catalogVersion'], '1.24.0');
+      expect(wire['catalogVersion'], '1.26.0');
       expect(wire['collectedAt'], '2026-10-21T10:00:00.000Z');
       expect(wire['durationMs'], 12);
       for (final o in wire['observations'] as List) {

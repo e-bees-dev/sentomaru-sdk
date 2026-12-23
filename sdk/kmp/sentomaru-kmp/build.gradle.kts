@@ -54,7 +54,8 @@ kotlin {
             // (allowlisted https host, no redirect, one send). Shared by source, as the React Native layer does; the
             // bridge dispatchers next to it are not part of this module.
             kotlin.srcDir("../../hybrid-core/src/main/kotlin")
-            kotlin.exclude("**/SentomaruBridge.kt", "**/TextBridge.kt", "**/PluginConfig.kt", "**/InitializeSecurityLock.kt", "**/CanonicalBase64.kt")
+            kotlin.exclude("**/SentomaruBridge.kt", "**/TextBridge.kt", "**/PluginConfig.kt", "**/InitializeSecurityLock.kt", "**/CanonicalBase64.kt",
+                "**/HybridTransaction.kt", "**/HybridOffline.kt", "**/HybridBiometricPromptAuthenticator.kt") // #840: despachantes das pontes JavaScript
             dependencies {
                 // `api` of the SDK stays hidden: the common API does not expose native types. Exact version, not a range.
                 implementation("br.com.ebees.sentomaru:sdk:$sdkVersion")
@@ -70,6 +71,12 @@ kotlin {
 }
 
 // Host tests read the contract files and the version sources of the repository.
+// w226-7: the plugin's default simulator does not exist in every Xcode (27.1 refuses it). The CI and a developer name one
+// (name or UDID) in SENTOMARU_IOS_SIM_DEVICE.
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+    providers.environmentVariable("SENTOMARU_IOS_SIM_DEVICE").orNull?.let { device.set(it) }
+}
+
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     systemProperty("sentomaru.contracts.dir", rootDir.resolve("../../contracts").canonicalPath)
     systemProperty("sentomaru.kmp.dir", rootDir.canonicalPath)

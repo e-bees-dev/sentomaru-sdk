@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sentomaru_flutter/sentomaru_flutter.dart';
 
 /// D-10b: what the Dart side does on iOS. The native iOS side (ios/Classes) answers the lifecycle methods like Android
-/// and, since the D-10e, the signals (`collectSignals`, `collectSignalsSnapshot`); reattestation and signal events are
-/// decided here, before the channel.
+/// and, since the D-10e, the signals (`collectSignals`, `collectSignalsSnapshot`); signal events are decided here, before
+/// the channel, and reattestation is native on iOS since w220-18.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -75,6 +75,32 @@ void main() {
         ['observations'], hasLength(3));
   });
 
+  test('#816: iOS bundle reference goes to the channel as expectedBundleId/expectedTeamId', () async {
+    await platform.collectSignalsSnapshot(
+      rasp: true,
+      appIntegrity: AppIntegritySignals(
+          expectedSignerDigests: const [], expectedIosBundleId: 'br.com.ebees.app', expectedIosTeamId: 'ABCDE12345'),
+    );
+    expect(calls.last.arguments, {
+      'rasp': true,
+      'expectedSignerDigests': <String>[],
+      'expectedBundleId': 'br.com.ebees.app',
+      'expectedTeamId': 'ABCDE12345',
+    });
+  });
+
+  test('#816: a malformed iOS bundle id or team id never reaches the channel', () async {
+    for (final bad in [
+      AppIntegritySignals(expectedSignerDigests: const [], expectedIosBundleId: ''),
+      AppIntegritySignals(expectedSignerDigests: const [], expectedIosBundleId: 'a b'),
+      AppIntegritySignals(expectedSignerDigests: const [], expectedIosTeamId: 'abcde12345'),
+      AppIntegritySignals(expectedSignerDigests: const [], expectedIosTeamId: 'ABC'),
+    ]) {
+      expect(() => platform.collectSignalsSnapshot(appIntegrity: bad), throwsA(isA<SentomaruException>()));
+    }
+    expect(calls, isEmpty);
+  });
+
   test('D-10e: a refused digest never reaches the channel', () async {
     expect(
       () => platform.collectSignalsSnapshot(appIntegrity: AppIntegritySignals(expectedSignerDigests: ['abc'])),
@@ -83,10 +109,60 @@ void main() {
     expect(calls, isEmpty);
   });
 
-  test('reattestation never reaches the channel on iOS; signal events use the EventChannel, not the method channel', () async {
-    expect(await platform.reattestationDue(), isFalse);
-    expect(await platform.reattestIfDue(), isA<ReattestationUnsupported>());
-    expect(await platform.reattest(), isA<ReattestationUnsupported>());
+  test('w220-18: reattestation reaches the native iOS side with the same names; strongBox goes along and is ignored there', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      switch (call.method) {
+        case 'reattestationDue':
+          return true;
+        case 'reattest':
+        case 'reattestIfDue':
+          return {'outcome': 'notNow', 'reason': 'RATE_LIMITED', 'retryAfterMs': 90000};
+      }
+      return null;
+    });
+    expect(await platform.reattestationDue(), isTrue);
+    final wait = await platform.reattestIfDue() as ReattestationNotNow;
+    expect(wait.reason, ReattestationWait.rateLimited);
+    expect(wait.retryAfter, const Duration(seconds: 90));
+    expect(await platform.reattest(strongBox: true), isA<ReattestationNotNow>());
+    expect(calls.map((c) => c.method), ['reattestationDue', 'reattestIfDue', 'reattest']);
+    expect(calls.map((c) => c.arguments), [null, {'strongBox': false}, {'strongBox': true}]);
+  });
+
+  test('w220-18: a completed iOS reattestation is read as Android\'s, null evaluations included', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      return {
+        'outcome': 'completed',
+        'result': {
+          'installationId': 'i',
+          'challengeId': 'c',
+          'reattestedAt': '2026-12-21T12:00:00Z',
+          'hardwareStatus': 'device_attested',
+          'attestationStatus': 'verified',
+          'attestationReason': 'app_assertion',
+          'buildMatchState': 'unsupported',
+          'buildMatchReason': null,
+          'appIdentityState': 'unknown',
+          'appIdentityReason': 'registry_empty',
+          'replayed': false,
+        },
+      };
+    });
+    final done = await platform.reattest() as ReattestationCompleted;
+    expect(done.result.hardwareStatus, 'device_attested');
+    expect(done.result.attestationReason, 'app_assertion');
+    expect(done.result.buildMatchReason, isNull);
+    final refused = await (() async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel, (call) async => {'outcome': 'refused', 'code': 'reattestation-disabled', 'status': 403});
+      return platform.reattestIfDue();
+    })() as ReattestationRefused;
+    expect(refused.code, 'reattestation-disabled');
+    expect(refused.status, 403);
+  });
+
+  test('signal events use the EventChannel, not the method channel', () async {
     expect(platform.signalEventsSupported, isTrue); // D-15c: the three baseline ids, over the EventChannel
     expect(calls, isEmpty);
   });

@@ -83,7 +83,8 @@ import java.util.concurrent.TimeUnit
  *
  * D-05g (emulator window of 23/10): with `RASP_DEADLINE_MS` a cold emulator sent the D-05 signals as UNKNOWN. The
  * collector runs the detectors in order on this thread, and past the deadline it reports UNKNOWN `timeout=overrun` (the
- * detector that crossed it, its result discarded) or `timeout=skipped` (every one after it). Two optional arguments, both
+ * detector that crossed it, its result discarded unless it was DETECTED: that one is kept with `timeout=late`, #849) or
+ * `timeout=skipped` (every one after it). Two optional arguments, both
  * test-only constructions (the published SDK and its `RASP_DEADLINE_MS` do not change):
  * - `deadlineMs` (100..2000, default `RASP_DEADLINE_MS`, plus `APP_INTEGRITY_BUDGET_MS` with `signals=rasp+integrity`):
  *   the collector deadline of this run; every snapshot report carries the `deadlineMs` used and the `durationMs`.
@@ -92,6 +93,7 @@ import java.util.concurrent.TimeUnit
  * For each capability UNKNOWN or ERROR, the snapshot report carries `reasons`: codes of a closed set taken from the
  * signal `detail` by [RaspLabReasons] (`timeout:overrun`, `timeout:skipped`, `partial:<check>`, `reason:<code>`,
  * `cause:<code>`, `result:<code>`, `error`, `no_detail`); a value outside the set is reported as `other`, never echoed.
+ * A DETECTED the collector kept past the deadline carries `reasons` too, with only its `timeout:late` mark (#849).
  *
  * The expected answer of each case lives in the roteiro, never here.
  */
@@ -221,7 +223,7 @@ class RaspLabCasesInstrumentedTest {
         instrumentation.sendStatus(STATUS_CODE, Bundle().apply { putString(KEY, out.toString()) })
     }
 
-    /** States, the closed-set reasons of each UNKNOWN or ERROR, the deadline used and the collection duration. */
+    /** States, the closed-set reasons of each UNKNOWN or ERROR (and a late DETECTED's mark), the deadline used and the collection duration. */
     private fun putSnapshot(out: JSONObject, snapshot: SignalsSnapshot) {
         val states = JSONObject()
         val reasons = JSONObject()
@@ -230,6 +232,8 @@ class RaspLabCasesInstrumentedTest {
             states.put(it.capabilityId, it.state.name)
             if (it.state == SignalState.UNKNOWN || it.state == SignalState.ERROR) {
                 reasons.put(it.capabilityId, JSONArray(RaspLabReasons.of(it.state, it.detail)))
+            } else if (it.state == SignalState.DETECTED && "timeout" in it.detail) {
+                reasons.put(it.capabilityId, JSONArray(RaspLabReasons.of(it.state, mapOf("timeout" to it.detail.getValue("timeout")))))
             }
         }
         out.put("catalogVersion", snapshot.catalogVersion).put("states", states).put("reasons", reasons)

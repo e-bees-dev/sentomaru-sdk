@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0
+
+Upload assinado (W-B01, #631). Sem publicação: publicar é ato do dono.
+
+- `encodeFormData(formData)`: serializa o `FormData` uma vez (por um `Request`) e devolve `{ bytes, contentType }`. `signFormData({ formData, keyPair, keyId, nonce, url })` assina esses bytes já montados e devolve `{ body, contentType, headers }`; envie `body` como está, com os `headers` (inclui o `Content-Type` com a fronteira dos bytes). Nunca remonte o multipart: a fronteira é escolhida pelo navegador.
+- `signUpload({ file, ... })` assina os bytes de um `Blob`/`File` (até 32 KiB) e devolve o mesmo formato, com o `Content-Type` do arquivo. Acima de 32 KiB continua valendo `fileManifest`.
+- Angular: o interceptor passa a assinar `FormData` (antes dava erro `unsignable-body`): serializa uma vez, assina e troca o corpo por esses bytes (`ArrayBuffer`) com o `Content-Type` certo. Mudança de comportamento: quem tratava o erro de `FormData` no Angular passa a ter o pedido assinado.
+- React/SPA: `createSentomaruUpload(opções)(url, formDataOuArquivo)` sobre o `fetch` assinado (POST para `FormData`, PUT para `Blob`/`File`).
+- `signRequest` e `normalizeBodyBytes` continuam recusando `FormData`; mensagem e tipos apontam para `encodeFormData`/`signFormData`.
+- Vetores novos em `contracts/web/web-sdk-adapter-vectors-v1.json`: `formdata-signer`, `upload-file` e `formdata-angular`, verificados também pelo .NET (`WebSdkAdapterParityTests`). Os vetores antigos foram regenerados (chaves novas).
+- Tamanho do pacote (`npm pack`): 30.151 bytes comprimido, 99.702 descompactado, 13 arquivos (1.0.3: 29.328 e 96.450).
+- Navegadores: `web-sdk-browsers.yml` roda a matriz em Chrome (Chromium) e Firefox sem interface e guarda o relatório no S3 de evidência. Safari fica fora (desescopado pelo dono em 18/12/2026).
+- `sentomaru-web-presence.mjs` ganha três comentários `nosemgrep` com justificativa (`unsafe-dynamic-method` em `ceremony`, `detect-redos` nas duas conferências do `rpId`), sem mudar uma linha de código (#845). Por isso o hash dele muda a partir da 1.1.0.
+- O `SRI.json` ganha a entrada `1.1.0`. Mudaram `sentomaru-web-signer.mjs`, `sentomaru-web-adapters.mjs` e (só comentários) `sentomaru-web-presence.mjs`; os outros dois repetem o hash da 1.0.3. A 1.1.0 não foi publicada, então a entrada ainda pôde ser corrigida; as das versões publicadas não mudam.
+
 ## 1.0.3
 
 Contornos do DOM-guard (`@ebees/sentomaru-web/dom-guard`, item 3 do lote w218). Mesma garantia LGPD de antes: só a tag e a **origem** de destino; nunca valor, caminho, query, cookie ou corpo. Sem publicação.

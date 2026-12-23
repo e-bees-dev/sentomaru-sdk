@@ -10,7 +10,7 @@ plugins {
 }
 
 // Same single source as the Flutter plugin (the vendor's test sdk registry check keeps them equal).
-val sentomaruSdkVersion = "1.0.0-rc.4"
+val sentomaruSdkVersion = "1.0.0-rc.5"
 val sentomaruSdkRepo: File = run {
     val override = (findProperty("sentomaru.sdkRepo") as String?) ?: System.getenv("SENTOMARU_SDK_REPO")
     val dir = override?.let { File(it) } ?: File(projectDir, "../../android/build/repo")
@@ -77,6 +77,10 @@ dependencies {
     // D-14b: the sealed asset reader behind `sealedConfigure`/`sealedLoad`/`sealedString` (SentomaruBridge.SealedReader).
     implementation("br.com.ebees.sentomaru:sealed:$sentomaruSdkVersion")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // #840: the system prompt of `txSign` / `txConfirmAndSign` (HybridBiometricPromptAuthenticator); the same line as the Flutter plugin.
+    implementation("androidx.biometric:biometric:1.1.0")
+    // biometric 1.1.0 alone drags fragment 1.2.5 (lifecycle 2.2.0), older than every host app has: same pin as the Capacitor module.
+    implementation("androidx.fragment:fragment:1.8.4")
     // The app provides Cordova (cordova-android); compile against its published framework artifact.
     compileOnly("org.apache.cordova:framework:13.0.0")
     testImplementation("junit:junit:4.13.2")

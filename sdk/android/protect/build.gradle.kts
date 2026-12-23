@@ -72,7 +72,7 @@ val runtimeDex by tasks.registering(JavaExec::class) {
 sourceSets.main {
     resources.srcDir(runtimeDex)
     // D-F1 (Fase D, ativação de módulos em cliente novo): `sentomaru policy study` reads the same model
-    // contracts/policy/templates/study-v1.json the C# test suite reads (Integrity.Tests.Policy.StudyPolicyTemplate),
+    // contracts/policy/templates/study-v2.json the C# test suite reads (Integrity.Tests.Policy.StudyPolicyTemplate),
     // embedded as a classpath resource so the two never drift from different copies.
     resources.srcDir(rootProject.file("../../contracts/policy/templates"))
 }

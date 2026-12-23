@@ -1,6 +1,6 @@
 {
   "name": "@ebees/sentomaru-web",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "Sentomaru web channel, browser side: signs one HTTP request with a non-extractable WebCrypto P-256 key (strict profile of RFC 9421). Advisory signal only; see contracts/web/web-request-signature-v1.md.",
   "type": "module",
   "license": "UNLICENSED",

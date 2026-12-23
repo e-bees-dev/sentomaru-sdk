@@ -13,7 +13,7 @@ import XCTest
 // internal `SignalsEnvironment`/`SignalsCollector(environment:...)` test seams are out of reach here: the signals
 // tests below use the live collector, like the Flutter suite's own `testCollectSignalsLive`.
 
-private final class SoftwareKeys: InstallationKeys, @unchecked Sendable {
+final class SoftwareKeys: InstallationKeys, @unchecked Sendable {
     private let lock = NSLock()
     private var keys: [String: P256.Signing.PrivateKey] = [:]
     private(set) var generated = 0
@@ -56,7 +56,7 @@ private final class NoSecureEnclaveKeys: InstallationKeys, @unchecked Sendable {
     func deleteOwned(prefix: String) throws {}
 }
 
-private final class MemoryStore: InstallationStore, @unchecked Sendable {
+final class MemoryStore: InstallationStore, @unchecked Sendable {
     private let lock = NSLock()
     private var record: InstallationRecord?
 
@@ -64,11 +64,11 @@ private final class MemoryStore: InstallationStore, @unchecked Sendable {
     func write(_ record: InstallationRecord?) throws { lock.lock(); defer { lock.unlock() }; self.record = record }
 }
 
-private extension NSLock {
+extension NSLock {
     func scoped<T>(_ body: () throws -> T) rethrows -> T { lock(); defer { unlock() }; return try body() }
 }
 
-private final class FakeAppAttest: AppAttestService, @unchecked Sendable {
+final class FakeAppAttest: AppAttestService, @unchecked Sendable {
     private let lock = NSLock()
     private let supported: Bool
     private(set) var generatedKeys = 0
@@ -89,7 +89,7 @@ private final class FakeAppAttest: AppAttestService, @unchecked Sendable {
 }
 
 /// A clock the test moves forward (the SDK's renewal schedule reads it).
-private final class TestClock: @unchecked Sendable {
+final class TestClock: @unchecked Sendable {
     private let lock = NSLock()
     private var offset: TimeInterval = 0
     func now() -> Date { lock.scoped { Date().addingTimeInterval(offset) } }
@@ -97,7 +97,7 @@ private final class TestClock: @unchecked Sendable {
 }
 
 /// The consumer backend stand-in: answers enrollments with a grant for the challenge and renewals with a new session.
-private final class FakeServer: @unchecked Sendable {
+final class FakeServer: @unchecked Sendable {
     private let lock = NSLock()
     let installationId = UUID().uuidString.lowercased()
     var renewalFailure: SentomaruError?
@@ -134,6 +134,44 @@ private final class FakeServer: @unchecked Sendable {
         let marker = "keyid=\""
         let start = input.range(of: marker)!.upperBound
         return String(input[start...].prefix(36))
+    }
+}
+
+/// The consumer's reattestation routes (w220-18): `…/challenge` issues a challenge, `…/submit` answers the assertion.
+private final class FakeReattestRoutes: @unchecked Sendable {
+    private let lock = NSLock()
+    let installationId: String
+    var submitStatus = 200
+    var submitBody: [String: Any]?
+    var retryAfter: Int?
+    private(set) var seen: [(url: String, operation: String, body: Data)] = []
+
+    init(installationId: String) { self.installationId = installationId }
+
+    func answer(_ signed: SignedMessage) async throws -> ReattestationAnswer {
+        lock.scoped { seen.append((signed.targetURI, signed.header("x-sentomaru-operation") ?? "", signed.body)) }
+        if signed.targetURI.hasSuffix("/challenge") {
+            let body: [String: Any] = ["challengeId": UUID().uuidString.lowercased(),
+                                       "attestationChallenge": Data(repeating: 7, count: 32).base64EncodedString()]
+            return ReattestationAnswer(status: 200, body: try JSONSerialization.data(withJSONObject: body))
+        }
+        let request = try JSONSerialization.jsonObject(with: signed.body) as! [String: Any]
+        // A shared vector's body names the ids of whoever reads it: `{challengeId}` and `{installationId}`.
+        let templated = submitBody.map { template in
+            template.mapValues { value -> Any in
+                switch value as? String {
+                case "{challengeId}": return request["challengeId"] as! String
+                case "{installationId}": return installationId
+                default: return value
+                }
+            }
+        }
+        let body = templated ?? ["installationId": installationId, "challengeId": request["challengeId"] as! String,
+                                  "reattestedAt": "2026-12-21T12:00:00Z", "hardwareStatus": "device_attested",
+                                  "attestationStatus": "verified", "attestationReason": "app_assertion",
+                                  "buildMatchState": "unsupported", "buildMatchReason": NSNull(),
+                                  "appIdentityState": "unknown", "appIdentityReason": "registry_empty", "replayed": false]
+        return ReattestationAnswer(status: submitStatus, body: try JSONSerialization.data(withJSONObject: body), retryAfterSeconds: retryAfter)
     }
 }
 
@@ -184,6 +222,25 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         }
     }
 
+    private lazy var reattestServer = FakeReattestRoutes(installationId: server.installationId)
+
+    private func bridgeWithReattestation() -> SentomaruHybridBridge {
+        let keys = keys, store = store, appAttest = appAttest, server = server, clock = clock, reattestServer = reattestServer
+        return SentomaruHybridBridge { config in
+            let client = SentomaruClient(config: config, keys: keys, store: store, appAttest: appAttest, now: { clock.now() })
+            return .init(client: client, enroll: { try await server.enroll($0) }, renew: { try await server.renew($0) },
+                         reattest: { try await reattestServer.answer($0) })
+        }
+    }
+
+    private func reattestConfig(interval: Any? = nil) -> [String: Any] {
+        var map = config()
+        map["reattestationChallengeUrl"] = "https://api.example.test/v1/acme/shop/hml/reattestations/challenge"
+        map["reattestationSubmitUrl"] = "https://api.example.test/v1/acme/shop/hml/reattestations/submit"
+        if let interval { map["reattestationMinIntervalSeconds"] = interval }
+        return map
+    }
+
     private func call(_ bridge: SentomaruHybridBridge, _ method: String, _ args: [String: Any]? = nil) async -> BridgeReply {
         await withCheckedContinuation { continuation in
             bridge.handle(method, args) { continuation.resume(returning: $0) }
@@ -219,9 +276,8 @@ final class SentomaruHybridBridgeTests: XCTestCase {
 
     func testUnknownAndUnimplementedMethods() async {
         let b = bridge()
-        // scaffoldInfo is flutterOnly (contract); reattestation and sealed assets have no iOS SDK equivalent here.
-        for method in ["scaffoldInfo", "reattestationDue", "reattestIfDue", "reattest",
-                       "sealedConfigure", "sealedLoad", "sealedString", "nope"] {
+        // scaffoldInfo is flutterOnly (contract). Sealed assets are implemented since #840 (SealedBridgeTests).
+        for method in ["scaffoldInfo", "nope"] {
             let reply = await call(b, method)
             XCTAssertEqual(reply, .notImplemented, method)
         }
@@ -686,15 +742,17 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "session": NSNumber(value: 1)])
         XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
 
-        // Plano 44 + #816: optional `screen` adds screen_capture (UNSUPPORTED on iOS) and screen_shared before `session`'s
-        // location_mock and call_active; `deviceThreat` (Android-only detectors) is ignored here; a `screen` that is not a bool is refused.
+        // Plano 44 + #816: optional `screen` adds screen_capture (UNKNOWN with no marked screen, w220-19) and screen_shared before `session`'s
+        // location_mock and call_active; `deviceThreat` adds the five Android-only ids, last, as `unsupported` (w226-25); a `screen` that is
+        // not a bool is refused.
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": true, "session": true,
                                                          "deviceThreat": ["riskyAccessibilityPackages": ["com.example.tool"]]])
         map = try XCTUnwrap(reply.value as? [String: Any])
         let withScreen = try XCTUnwrap(map["observations"] as? [[String: Any]])
-        XCTAssertEqual(withScreen.count, 10)
-        XCTAssertEqual(withScreen.suffix(4).map { $0["capabilityId"] as? String }, ["screen_capture", "screen_shared", "location_mock", "call_active"])
-        XCTAssertEqual(withScreen[6]["state"] as? String, "unsupported")
+        XCTAssertEqual(withScreen.count, 15)
+        XCTAssertEqual(withScreen.suffix(5).map { $0["state"] as? String }, Array(repeating: "unsupported", count: 5))
+        XCTAssertEqual(withScreen.dropLast(5).suffix(4).map { $0["capabilityId"] as? String }, ["screen_capture", "screen_shared", "location_mock", "call_active"])
+        XCTAssertEqual(withScreen[6]["state"] as? String, "unknown")
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": NSNull()])
         XCTAssertEqual(((reply.value as? [String: Any])?["observations"] as? [Any])?.count, 6)
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": "yes"])
@@ -719,5 +777,255 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         XCTAssertEqual(config.message, "Invalid or missing Sentomaru configuration")
         XCTAssertEqual(BridgeReply.failure("ServerRejected:SUSPENDED").message, "ServerRejected:SUSPENDED")
         XCTAssertEqual(SentomaruHybridBridge.failure(NSError(domain: "x", code: 1)).message, "Native error")
+    }
+
+    // MARK: - Reattestation (w220-18, contract reattestation-v1 1.1)
+
+    func testReattestationBeforeInitializeIsNotInitialized() async {
+        let b = bridgeWithReattestation()
+        for method in ["reattestationDue", "reattestIfDue", "reattest"] {
+            let reply = await call(b, method)
+            XCTAssertEqual(reply, .failure("NotInitialized"), method)
+        }
+    }
+
+    func testReattestationWithoutRoutesIsInvalidRequestParams() async {
+        let b = bridgeWithReattestation()
+        _ = await call(b, "initialize", config())
+        for method in ["reattestationDue", "reattestIfDue", "reattest"] {
+            let reply = await call(b, method)
+            XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"), method)
+        }
+    }
+
+    func testReattestationDueIsTrueWithRoutes() async {
+        let b = bridgeWithReattestation()
+        let r0 = await call(b, "initialize", reattestConfig(interval: 3600))
+        XCTAssertEqual(r0, .success(nil))
+        let r1 = await call(b, "reattestationDue")
+        XCTAssertEqual(r1.value as? Bool, true)
+    }
+
+    func testReattestCompletesAndSendsTheTwoSignedSteps() async throws {
+        let b = bridgeWithReattestation()
+        _ = await call(b, "initialize", reattestConfig())
+        _ = await call(b, "enroll", challenge())
+        for method in ["reattest", "reattestIfDue"] {
+            let reply = await call(b, method, ["strongBox": true]) // strongBox is Android only: ignored
+            XCTAssertEqual(reply.kind, .success, method)
+            let map = try XCTUnwrap(reply.value as? [String: Any])
+            XCTAssertEqual(map["outcome"] as? String, "completed")
+            let result = try XCTUnwrap(map["result"] as? [String: Any])
+            XCTAssertEqual(result["installationId"] as? String, server.installationId)
+            XCTAssertEqual(result["hardwareStatus"] as? String, "device_attested")
+            XCTAssertEqual(result["attestationStatus"] as? String, "verified")
+            XCTAssertEqual(result["attestationReason"] as? String, "app_assertion")
+            XCTAssertEqual(result["buildMatchState"] as? String, "unsupported")
+            XCTAssertTrue(result["buildMatchReason"] is NSNull)
+            XCTAssertEqual(result["appIdentityReason"] as? String, "registry_empty")
+            XCTAssertEqual(result["replayed"] as? Bool, false)
+        }
+        let seen = reattestServer.seen
+        XCTAssertEqual(seen.map(\.operation), ["reattest_challenge", "reattest", "reattest_challenge", "reattest"])
+        XCTAssertTrue(seen[0].url.hasSuffix("/reattestations/challenge"))
+        XCTAssertTrue(seen[1].url.hasSuffix("/reattestations/submit"))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: seen[1].body) as? [String: Any])
+        XCTAssertEqual(Set(body.keys), ["challengeId", "appAssertion"])
+    }
+
+    func testReattestNotNowCarriesTheServersRetryAfter() async throws {
+        let b = bridgeWithReattestation()
+        _ = await call(b, "initialize", reattestConfig())
+        _ = await call(b, "enroll", challenge())
+        reattestServer.submitStatus = 429
+        reattestServer.submitBody = ["code": "rate-limited"]
+        reattestServer.retryAfter = 90
+        let first = await call(b, "reattest")
+        var map = try XCTUnwrap(first.value as? [String: Any])
+        XCTAssertEqual(map["outcome"] as? String, "notNow")
+        XCTAssertEqual(map["reason"] as? String, "RATE_LIMITED")
+        XCTAssertEqual(map["retryAfterMs"] as? Int, 90_000)
+        reattestServer.submitStatus = 503
+        reattestServer.retryAfter = nil
+        // Inside the Retry-After the SDK answers by itself (w225-3): same reason, no request.
+        let held = await call(b, "reattestIfDue")
+        map = try XCTUnwrap(held.value as? [String: Any])
+        XCTAssertEqual(map["reason"] as? String, "RATE_LIMITED")
+        clock.advance(90)
+        let second = await call(b, "reattestIfDue")
+        map = try XCTUnwrap(second.value as? [String: Any])
+        XCTAssertEqual(map["reason"] as? String, "UNAVAILABLE")
+        XCTAssertEqual(map["retryAfterMs"] as? Int, 0)
+    }
+
+    func testReattestRefusedKeepsTheServersCodeAndStatus() async throws {
+        let b = bridgeWithReattestation()
+        _ = await call(b, "initialize", reattestConfig())
+        _ = await call(b, "enroll", challenge())
+        reattestServer.submitStatus = 403
+        reattestServer.submitBody = ["code": "reattestation-unsupported"]
+        let answered = await call(b, "reattest")
+        let map = try XCTUnwrap(answered.value as? [String: Any])
+        XCTAssertEqual(map["outcome"] as? String, "refused")
+        XCTAssertEqual(map["code"] as? String, "reattestation-unsupported")
+        XCTAssertEqual(map["status"] as? Int, 403)
+    }
+
+    func testReattestWithoutEnrollmentIsNotEnrolled() async {
+        let b = bridgeWithReattestation()
+        _ = await call(b, "initialize", reattestConfig())
+        let r2 = await call(b, "reattest")
+        XCTAssertEqual(r2, .failure("NotEnrolled"))
+        XCTAssertTrue(reattestServer.seen.isEmpty)
+    }
+
+    func testReattestationRoutesAreCheckedAtInitialize() async {
+        let https = "https://api.example.test/v1/acme/shop/hml/reattestations"
+        var bad: [[String: Any]] = []
+        var onlyOne = config(); onlyOne["reattestationChallengeUrl"] = https + "/challenge"; bad.append(onlyOne)
+        var plain = reattestConfig(); plain["reattestationSubmitUrl"] = "http://api.example.test/x"; bad.append(plain)
+        var foreign = reattestConfig(); foreign["reattestationSubmitUrl"] = "https://elsewhere.test/x"; bad.append(foreign)
+        var blank = reattestConfig(); blank["reattestationChallengeUrl"] = " "; bad.append(blank)
+        var typed = reattestConfig(); typed["reattestationChallengeUrl"] = 5; bad.append(typed)
+        for interval in [0, -1, 1.5, "60", true] as [Any] { bad.append(reattestConfig(interval: interval)) }
+        for map in bad {
+            let reply = await call(bridgeWithReattestation(), "initialize", map)
+            XCTAssertEqual(reply, .failure("ConfigurationError"), "\(map)")
+        }
+        let r3 = await call(bridgeWithReattestation(), "initialize", reattestConfig(interval: NSNull()))
+        XCTAssertEqual(r3, .success(nil))
+    }
+
+    // The routes are part of the `initialize` security lock: injected page content cannot point the next reattestation
+    // (a signed request) at another route.
+    func testReattestationRoutesAreLockedAfterTheFirstInitialize() async {
+        let b = bridgeWithReattestation()
+        let r4 = await call(b, "initialize", reattestConfig())
+        XCTAssertEqual(r4, .success(nil))
+        var other = reattestConfig()
+        other["reattestationSubmitUrl"] = "https://api.example.test/v1/acme/shop/hml/reattestations/elsewhere"
+        let r5 = await call(b, "initialize", other)
+        XCTAssertEqual(r5, .failure("ConfigurationError"))
+        let r6 = await call(b, "initialize", config())
+        XCTAssertEqual(r6, .failure("ConfigurationError"))
+        let r7 = await call(b, "initialize", reattestConfig())
+        XCTAssertEqual(r7, .success(nil))
+    }
+
+    func testFactoryWithoutAReattestSendAnswersInvalidRequestParams() async {
+        let b = await initializedWithRoutesButNoSend()
+        let r8 = await call(b, "reattest")
+        XCTAssertEqual(r8, .failure("InvalidRequest:PARAMS"))
+    }
+
+    private func initializedWithRoutesButNoSend() async -> SentomaruHybridBridge {
+        let b = bridge() // its factory gives no reattest send
+        let r9 = await call(b, "initialize", reattestConfig())
+        XCTAssertEqual(r9, .success(nil))
+        return b
+    }
+
+    // MARK: - screen_capture and native_hook_indicated (w220-19)
+
+    func testScreenMarkMakesScreenCaptureMeasurable() async throws {
+        let b = bridge()
+        let r10 = await call(b, "markScreen", ["screen": "checkout", "secure": false])
+        XCTAssertEqual(r10.kind, .success)
+        defer { SentomaruScreenShield.shared.reset() }
+        let reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": true])
+        let observations = try XCTUnwrap((reply.value as? [String: Any])?["observations"] as? [[String: Any]])
+        let capture = try XCTUnwrap(observations.first { $0["capabilityId"] as? String == "screen_capture" })
+        XCTAssertNotNil(capture["state"] as? String)
+        let r11 = await call(b, "unmarkScreen", ["screen": "checkout"])
+        XCTAssertEqual(r11.kind, .success)
+        let r12 = await call(b, "unmarkScreen", ["screen": "Bad id"])
+        XCTAssertEqual(r12, .failure("ConfigurationError"))
+    }
+
+    func testNativeHookIsOptInAndAskedByName() async throws {
+        let b = bridge()
+        var reply = await call(b, "collectSignalsSnapshot", ["rasp": false])
+        var ids = try XCTUnwrap((reply.value as? [String: Any])?["observations"] as? [[String: Any]]).compactMap { $0["capabilityId"] as? String }
+        XCTAssertFalse(ids.contains("native_hook_indicated"))
+        reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "nativeHook": true])
+        let observations = try XCTUnwrap((reply.value as? [String: Any])?["observations"] as? [[String: Any]])
+        ids = observations.compactMap { $0["capabilityId"] as? String }
+        XCTAssertEqual(ids.filter { $0 == "native_hook_indicated" }.count, 1)
+        let hook = try XCTUnwrap(observations.first { $0["capabilityId"] as? String == "native_hook_indicated" })
+        XCTAssertEqual(hook["source"] as? String, "client_observed")
+        reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "nativeHook": NSNull()])
+        XCTAssertFalse(try XCTUnwrap((reply.value as? [String: Any])?["observations"] as? [[String: Any]]).contains { $0["capabilityId"] as? String == "native_hook_indicated" })
+        reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "nativeHook": "yes"])
+        XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
+    }
+
+    // w226-25: `deviceThreatIos` of the shared vectors. Asked for, every id is `unsupported`; not asked, absent.
+    func testDeviceThreatFollowsTheSharedVectors() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent("contracts/sdk/hybrid-bridge-v1-vectors.json")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let vector = try XCTUnwrap(json["deviceThreatIos"] as? [String: Any])
+        let expected = try XCTUnwrap(vector["observations"] as? [[String: Any]])
+        let ids = expected.compactMap { $0["capabilityId"] as? String }
+        XCTAssertEqual(ids.count, 5)
+        let b = bridge()
+        for request in try XCTUnwrap(vector["requests"] as? [[String: Any]]) {
+            let name = request["name"] as? String ?? "?", expect = request["expect"] as? String
+            let reply = await call(b, "collectSignalsSnapshot", try XCTUnwrap(request["args"] as? [String: Any], name))
+            if expect == "ConfigurationError" {
+                XCTAssertEqual(reply, .failure("ConfigurationError"), name)
+                continue
+            }
+            let map = try XCTUnwrap(reply.value as? [String: Any], name)
+            let group = try XCTUnwrap(map["observations"] as? [[String: Any]], name)
+                .filter { ids.contains($0["capabilityId"] as? String ?? "") }
+            guard expect == "unsupported" else {
+                XCTAssertTrue(group.isEmpty, name)
+                continue
+            }
+            // Everything but the clock is the vector's.
+            XCTAssertEqual(group.map { $0.filter { $0.key != "observedAt" } as NSDictionary },
+                           expected.map { $0.filter { $0.key != "observedAt" } as NSDictionary }, name)
+        }
+    }
+
+    // The vectors of contracts/sdk/hybrid-bridge-v1-vectors.json (`reattestationReplies`, read by the Dart plugin and the KMP
+    // facade too): each answer of the submit route and the reply the core sends for it.
+    func testTheSharedVectorsGiveTheSameReplies() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent("contracts/sdk/hybrid-bridge-v1-vectors.json")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let vectors = try XCTUnwrap(json["reattestationReplies"] as? [[String: Any]])
+        XCTAssertGreaterThanOrEqual(vectors.count, 11)
+        for vector in vectors {
+            let name = vector["name"] as? String ?? "?"
+            let served = try XCTUnwrap(vector["serverAnswer"] as? [String: Any], name)
+            reattestServer.submitStatus = try XCTUnwrap(served["status"] as? Int, name)
+            reattestServer.retryAfter = served["retryAfterSeconds"] as? Int
+            reattestServer.submitBody = served["body"] as? [String: Any]
+            let b = bridgeWithReattestation()
+            _ = await call(b, "initialize", reattestConfig())
+            _ = await call(b, "enroll", challenge())
+            let answered = await call(b, "reattest")
+            XCTAssertEqual(answered.kind, .success, name)
+            var expected = try XCTUnwrap(vector["reply"] as? [String: Any], name)
+            if var result = expected["result"] as? [String: Any] {
+                let sent = try XCTUnwrap(answered.value as? [String: Any], name)
+                let got = try XCTUnwrap(sent["result"] as? [String: Any], name)
+                result = result.mapValues { value in
+                    switch value as? String {
+                    case "{challengeId}": return got["challengeId"] as Any
+                    case "{installationId}": return server.installationId
+                    default: return value
+                    }
+                }
+                expected["result"] = result
+            }
+            let actual = try XCTUnwrap(answered.value as? [String: Any], name)
+            XCTAssertTrue(NSDictionary(dictionary: actual).isEqual(to: expected), "\(name): \(actual) != \(expected)")
+            _ = await call(b, "reset")
+        }
     }
 }

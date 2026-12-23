@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { generateSessionKey, normalizeBodyBytes, signRequest, SentomaruSigningError, MAX_SIGNED_BODY_BYTES, fileManifest } from './sentomaru-web-signer.mjs';
-import { createAngularInterceptor, createSentomaruFetch, isStepUpResponse, STEP_UP_ERROR_CODE, STEP_UP_KIND } from './sentomaru-web-adapters.mjs';
+import { generateSessionKey, normalizeBodyBytes, encodeFormData, signFormData, signUpload, signRequest, SentomaruSigningError, MAX_SIGNED_BODY_BYTES, fileManifest } from './sentomaru-web-signer.mjs';
+import { createAngularInterceptor, createSentomaruFetch, createSentomaruUpload, isStepUpResponse, STEP_UP_ERROR_CODE, STEP_UP_KIND } from './sentomaru-web-adapters.mjs';
 import { Observable, from, switchMap, of, collect } from './test-support/mini-rx.mjs';
 
 // #621. Node's fetch/Request/Response/FormData are the WHATWG ones the browser has (undici): a FormData put in a Request is serialized there, as in the browser.
@@ -120,7 +120,7 @@ test('step-up is the structured answer of Sentomaru.AspNetCore (shared vector), 
 /** An Angular-shaped HttpRequest: immutable, clone({ setHeaders }), serializeBody() as HttpClient's. */
 class NgRequest {
   constructor(method, url, body, headers = {}) { Object.assign(this, { method, url, urlWithParams: url, body, headers }); Object.freeze(this); }
-  clone({ setHeaders } = {}) { return new NgRequest(this.method, this.url, this.body, { ...this.headers, ...setHeaders }); }
+  clone({ setHeaders, body } = {}) { return new NgRequest(this.method, this.url, body === undefined ? this.body : body, { ...this.headers, ...setHeaders }); }
   serializeBody() {
     const b = this.body;
     if (b === null || b === undefined) return null;
@@ -154,16 +154,14 @@ test('angular: the interceptor returns a lazy Observable, signs the serialized b
   assert.equal(handled[0].headers.Signature, undefined, 'GET goes through unsigned');
 });
 
-test('angular fails closed in the stream: FormData or missing material is an Observable error and the handler is never called', async () => {
+test('angular fails closed in the stream: a body over 32 KiB or missing material is an Observable error and the handler is never called', async () => {
   const keyPair = await generateSessionKey();
   assert.throws(() => createAngularInterceptor({ getProofMaterial: async () => null }), /rx must be/);
   assert.throws(() => createAngularInterceptor({ rx: { from, switchMap }, getProofMaterial: async () => null, failClosed: false }), TypeError);
   let handled = 0;
   const next = req => new Observable(o => { handled++; o.next(req); o.complete(); });
   const intercept = createAngularInterceptor({ rx: { from, switchMap }, getProofMaterial: material(keyPair), baseOrigin: 'https://portal.example.test' });
-  const fd = new FormData();
-  fd.append('f', 'v');
-  await assert.rejects(() => collect(intercept(new NgRequest('POST', '/api/upload', fd), next)), e => e.code === 'unsignable-body');
+  await assert.rejects(() => collect(intercept(new NgRequest('POST', '/api/upload', 'x'.repeat(MAX_SIGNED_BODY_BYTES + 1)), next)), e => e.code === 'body-too-large');
   const empty = createAngularInterceptor({ rx: { from, switchMap }, getProofMaterial: async () => null, baseOrigin: 'https://portal.example.test' });
   await assert.rejects(() => collect(empty(new NgRequest('POST', '/api/pay', { a: 1 }), next)), e => e.code === 'no-proof-material');
   assert.equal(handled, 0);
@@ -184,5 +182,58 @@ test('the adapter vectors were produced by this SDK: every signed request verifi
     });
     assert.equal(await verifiesOnTheWire(request, key), true, v.name);
   }
-  assert.ok(vectors.signedRequests.some(v => v.name === 'formdata-built-request'));
+  for (const name of ['formdata-built-request', 'formdata-signer', 'formdata-angular', 'upload-file']) assert.ok(vectors.signedRequests.some(v => v.name === name), name);
+});
+
+test('1.1.0 signFormData and signUpload sign the bytes already built', async () => {
+  const keyPair = await generateSessionKey();
+  const fd = new FormData();
+  fd.append('note', 'upload assinado');
+  fd.append('doc', new Blob(['%PDF-1.7 tiny'], { type: 'application/pdf' }), 'contrato.pdf');
+  const out = await signFormData({ formData: fd, keyPair, keyId: 'k1', nonce: 'n-form', url: 'https://shop.example.test/api/upload?x=1', created: 1_800_000_000 });
+  assert.match(out.contentType, /^multipart\/form-data; boundary=/);
+  assert.equal(out.headers['Content-Type'], out.contentType);
+  const boundary = out.contentType.split('boundary=')[1];
+  assert.ok(new TextDecoder().decode(out.body).includes(boundary), 'the bytes carry the boundary of the Content-Type sent');
+  const wire = new Request('https://shop.example.test/api/upload?x=1', { method: 'POST', body: out.body, headers: out.headers });
+  assert.equal(await verifiesOnTheWire(wire, keyPair.publicKey), true);
+  await assert.rejects(() => encodeFormData({}), TypeError);
+  const big = new FormData();
+  big.append('f', new Blob([new Uint8Array(MAX_SIGNED_BODY_BYTES)]), 'big.bin');
+  await assert.rejects(() => encodeFormData(big), e => e.code === 'body-too-large');
+
+  const up = await signUpload({ file: new File(['hello-upload'], 'a.txt', { type: 'text/plain' }), keyPair, keyId: 'k1', nonce: 'n-up', url: 'https://shop.example.test/api/up', created: 1_800_000_000 });
+  assert.equal(up.headers['Content-Type'], 'text/plain');
+  assert.equal(await verifiesOnTheWire(new Request('https://shop.example.test/api/up', { method: 'PUT', body: up.body, headers: up.headers }), keyPair.publicKey), true);
+  await assert.rejects(() => signUpload({ file: 'x', keyPair, keyId: 'k1', nonce: 'n', url: 'https://a.example.test/' }), TypeError);
+});
+
+test('1.1.0 angular signs a FormData: the handler gets the ArrayBuffer that was signed and its Content-Type', async () => {
+  const keyPair = await generateSessionKey();
+  const intercept = createAngularInterceptor({ rx: { from, switchMap }, getProofMaterial: material(keyPair), baseOrigin: 'https://portal.example.test' });
+  const fd = new FormData();
+  fd.append('f', 'v');
+  fd.append('doc', new Blob(['bytes'], { type: 'application/pdf' }), 'a.pdf');
+  const handled = [];
+  const [event] = await collect(intercept(new NgRequest('POST', '/api/upload', fd), req => new Observable(o => { handled.push(req); o.next(req); o.complete(); })));
+  assert.ok(event.body instanceof ArrayBuffer);
+  assert.match(event.headers['Content-Type'], /^multipart\/form-data; boundary=/);
+  assert.ok(new TextDecoder().decode(event.body).includes(event.headers['Content-Type'].split('boundary=')[1]));
+  const wire = new Request('https://portal.example.test/api/upload', { method: 'POST', body: event.serializeBody(), headers: event.headers });
+  assert.equal(await verifiesOnTheWire(wire, keyPair.publicKey), true);
+  assert.equal(handled.length, 1);
+});
+
+test('1.1.0 createSentomaruUpload: FormData and File go through the signed fetch', async () => {
+  const keyPair = await generateSessionKey();
+  const sent = [];
+  const upload = createSentomaruUpload({ getProofMaterial: material(keyPair), fetchImpl: async r => { sent.push(r); return new Response('{}'); }, baseOrigin: 'https://shop.example.test' });
+  const fd = new FormData();
+  fd.append('f', 'v');
+  await upload('/api/upload', fd);
+  await upload('/api/file', new File(['abc'], 'a.txt', { type: 'text/plain' }));
+  assert.deepEqual(sent.map(r => r.method), ['POST', 'PUT']);
+  assert.match(sent[0].headers.get('content-type'), /^multipart\/form-data; boundary=/);
+  for (const r of sent) assert.equal(await verifiesOnTheWire(r, keyPair.publicKey), true);
+  assert.throws(() => upload('/api/x', 'text'), TypeError);
 });

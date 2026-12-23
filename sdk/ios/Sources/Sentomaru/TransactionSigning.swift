@@ -203,6 +203,27 @@ public struct TransactionSigner: Sendable {
         case .cancelled: throw TransactionError.cancelled
         case .screenCaptured: throw TransactionError.screenCaptured
         }
+        return try await signShown(operationId: operationId, body: body, summaryHash: summaryHash, reason: reason)
+    }
+
+    /// #833 (the operation-summary contract): the same as the payment `confirmAndSign` for an operation WITHOUT an amount
+    /// (`.pixKeyChange`, `.operationApproval`), under the same v3 header; the hash covers the profile's canonical form, whose first
+    /// key is `kind`. Call it only when the transaction-key status lists the profile in `summaryKinds`: an older server refuses it
+    /// (`422 tx-summary-unmappable` or `401 tx-summary-mismatch`) without consuming anything. Same errors.
+    public func confirmAndSign(operationId: String, body: Data, summary: OperationSummary, confirmation: OperationSummaryConfirming,
+                               reason: String = TransactionSigner.defaultReason) async throws -> String {
+        guard Self.isOperationId(operationId) else { throw SentomaruError.invalidRequest(.HEADER_VALUE) }
+        guard let shown = summary.normalized(), let summaryHash = shown.hash() else { throw TransactionError.invalidSummary }
+        switch await confirmation.confirm(shown) {
+        case .confirmed: break
+        case .cancelled: throw TransactionError.cancelled
+        case .screenCaptured: throw TransactionError.screenCaptured
+        }
+        return try await signShown(operationId: operationId, body: body, summaryHash: summaryHash, reason: reason)
+    }
+
+    /// The v3 signature after the screen: the nonce and the clock are taken only now, after the person confirmed.
+    private func signShown(operationId: String, body: Data, summaryHash: Data, reason: String) async throws -> String {
         let nonce = self.nonce()
         let issuedAt = now()
         guard TransactionSignature.isValidIssuedAt(issuedAt) else { throw TransactionError.signingFailed }

@@ -25,10 +25,37 @@ public final class SentomaruReactNativeModule: NSObject {
     public typealias Reject = @Sendable @convention(block) (String?, String?, Error?) -> Void
 
     private let bridge: SentomaruHybridBridge
+    /// The text entry over the same core: it turns the contract's canonical Base64 `bytes` into `Data` and back.
+    private let text: SentomaruTextBridge
 
     public init(bridge: SentomaruHybridBridge = SentomaruHybridBridge()) {
         self.bridge = bridge
+        self.text = SentomaruTextBridge(core: bridge)
         super.init()
+    }
+
+    /// w221-4: the entry the JS facade uses (src/index.ts and NativeSentomaru.ts: ONE `call(method, args)`, as the Kotlin module
+    /// has). Before it the iOS module exported only the per-method selectors, which the facade never calls. The arguments go
+    /// through the text bridge (`body`, `operationDigest` as canonical Base64 in; a `bytes` reply as canonical Base64 out), and
+    /// the promise resolves the value itself, like Android's `promise.resolve`; a refusal rejects with the stable code and message.
+    /// A method the core does not implement rejects `NotImplemented`, the code the Kotlin module uses.
+    @objc(call:args:resolver:rejecter:)
+    public func call(_ method: String, args: NSDictionary?, resolver: @escaping Resolve, rejecter: @escaping Reject) {
+        let map = (args as? [String: Any]) ?? [:]
+        guard JSONSerialization.isValidJSONObject(map), let data = try? JSONSerialization.data(withJSONObject: map),
+              let json = String(data: data, encoding: .utf8) else {
+            return rejecter("InvalidRequest:PARAMS", "args is not JSON", nil)
+        }
+        text.call(method, argsJSON: json) { reply in
+            let object = (try? JSONSerialization.jsonObject(with: Data(reply.utf8), options: [.fragmentsAllowed])) as? [String: Any]
+            if let code = object?["code"] as? String {
+                if code == SentomaruHybridBridge.unimplemented { return rejecter("NotImplemented", method, nil) }
+                rejecter(code, (object?["message"] as? String) ?? code, nil)
+            } else {
+                let value = object?["value"]
+                resolver(value is NSNull ? nil : value)
+            }
+        }
     }
 
     @objc public static func requiresMainQueueSetup() -> Bool { false }

@@ -10,14 +10,15 @@ public class ContractTests
 {
     private sealed record Method(string Name, string[] Args, string Reply);
 
-    private static readonly Method[] Methods = LoadContract();
+    // hybrid-bridge-v1 1.1 (w221-5): the facade has the `methods` and the `androidExtensions` of the contract, nothing else.
+    private static readonly Method[] Methods = LoadContract("methods").Concat(LoadContract("androidExtensions")).ToArray();
 
-    private static Method[] LoadContract()
+    private static Method[] LoadContract(string list)
     {
         var dir = AppContext.BaseDirectory;
         while (dir is not null && !File.Exists(Path.Combine(dir, "contracts/sdk/hybrid-bridge-v1.json"))) dir = Path.GetDirectoryName(dir);
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir!, "contracts/sdk/hybrid-bridge-v1.json")));
-        return doc.RootElement.GetProperty("methods").EnumerateArray().Select(m => new Method(
+        return doc.RootElement.GetProperty(list).EnumerateArray().Select(m => new Method(
             m.GetProperty("name").GetString()!, m.GetProperty("args").EnumerateArray().Select(a => a.GetString()!).ToArray(),
             m.GetProperty("reply").GetString()!)).ToArray();
     }
@@ -46,7 +47,11 @@ public class ContractTests
         ["expectedSignerDigests"] = new List<string> { new string('a', 64) }, ["allowPlainFallback"] = false, ["plainStringsKey"] = "k", ["key"] = "asset",
         ["expectedSessionId"] = "sess-1",
         ["secure"] = false, ["json"] = "{}", ["publicKey"] = new byte[] { 0, 255, 16 },
-        ["session"] = true, ["screen"] = true, ["deviceThreat"] = new DeviceThreatSignals(new[] { "com.example.tool" }, new[] { "com.example.ime" }),
+        ["operationId"] = "op-1", ["reason"] = "Confirmar", ["cancelLabel"] = "Cancelar", ["biometricOnly"] = true,
+        ["summary"] = new Dictionary<string, string> { ["kind"] = "operation_approval", ["action"] = "approve", ["subject"] = "x" },
+        ["texts"] = new Dictionary<string, object?> { ["title"] = "T" }, ["permit"] = "{}", ["operationDigest"] = new byte[32],
+        ["seals"] = new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["seq"] = 0L } },
+        ["session"] = true, ["screen"] = true, ["nativeHook"] = true, ["deviceThreat"] = new DeviceThreatSignals(new[] { "com.example.tool" }, new[] { "com.example.ime" }),
     };
 
     // `screen` is a bool for collectSignalsSnapshot and the screen id for markScreen/unmarkScreen (plano 44).

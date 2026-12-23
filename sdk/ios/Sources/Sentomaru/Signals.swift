@@ -34,7 +34,8 @@ public struct SignalObservation: Sendable, Equatable {
     public let detail: [String: String]
 
     /// Capabilities whose catalog `version` is not 1.0.0 (`SignalsTests.testIdsVersionsAreTheCatalogs` keeps this equal to the
-    /// catalog): `screen_capture` 1.1.0 (catalog 1.15.0, Android scope `all`), `synthetic_input` 1.1.0 (D-27). `call_active`
+    /// catalog): `screen_capture` 1.1.0 (catalog 1.15.0, Android scope `all`; the iOS side sends the scope `marked` shape),
+    /// `synthetic_input` 1.1.0 (D-27, never sent by this SDK). `call_active`
     /// stays 1.0.0: catalog 1.22.0 declared `ios` for it and wrote this collector's `result=active` into its limitations
     /// without a capability version change (the 1.0.0 shape already allowed any fixed result code).
     static let capabilityVersions = ["screen_capture": "1.1.0", "synthetic_input": "1.1.0"]
@@ -55,8 +56,11 @@ public struct SignalObservation: Sendable, Equatable {
 public struct SignalsSnapshot: Sendable, Equatable {
     /// Catalog version the observations follow (the catalog JSON `version`). 1.7.0 declared `ios` in
     /// `supportedPlatforms` of the four capabilities this collector answers with a value (`SignalsTests`); 1.22.0 declared it
-    /// for `call_active` (``SignalsCollector/callActive()``, opt-in).
-    public static let catalogVersion = "1.24.0"
+    /// for `call_active` (``SignalsCollector/callActive()``, opt-in); 1.25.0 (w220-19) for `screen_capture` and
+    /// `native_hook_indicated`, and took it off `synthetic_input` (no iOS detector: outside a jailbreak no other app injects
+    /// touches on iOS); 1.26.0 (w221-6): `native_hook_indicated` gains `objc_swizzle` and reads the import tables for
+    /// `symbol_rebound`; `screen_capture` gains scope `ALL` (`captures_other`) on iOS.
+    public static let catalogVersion = "1.26.0"
     /// The server refuses the whole forwarded message for a longer header value (`message-format`).
     public static let maxHeaderLength = 4096
 
@@ -137,6 +141,10 @@ public struct SignalsEnvironment: Sendable {
     var bundleHasFile: @Sendable (String) -> Bool? = { _ in nil }
     /// iOS RASP (catalog 1.18.0): the app bundle's path, to tell its own images from foreign ones; nil when unknown.
     var bundlePath: @Sendable () -> String? = { nil }
+    /// w220-19 (catalog 1.25.0): the screenshot window since the previous read (the read clears it); nil without UIKit.
+    var screenCaptures: @Sendable () -> ScreenCaptureMonitor.Window? = { nil }
+    /// w220-19 (catalog 1.25.0): this process's memory for `native_hook_indicated`; nil where it cannot be read.
+    var nativeHookMemory: @Sendable () -> NativeHookMemory? = { nil }
 
     /// D-27: public UIKit facts only. `captured`: any screen reports `isCaptured` (screen recording, mirroring, AirPlay);
     /// `screenCount`: `UIScreen.screens.count` (more than one = an external display). No screen name, id or app.
@@ -154,7 +162,16 @@ public struct SignalsEnvironment: Sendable {
         }, screens: liveScreens, activeCall: liveActiveCall,
            dyldInsertSet: NativeInstrumentationProbe.liveDyldInsertSet, fridaPortOpen: NativeInstrumentationProbe.liveFridaPortOpen,
            mainImage: MachOInspector.liveMainImage, bundleHasFile: MachOInspector.liveBundleHasFile,
-           bundlePath: { Bundle.main.bundlePath })
+           bundlePath: { Bundle.main.bundlePath }, screenCaptures: liveScreenCaptures,
+           nativeHookMemory: { NativeHookMemory.live })
+
+    @Sendable static func liveScreenCaptures() -> ScreenCaptureMonitor.Window? {
+        #if canImport(UIKit) && os(iOS)
+        return SentomaruScreenShield.shared.captureMonitor.drain()
+        #else
+        return nil
+        #endif
+    }
 
     static var liveRuntime: Runtime {
         let info = ProcessInfo.processInfo
@@ -277,7 +294,8 @@ public struct SignalsCollector: Sendable {
     /// D-12c capabilities (catalog 1.5.0): `UNSUPPORTED` on iOS.
     public static let appIntegrityCapabilityIds = ["app_signer_mismatch", "installer_class", "code_integrity"]
     /// D-20/D-27 consultive screen capabilities (catalog 1.12.0), opt-in: `screen_shared` is read from `UIScreen`;
-    /// `screen_capture` is `UNSUPPORTED` (iOS gives no per-screen capture callback; a screenshot is reported after the fact).
+    /// `screen_capture` counts the screenshots with a marked screen in front (`ScreenCapture.swift`, catalog 1.25.0; it was
+    /// `UNSUPPORTED` before), and in scope `ALL` (catalog 1.26.0, opt-in) the others apart (`captures_other`).
     public static let screenCapabilityIds = ["screen_capture", "screen_shared"]
     /// F-08/D-24 consultive session capability, opt-in, the iOS side of the Android `SignalsCollector.sessionDetectors(...)`
     /// group: `call_active`, read from `CXCallObserver`; the catalog declares `ios` for it since 1.22.0 (``callActive()``).
@@ -290,6 +308,9 @@ public struct SignalsCollector: Sendable {
     public static let iosRaspCapabilityIds = ["jailbreak_artifacts", "dyld_injection"]
     /// #816 Fatia 2 (catalog 1.24.0) consultive capability, opt-in, iOS only (`BundleIntegrity.swift`).
     public static let bundleIntegrityCapabilityIds = ["bundle_integrity"]
+    /// w220-19 (catalog 1.25.0) consultive capability, opt-in, observe: the iOS indicators of `native_hook_indicated`
+    /// (`NativeHook.swift`).
+    public static let nativeHookCapabilityIds = ["native_hook_indicated"]
 
     /// Well-known jailbreak artifacts (rootful and rootless). Only their presence is reported, never which one.
     static let jailbreakPaths = [
@@ -334,7 +355,7 @@ public struct SignalsCollector: Sendable {
                          instrumentation: Bool = false, binaryIntegrity: Bool = false,
                          iosRasp: Bool = false, bundleIntegrity: SentomaruBundleIntegrity.Expected? = nil,
                          installerClass: Bool = false, appDebuggable: Bool = false,
-                         locationFlags: SentomaruLocationSourceFlags? = nil) -> SignalsSnapshot {
+                         locationFlags: SentomaruLocationSourceFlags? = nil, nativeHook: Bool = false) -> SignalsSnapshot {
         let collectedAt = now()
         var observations = defaultObservations()
         let at = now()
@@ -357,7 +378,7 @@ public struct SignalsCollector: Sendable {
             }
         }
         if screen {
-            observations.append(SignalObservation("screen_capture", .unsupported, at: now()))
+            observations.append(screenCapture())
             observations.append(screenShared())
         }
         if session {
@@ -382,6 +403,9 @@ public struct SignalsCollector: Sendable {
         }
         if appDebuggable && !rasp {
             observations.append(self.appDebuggable())
+        }
+        if nativeHook {
+            observations.append(nativeHookIndicated())
         }
         let elapsed = now().timeIntervalSince(collectedAt)
         let snapshot = SignalsSnapshot(catalogVersion: SignalsSnapshot.catalogVersion, collectedAt: collectedAt,

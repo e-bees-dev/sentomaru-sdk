@@ -1,7 +1,7 @@
 import Foundation
 
-/// An INFORMATIVE event about one signal the app itself collected (the iOS counterpart of the Android D-15a event, for the four
-/// iOS opt-in ids and the three baseline ids `root_indicated`, `debug_attached` and `emulator_detected`). Not a verdict: it says nothing about whether the app or the device is safe, and a process the attacker
+/// An INFORMATIVE event about one signal the app itself collected (the iOS counterpart of the Android D-15a event, for the five
+/// iOS opt-in RASP ids and the three baseline ids `root_indicated`, `debug_attached` and `emulator_detected`). Not a verdict: it says nothing about whether the app or the device is safe, and a process the attacker
 /// controls can suppress or invent it. The decision stays with the server.
 ///
 /// Every field is from a closed vocabulary: `type` and `reasonCodes` from `SentomaruSignalEvents.eventTypes` and
@@ -23,7 +23,7 @@ public struct SentomaruSignalEvent: Sendable, Equatable {
 /// state. No collection of its own, no thread or timer, nothing on disk and nothing sent anywhere. A handler runs on the queue
 /// it was registered with. There is deliberately no "is compromised", score or summary.
 public final class SentomaruSignalEvents: @unchecked Sendable {
-    /// The closed `type` per capability. Only the four iOS opt-in ids and the three baseline ids emit events.
+    /// The closed `type` per capability. Only the five iOS opt-in RASP ids and the three baseline ids emit events.
     public static let eventTypes: [String: String] = [
         "root_indicated": "root_indicated",
         "debug_attached": "debug_attached",
@@ -32,6 +32,7 @@ public final class SentomaruSignalEvents: @unchecked Sendable {
         "binary_integrity": "binary_integrity",
         "jailbreak_artifacts": "jailbreak_artifacts",
         "dyld_injection": "dyld_injection",
+        "native_hook_indicated": "native_hook", // the Android type (w220-19, catalog 1.25.0)
     ]
 
     /// The closed reason codes per capability: the fixed indicator codes of each detector, plus `partial`. Anything else in a
@@ -45,6 +46,7 @@ public final class SentomaruSignalEvents: @unchecked Sendable {
         "binary_integrity": ["signature_missing", "resources_missing", "decrypted_binary", "profile_embedded", "partial"],
         "jailbreak_artifacts": ["package_manager", "remote_shell", "rootful_path", "rootless_path", "sandbox_write", "partial"],
         "dyld_injection": ["insert_env", "hook_image", "foreign_image", "partial"],
+        "native_hook_indicated": ["inline_trampoline", "symbol_rebound", "objc_swizzle", "partial"],
     ]
 
     private struct Registration { let queue: DispatchQueue; let handler: @Sendable (SentomaruSignalEvent) -> Void }

@@ -31,13 +31,19 @@ public enum SentomaruDeviceSignals {
     public struct Selection: Sendable, Equatable {
         public let ids: [String]
 
-        /// A snapshot with the default signals and only the named optional ones.
-        public func snapshot(collector: SignalsCollector = SignalsCollector()) -> SignalsSnapshot {
+        /// A snapshot with the default signals and only the named optional ones. `bundleIntegrity` (w220-21, study policy v2) adds
+        /// `bundle_integrity` when the app passes the bundle id and team id it was built with: those values are compiled into the
+        /// app, so no `Info.plist` list can carry them, and without them the signal is not collected (nothing is guessed).
+        public func snapshot(collector: SignalsCollector = SignalsCollector(),
+                             bundleIntegrity: SentomaruBundleIntegrity.Expected? = nil) -> SignalsSnapshot {
             let full = collector.snapshot(instrumentation: ids.contains("native_instrumentation"),
                                           binaryIntegrity: ids.contains("binary_integrity"),
-                                          iosRasp: ids.contains("jailbreak_artifacts") || ids.contains("dyld_injection"))
+                                          iosRasp: ids.contains("jailbreak_artifacts") || ids.contains("dyld_injection"),
+                                          bundleIntegrity: bundleIntegrity)
             let optional = Set(SentomaruDeviceSignals.ids)
-            let observations = full.observations.filter { !optional.contains($0.capabilityId) || ids.contains($0.capabilityId) }
+            let observations = full.observations.filter {
+                $0.capabilityId == "bundle_integrity" || !optional.contains($0.capabilityId) || ids.contains($0.capabilityId)
+            }
             return SignalsSnapshot(catalogVersion: full.catalogVersion, collectedAt: full.collectedAt,
                                    durationMs: full.durationMs, observations: observations)
         }

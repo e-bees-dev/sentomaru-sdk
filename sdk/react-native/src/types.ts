@@ -77,10 +77,12 @@ export interface SnapshotOptions {
   expectedSignerDigests?: string[];
   /** Adds `location_mock` (Android) and `call_active` (Android and iOS). */
   session?: boolean;
-  /** Adds `screen_capture` and `screen_shared`; on iOS `screen_capture` is UNSUPPORTED. */
+  /** Adds `screen_capture` and `screen_shared`; on iOS `screen_capture` counts the screenshots taken with a screen marked by `markScreen` in front (w220-19). */
   screen?: boolean;
   /** Android only (plan 44): adds `a11y_risk`, `overlay`, `ime_untrusted`, `synthetic_input` and `known_malware`; the iOS core ignores it. */
   deviceThreat?: DeviceThreatOptions;
+  /** iOS only (w220-19, catalog 1.25.0): adds `native_hook_indicated` (`inline_trampoline`, `symbol_rebound`); opt-in, observe only, never a verdict. Android ignores it. */
+  nativeHook?: boolean;
 }
 
 /** The app's own package lists for the threat detectors; package names stay in the app, never in a `detail`. */
@@ -97,6 +99,102 @@ export type ReattestationOutcome =
 export interface SealedOptions {
   allowPlainFallback?: boolean;
   plainStringsKey?: string;
+}
+
+// #840 (w220-3a), `androidExtensions` of hybrid-bridge-v1: transaction signature and offline chain, on Android and (w221-4) iOS; the shapes are
+// the ones the Flutter plugin sends (a map of strings for the summary, closed error codes `Transaction:<CASE>` / `Offline:<CASE>`).
+
+/** The DICT key types of `pix_key_change` (contracts/api/operation-summary-v1.md); the SDK checks the format of `newKey` for the type. */
+export type PixKeyType = 'CPF' | 'CNPJ' | 'PHONE' | 'EMAIL' | 'EVP';
+
+/** The payment summary (`transaction-summary-v1`): has no `kind`. Fields are strings; the native SDK checks every format. */
+export interface PaymentSummary {
+  amount: string;
+  currency: string;
+  recipientName: string;
+  recipientKey: string;
+  recipientInstitution?: string;
+}
+
+/** `pix_key_change`: a summary without an amount (operation-summary-v1). The key is shown masked only for CPF and EVP, with a note. */
+export interface PixKeyChangeSummary {
+  kind: 'pix_key_change';
+  keyType: PixKeyType;
+  newKey: string;
+  /** The holder of the NEW key, as the DICT answers (not the user's own profile). */
+  holderName: string;
+  holderInstitution?: string;
+}
+
+/** `operation_approval`: a generic approval without an amount (operation-summary-v1). `action` is a code, `^[a-z][a-z0-9_]{0,63}$`. */
+export interface OperationApprovalSummary {
+  kind: 'operation_approval';
+  action: string;
+  subject: string;
+  reference?: string;
+  counterpartyName?: string;
+}
+
+/** What the person sees and the signature covers. Anything else is `Transaction:INVALID_SUMMARY` and nothing is shown. */
+export type DisplayedSummary = PaymentSummary | PixKeyChangeSummary | OperationApprovalSummary;
+
+/** Captions of the confirmation screen; absent = the SDK's Portuguese ones. Every value must be a non-empty string. */
+export interface ConfirmationTexts {
+  title?: string; amount?: string; recipient?: string; key?: string; institution?: string; confirm?: string; cancel?: string;
+  pixKeyTitle?: string; keyType?: string; newKey?: string; holder?: string; maskedKeyNote?: string;
+  approvalTitle?: string; action?: string; subject?: string; reference?: string; counterparty?: string;
+  /** Label by key type (`CPF`...); a label for an unknown type is ignored. */
+  keyTypeLabels?: Partial<Record<PixKeyType, string>>;
+  /** Label by `action` code. */
+  actionLabels?: Record<string, string>;
+}
+
+/** What `txSign` and `txConfirmAndSign` share: the person must authenticate; `biometricOnly` absent = strong biometric only. */
+export interface TransactionPromptOptions {
+  operationId: string;
+  /** The request body the signature covers; crosses the bridge as Base64. */
+  body: Uint8Array;
+  reason?: string;
+  cancelLabel?: string;
+  biometricOnly?: boolean;
+}
+
+export interface ConfirmAndSignOptions extends TransactionPromptOptions {
+  summary: DisplayedSummary;
+  texts?: ConfirmationTexts;
+}
+
+export interface TransactionKeyCreateOptions {
+  /** Android attests the key against it; iOS ignores it (`txKeyCreate` then replies the key's SPKI DER, not the Android body). */
+  challenge: EnrollmentChallenge;
+  /** Absent = true. */
+  biometricOnly?: boolean;
+  /** Absent = false. Android only (iOS ignores it). */
+  strongBox?: boolean;
+}
+
+/** One item of the offline chain, as `offlineSeal` replies and `offlineReconcileBody` takes it (binary fields base64url, no padding). */
+export interface OfflineSeal {
+  seq: number;
+  bootCount: number;
+  elapsedRealtimeNanos: number;
+  wallClockMillis: number;
+  operationDigest: string;
+  prevHash: string;
+  hash: string;
+  signature: string;
+}
+
+export interface OfflineSealOptions {
+  /** The text of the `201` of `offline-permits`, as received. */
+  permit: string;
+  /** SHA-256 of the operation, 32 bytes; crosses the bridge as Base64. */
+  operationDigest: Uint8Array;
+}
+
+export interface OfflineReconcileOptions {
+  permit: string;
+  seals: OfflineSeal[];
 }
 
 /** An error of the SDK or of the bridge, with the stable `code` of hybrid-bridge-v1 (rejected promise `code`). */

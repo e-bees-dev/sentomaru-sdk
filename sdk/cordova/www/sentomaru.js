@@ -5,6 +5,7 @@
 const exec = require('cordova/exec');
 const { createSentomaru, fromExec, SentomaruError } = require('./bridge');
 const signals = require('./signals');
+const location = require('./location');
 
 const sdk = createSentomaru(fromExec(exec), 'cordova');
 module.exports = sdk;
@@ -14,3 +15,7 @@ module.exports.buildSignalsHeader = signals.buildSignalsHeader;
 module.exports.mergeSignalsOptional = signals.mergeSignalsOptional;
 module.exports.signalsHeader = (options) => signals.signalsHeader(sdk, options);
 module.exports.signRequestWithSignals = (request, options) => signals.signRequestWithSignals(sdk, request, options);
+module.exports.LOCATION_HEADER_NAME = location.LOCATION_HEADER_NAME;
+module.exports.encodeLocationHeader = location.encodeLocationHeader;
+module.exports.locationHeaderFor = location.locationHeaderFor;
+module.exports.mergeLocationOptional = location.mergeLocationOptional;

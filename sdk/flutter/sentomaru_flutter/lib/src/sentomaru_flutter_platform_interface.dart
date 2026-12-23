@@ -79,7 +79,7 @@ abstract class SentomaruFlutterPlatform extends PlatformInterface {
 
   /// D-05e: the signals snapshot in the wire format; [rasp] adds the D-05 capabilities (catalog 1.3.0). D-12e:
   /// [appIntegrity] adds the three of the catalog 1.5.0.
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat}) {
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat, bool nativeHook = false}) {
     throw UnimplementedError('collectSignalsSnapshot() has not been implemented.');
   }
 

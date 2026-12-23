@@ -31,7 +31,7 @@ final class ResolveRejectTests: XCTestCase {
     }
 
     func testNotImplementedRejectsAsUnimplementedWithNoMessage() async {
-        let result = await call("sealedLoad")
+        let result = await call("scaffoldInfo")
         XCTAssertEqual(result, .rejected(code: SentomaruHybridBridge.unimplemented, message: nil))
     }
 }

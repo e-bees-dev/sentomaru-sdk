@@ -1,4 +1,17 @@
-## Não lançado
+## 1.0.0-rc.5 (pré-release, preparada em 23/12/2026; não publicada)
+
+Candidata: **não vai a cliente externo**. Os itens abaixo mudaram desde a `1.0.0-rc.4` publicada (20/12/2026); o que não diz o contrário não foi provado em aparelho físico.
+
+- w228 (só Android, nada publicado, versão sem mudança): `refreshMalwareList` num app inicializado com o ambiente `prd` passa a usar os pinos embutidos de `prod`. Antes respondia `configuration` e o `known_malware` nunca tinha lista. Uma tentativa gravada no futuro (relógio adiantado) não trava mais a busca. A mudança está no `MalwareListRefresh` do SDK Android.
+- w226-25 (iOS): `deviceThreat` que não é mapa é `ConfigurationError`, como no Android; mesmo vetor das pontes iOS. Nada publicado.
+- w225-3 (iOS): o manifesto de privacidade do pod declara `UserDefaults` (`CA92.1`), a única API de motivo obrigatório que o SDK usa; `reattest` respeita o `Retry-After` do servidor sem nova requisição. Nada publicado.
+- Plano 44, F1.6 (w225-9, só iOS, nada publicado): `collectSignalsSnapshot(deviceThreat: …)` passa a devolver no iOS `a11y_risk`, `overlay`, `ime_untrusted`, `synthetic_input` e `known_malware` como `UNSUPPORTED` (antes não vinha observação). As listas do app não vão ao iOS. O iOS não permite detectar esses sinais; a resposta nunca é "limpo". Nada em aparelho.
+
+- w220-3a2 (aditivo, só iOS, nada publicado): `reattestationDue`, `reattestIfDue` e `reattest` vão ao lado nativo no iOS (App Attest, `reattestation-v1` 1.1) em vez de responder `ReattestationUnsupported`; `ReattestationUnsupported` fica para o que não é Android nem iOS. `strongBox` é ignorado no iOS; sem espera local (o servidor responde `notNow`); `initialize` precisa das rotas da `SentomaruConfig.reattestation`, como no Android. `collectSignalsSnapshot(nativeHook: true)` pede `native_hook_indicated` no iOS (w220-19) e `screen: true` mede `screen_capture` depois de `markScreen`. Provado em teste de host (Dart e um harness SwiftPM sobre as fontes do pod); o `RunnerTests` do Xcode não rodou.
+
+- #833 (aditivo, nada publicado): `confirmAndSign` recebe `SentomaruDisplayedSummary`, base selada de `SentomaruTransactionSummary` (inalterado), `SentomaruPixKeyChangeSummary` e `SentomaruOperationApprovalSummary`; `SentomaruPixKeyType`; `SentomaruConfirmationTexts` ganha os rótulos dos perfis (`keyTypeLabels`, `actionLabels` e os demais); `SentomaruTransactionKeyStatus.summaryKinds`. As pontes Android e iOS leem o `kind` do mapa e recusam um `kind` desconhecido com `Transaction:INVALID_SUMMARY`. Testes Dart e da porta Android; o `RunnerTests` (iOS) foi escrito e não rodou nesta máquina.
+
+- #816 (aditivo, nada publicado): `AppIntegritySignals(expectedIosBundleId:, expectedIosTeamId:)` passa a referência de `bundle_integrity` ao iOS (`SentomaruBundleIntegrity.Expected`, canal `expectedBundleId`/`expectedTeamId`, só com `rasp: true`). Antes a ponte chamava a checagem sem referência, e um app reassinado com pacote coerente passava sem indício. Bundle id fora de `[A-Za-z0-9.-]{1,155}` ou team id fora de `[A-Z0-9]{10}` é `configurationError` (Dart) ou `InvalidRequest:PARAMS` (ponte). Só teste de host (Dart) e teste de unidade Swift escrito; o `RunnerTests` não rodou nesta máquina. Nada em iPhone. O valor é declarado pelo app e evadível por quem reempacota.
 
 ## 1.0.0-rc.4 (pré-release, 20/12/2026)
 

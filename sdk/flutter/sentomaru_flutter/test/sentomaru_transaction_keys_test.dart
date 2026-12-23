@@ -226,6 +226,15 @@ void main() {
       expect(status.signatureVersionsDeclared, isFalse);
       expect(status.signatureVersions, ['v1']);
       expect(status.acceptsPluginSignatures, isFalse);
+      expect(status.summaryKinds, isEmpty);
+    });
+
+    test('#833: a v3 server lists the summary profiles without an amount', () async {
+      final k = await keys([
+        (200, '{"enrolled":true,"signatureVersions":["v1","v2","v3"],"summaryKinds":["pix_key_change","operation_approval"]}', const {})
+      ]);
+      final status = await k.status();
+      expect(status.summaryKinds, ['pix_key_change', 'operation_approval']);
     });
 
     test('with v2 listed the plugin signatures are accepted', () async {

@@ -133,6 +133,20 @@ android {
     }
 }
 
+// w228 (w226-6): the bridges' pinning classes of sdk/hybrid-core (OkHttp pins, WebView glue), compiled into the androidTest APK only,
+// for PinningEmulatorInstrumentedTest. Only these three files: they need OkHttp and org.json, which the app already has, so no new
+// dependency and no lockfile change. The bridges ship the same files (a copy or a source dir of sdk/hybrid-core).
+val w228HybridPins = layout.buildDirectory.dir("generated/w228HybridPins/kotlin")
+val syncW228HybridPins = tasks.register<Sync>("syncW228HybridPins") {
+    from(rootDir.resolve("../hybrid-core/src/main/kotlin")) {
+        include(listOf("SentomaruNetworkPins.kt", "SentomaruWebViewPins.kt", "SentomaruWebViewPinning.kt")
+            .map { "br/com/ebees/sentomaru/hybrid/$it" })
+    }
+    into(w228HybridPins)
+}
+android.sourceSets.getByName("androidTest").kotlin.directories.add(w228HybridPins.get().asFile.path)
+tasks.named("preBuild") { dependsOn(syncW228HybridPins) }
+
 dependencies {
     implementation(project(":sdk"))
     // D-05c measures the opted-in RASP set, root-manager <queries> included.

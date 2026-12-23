@@ -38,6 +38,9 @@ export type SentomaruFetchOptions = {
 
 export declare function createSentomaruFetch(options: SentomaruFetchOptions): (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+/** 1.1.0: `(url, formDataOrFile, init?) => Response`; a FormData is POSTed and a Blob/File PUT, both signed over the bytes sent. */
+export declare function createSentomaruUpload(options: SentomaruFetchOptions): (url: RequestInfo | URL, body: FormData | Blob, init?: RequestInit) => Promise<Response>;
+
 /** The parts of Angular's HttpRequest the interceptor uses. */
 export interface AngularRequestLike {
   readonly method: string;

@@ -20,7 +20,7 @@ class SignalCapability {
 /// `signals_snapshot_test.dart` compares it with the JSON, so a catalog change fails `flutter test` until this follows.
 abstract final class SentomaruSignalsCatalog {
   /// Catalog `version`; sent as the snapshot `catalogVersion`.
-  static const version = '1.24.0';
+  static const version = '1.26.0';
 
   static const capabilities = <SignalCapability>[
     SignalCapability('debug_attached', '1.0.0', 'client_observed'),
@@ -140,17 +140,37 @@ abstract final class SentomaruSignalsCatalog {
 /// whole rotation lineage; with Play App Signing, Google's certificate), 64 hex digits with or without `:` (keytool
 /// form), any case. Empty = `UNKNOWN` `no_reference`. Anything else is refused before the native call
 /// ([SentomaruErrorCode.configurationError]); no digest of the device ever goes in a `detail`.
+///
+/// iOS (#816 follow-up): [expectedIosBundleId] and [expectedIosTeamId] are the values the app compiles in for the
+/// `bundle_integrity` capability (`SentomaruBundleIntegrity.Expected`), read only with `rasp: true` and only on iOS
+/// (the digests are Android only). Without them the iOS check runs with no reference: a re-signed app whose bundle is
+/// internally coherent passes without an indicator (`team_id_mismatch`/`bundle_id_mismatch` need the expected value).
+/// Bundle id: 1 to 155 of `[A-Za-z0-9.-]`; team id: 10 of `[A-Z0-9]`; anything else is refused before the native call
+/// ([SentomaruErrorCode.configurationError]). Declared by the app and evadable like the digests.
 class AppIntegritySignals {
   final List<String> expectedSignerDigests;
+  final String? expectedIosBundleId;
+  final String? expectedIosTeamId;
 
-  AppIntegritySignals({required List<String> expectedSignerDigests})
+  AppIntegritySignals({required List<String> expectedSignerDigests, this.expectedIosBundleId, this.expectedIosTeamId})
       : expectedSignerDigests = List.unmodifiable(expectedSignerDigests);
 
   static final _sha256 = RegExp(r'^[0-9a-f]{64}$');
+  static final _bundleId = RegExp(r'^[A-Za-z0-9.\-]{1,155}$');
+  static final _teamId = RegExp(r'^[A-Z0-9]{10}$');
 
   /// Throws [SentomaruException] `configurationError` when a digest is not a SHA-256 (the SDK's normalization:
   /// `:` removed, lower case, 64 hex digits).
   void validate() {
+    final bundleId = expectedIosBundleId;
+    if (bundleId != null && !_bundleId.hasMatch(bundleId)) {
+      throw const SentomaruException(
+          SentomaruErrorCode.configurationError, 'expectedIosBundleId is not a bundle identifier');
+    }
+    final teamId = expectedIosTeamId;
+    if (teamId != null && !_teamId.hasMatch(teamId)) {
+      throw const SentomaruException(SentomaruErrorCode.configurationError, 'expectedIosTeamId is not a team id');
+    }
     for (final d in expectedSignerDigests) {
       if (!_sha256.hasMatch(d.replaceAll(':', '').toLowerCase())) {
         throw const SentomaruException(

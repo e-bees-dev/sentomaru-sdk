@@ -98,7 +98,7 @@ class TransactionSummary @JvmOverloads constructor(
             return normalized
         }
 
-        private fun pair(key: String, value: String) =
+        internal fun pair(key: String, value: String) =
             "\"" + key + "\":\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
     }
 }

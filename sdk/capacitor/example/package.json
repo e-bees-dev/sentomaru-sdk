@@ -1,6 +1,6 @@
 {
   "name": "sentomaru-capacitor-example",
-  "version": "1.0.0-rc.4",
+  "version": "1.0.0-rc.5",
   "private": true,
   "description": "Laboratorio de eventos do Sentomaru no Capacitor (app br.com.ebees.sentomaru.lab). Not published; not a product.",
   "type": "module",
@@ -27,6 +27,7 @@
     "node": ">=22"
   },
   "overrides": {
+    "plist": "5.0.1",
     "tar": "^8.0.2"
   }
 }

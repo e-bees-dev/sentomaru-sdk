@@ -22,6 +22,10 @@ const sample = {
   expectedSignerDigests: ['a'.repeat(64)], allowPlainFallback: false, plainStringsKey: 'k', key: 'asset',
   session: true, screen: true, deviceThreat: { riskyAccessibilityPackages: ['com.example.tool'], knownInputMethodPackages: ['com.example.ime'] },
   secure: false, json: '{}', publicKey: new Uint8Array([0, 255, 16]),
+  // #840 androidExtensions
+  biometricOnly: true, operationId: 'op-0123456789abcdef', reason: 'Pagar', cancelLabel: 'Voltar',
+  summary: { amount: '12.34', currency: 'BRL', recipientName: 'Favorecido', recipientKey: 'lab@exemplo.invalid' }, texts: { confirm: 'Confirm' },
+  permit: '{"permitId":"p"}', operationDigest: new Uint8Array(32), seals: [],
 };
 
 function invoke(sdk, name, args) {
@@ -36,13 +40,17 @@ function invoke(sdk, name, args) {
   }
 }
 
-test('the facade has exactly the methods of the contract', () => {
-  assert.deepEqual(Object.keys(fake().sdk).sort(), contract.methods.map((m) => m.name).sort());
+// #840: `methods` plus the Android-only `androidExtensions` (transaction signature and offline chain).
+const allMethods = [...contract.methods, ...contract.androidExtensions];
+const BYTES_REPLY = ['sealedLoad', 'txKeyCreate', 'offlineReconcileBody'];
+
+test('the facade has exactly the methods of the contract and its Android extensions', () => {
+  assert.deepEqual(Object.keys(fake().sdk).sort(), allMethods.map((m) => m.name).sort());
 });
 
 test('each method calls the native entry with its own name and exactly the contract arguments', async () => {
-  for (const m of contract.methods) {
-    const { calls, sdk } = fake(m.name === 'sealedLoad' ? 'AQID' : null);
+  for (const m of allMethods) {
+    const { calls, sdk } = fake(BYTES_REPLY.includes(m.name) ? 'AQID' : null);
     await invoke(sdk, m.name, m.args);
     assert.equal(calls.length, 1, m.name);
     assert.equal(calls[0].method, m.name);
@@ -52,10 +60,10 @@ test('each method calls the native entry with its own name and exactly the contr
 
 test('same native calls and results as the Capacitor facade, for every method', async () => {
   const { createSentomaru: capacitor } = await import('../../capacitor/src/bridge.ts');
-  for (const m of contract.methods) {
+  for (const m of allMethods) {
     const record = async (make) => {
       const calls = [];
-      const sdk = make({ call: async (method, args) => { calls.push({ method, args }); return m.name === 'sealedLoad' ? 'AP8Q' : 'r'; } });
+      const sdk = make({ call: async (method, args) => { calls.push({ method, args }); return BYTES_REPLY.includes(m.name) ? 'AP8Q' : 'r'; } });
       const result = await invoke(sdk, m.name, m.args);
       return { calls: JSON.parse(JSON.stringify(calls)), result: result instanceof Uint8Array ? [...result] : result };
     };
@@ -136,10 +144,17 @@ test('collectSignalsSnapshot forwards session, screen and deviceThreat unchanged
   await sdk.collectSignalsSnapshot({ rasp: true, session: true, screen: true, deviceThreat });
   assert.deepEqual(calls[0], {
     method: 'collectSignalsSnapshot',
-    args: { rasp: true, expectedSignerDigests: undefined, session: true, screen: true, deviceThreat },
+    args: { rasp: true, expectedSignerDigests: undefined, session: true, screen: true, deviceThreat, nativeHook: undefined },
   });
   await sdk.collectSignalsSnapshot();
-  assert.deepEqual(calls[1].args, { rasp: undefined, expectedSignerDigests: undefined, session: undefined, screen: undefined, deviceThreat: undefined });
+  assert.deepEqual(calls[1].args, { rasp: undefined, expectedSignerDigests: undefined, session: undefined, screen: undefined, deviceThreat: undefined, nativeHook: undefined });
+});
+
+// w220-19: `nativeHook` (iOS, catalog 1.25.0) is forwarded as given; the facade adds no default.
+test('collectSignalsSnapshot forwards nativeHook unchanged', async () => {
+  const { calls, sdk } = fake({ collectedAt: '2026-12-21T00:00:00.000Z', durationMs: 1, observations: [] });
+  await sdk.collectSignalsSnapshot({ nativeHook: true });
+  assert.equal(calls[0].args.nativeHook, true);
 });
 
 // Plano 44: screen marks and the signed malware list, as the native core decodes them (the key crosses as canonical Base64).

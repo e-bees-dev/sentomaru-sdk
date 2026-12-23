@@ -9,7 +9,7 @@
     <RootNamespace>Sentomaru.Hybrid.Maui</RootNamespace>
     <!-- Release version of the .NET/MAUI SDK (CHANGELOG.md of sdk/dotnet). IsPackable stays false: only the release workflow
          (sdk-wrappers-release.yml, tools/devsecops/sdk_wrapper_release.py) packs it, with -p:IsPackable=true. -->
-    <Version>1.0.0-rc.3</Version>
+    <Version>1.0.0-rc.5</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Sentomaru.Hybrid/Sentomaru.Hybrid.csproj" />

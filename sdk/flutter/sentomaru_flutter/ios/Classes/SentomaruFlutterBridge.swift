@@ -50,10 +50,20 @@ struct BridgeReply: @unchecked Sendable, Equatable {
 /// - `reenrollmentReason`: always nil (D-04b has no iOS equivalent: an App Attest attestation names no app version).
 /// - `collectSignals` (D-10e): the six catalog 1.0.0 observations of the SDK's `SignalsCollector` (Android map format:
 ///   state in lower case, `observedAt` ISO-8601, detail in `data`). `collectSignalsSnapshot` (D-10e): the snapshot map of
-///   Android (`collectedAt`, `durationMs`, `observations`); `rasp` and `expectedSignerDigests` only add the D-05 and D-12c
-///   ids as `unsupported` (no iOS check exists; the digests are never read here). Both run off the main thread and off
-///   the serial queue (they touch no client state, as the Android collectors need no `initialize`). Reattestation is
-///   answered in Dart before the channel on iOS, so it is not implemented.
+///   Android (`collectedAt`, `durationMs`, `observations`); `rasp` adds the D-05 ids as `unsupported` where no iOS check
+///   exists and collects the iOS ones (`native_instrumentation`, `binary_integrity`, `jailbreak_artifacts`, `dyld_injection`,
+///   `bundle_integrity`, #816); `expectedSignerDigests` adds the D-12c ids as `unsupported` and its digests are never read
+///   here. `expectedBundleId`/`expectedTeamId` (optional strings, only read with `rasp`) are the reference of
+///   `bundle_integrity` (`SentomaruBundleIntegrity.Expected`); a malformed one is `InvalidRequest:PARAMS`. Both run off the main thread and off
+///   the serial queue (they touch no client state, as the Android collectors need no `initialize`). Optional `nativeHook`
+///   (bool, absent = false, w220-19) adds `native_hook_indicated`. Optional
+///   `deviceThreat` (a map, plan 44 F1.6) adds the five Android device-threat ids as `unsupported`; its content is not read.
+/// - `reattestationDue`/`reattestIfDue`/`reattest` (w220-18, contract `reattestation-v1` 1.1, App Attest assertion): `initialize`
+///   reads the optional `reattestationChallengeUrl`/`reattestationSubmitUrl`/`reattestationMinIntervalSeconds` as Android does
+///   (both URLs or none, `https`, host inside `allowedHosts`, positive integer interval, else `ConfigurationError`). The two
+///   calls are one flow (`SentomaruClient.reattest`; no local interval on iOS, the server answers `notNow`), `strongBox` is
+///   ignored, `reattestationDue` is true once routes were given; without routes `InvalidRequest:PARAMS`. The reply is
+///   Android's `reattestationReply` shape.
 /// - `sealedConfigure`/`sealedLoad`/`sealedString` (#753, w205): the SDK's `SentomaruSealed.Reader` over what
 ///   `sentomaru seal-ios --flutter` wrote into the app bundle (`assets/sentomaru/sealed/`, bound to `CFBundleIdentifier`
 ///   and the integer `CFBundleVersion`). The canonical path of a `pubspec.yaml` key is `assets/flutter_assets/<key>`, as on
@@ -74,6 +84,15 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
         let client: SentomaruClient
         let enroll: SentomaruClient.EnrollmentSend
         let renew: SentomaruClient.RenewalSend
+        /// w220-18: forwards one signed reattestation message (nil = none; the calls answer `InvalidRequest:PARAMS`).
+        var reattest: SentomaruClient.ReattestationSend? = nil
+    }
+
+    /// w220-18: the consumer's reattestation routes of the `initialize` that built the client (nil = none given).
+    struct Reattestation: Sendable, Equatable {
+        let challengeUrl: String
+        let submitUrl: String
+        let minIntervalSeconds: Int?
     }
 
     typealias Factory = @Sendable (SentomaruConfig) throws -> Native
@@ -83,6 +102,8 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
     static let configurationError = "ConfigurationError"
     static let channelError = "ChannelError"
     static let renewalBackoff = "RenewalBackoff"
+    /// The code of a reattestation call on an `initialize` that gave no routes (Android `NOT_CONFIGURED`).
+    static let notConfigured = "InvalidRequest:PARAMS"
     static let scaffold = "sentomaru_flutter:0.0.1"
     /// The messages of the Android plugin for its own codes (`SentomaruFlutterPlugin.kt`).
     static let messages: [String: String] = [
@@ -95,11 +116,11 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
     static let live: Factory = { config in
         let client = try SentomaruClient.live(config: config)
         let transport = SentomaruTransport(config: config)
-        return Native(client: client, enroll: transport.enroll, renew: transport.renew)
+        return Native(client: client, enroll: transport.enroll, renew: transport.renew, reattest: transport.reattest)
     }
 
     /// Production confirmation screen (Plan 44 F4): resolves the top-most view controller on the main actor.
-    static let liveConfirmation: @Sendable (ConfirmationTexts) async -> TransactionConfirming? = { texts in
+    static let liveConfirmation: @Sendable (ConfirmationTexts) async -> ConfirmationScreenPort? = { texts in
         #if canImport(UIKit)
         await MainActor.run {
             guard let top = SentomaruFlutterBridge.topViewController() else { return nil }
@@ -129,12 +150,13 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
 
     private let factory: Factory
     private let transactionKeys: @Sendable () -> TransactionKeys
-    private let transactionConfirmation: @Sendable (ConfirmationTexts) async -> TransactionConfirming?
+    private let transactionConfirmation: @Sendable (ConfirmationTexts) async -> ConfirmationScreenPort?
     private let signals: SignalsCollector
     /// D-15c (iOS): the signal events of the EventChannel; nothing is built while Dart does not listen.
     let eventHub = SignalEventsHub()
     private let lock = NSLock()
     private var current: Native?
+    private var routes: Reattestation?
     private var detached = false
     /// The tail of the serial queue: each operation waits for the previous one to finish (see the class comment).
     private var tail: Task<Void, Never>?
@@ -145,7 +167,7 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
 
     init(factory: @escaping Factory = SentomaruFlutterBridge.live, signals: SignalsCollector = SignalsCollector(),
          transactionKeys: @escaping @Sendable () -> TransactionKeys = { SecureEnclaveTransactionKeys() },
-         transactionConfirmation: @escaping @Sendable (ConfirmationTexts) async -> TransactionConfirming? = SentomaruFlutterBridge.liveConfirmation,
+         transactionConfirmation: @escaping @Sendable (ConfirmationTexts) async -> ConfirmationScreenPort? = SentomaruFlutterBridge.liveConfirmation,
          sealedBundle: Bundle = .main) {
         self.sealedBundle = sealedBundle
         self.transactionKeys = transactionKeys
@@ -172,11 +194,14 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
         SentomaruScreenShield.shared.reset()
     }
 
-    private func keep(_ built: Native) {
+    private func keep(_ built: Native, routes: Reattestation?) {
         lock.lock(); defer { lock.unlock() }
         guard !detached else { return } // an initialize that ends after the detach keeps nothing
         current = built
+        self.routes = routes
     }
+
+    private var currentRoutes: Reattestation? { lock.lock(); defer { lock.unlock() }; return routes }
 
     /// Tests only: whether an `initialize` result is kept.
     var isInitializedForTesting: Bool { native != nil }
@@ -253,9 +278,20 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
             let signals = collector()
             guard let rasp = Self.flag(args["rasp"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
             let appIntegrity = !(args["expectedSignerDigests"] == nil || args["expectedSignerDigests"] is NSNull)
+            guard let expected = Self.bundleExpected(args) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
             guard let screen = Self.flag(args["screen"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
             // F-08 parity: `session` adds `call_active` (CXCallObserver, catalog 1.22.0); absent = false.
             guard let session = Self.flag(args["session"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
+            // w220-19 (catalog 1.25.0): optional `nativeHook` (absent = false) adds `native_hook_indicated`, opt-in and observe only.
+            guard let nativeHook = Self.flag(args["nativeHook"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
+            // Plan 44, F1.6: asking for the device-threat group is answered "not available", never with silence or "clean".
+            // Only the presence of the map is read (Dart sends it empty: no package name crosses to iOS).
+            let deviceThreat: Bool
+            switch args["deviceThreat"] {
+            case nil, is NSNull: deviceThreat = false
+            case is [AnyHashable: Any]: deviceThreat = true
+            default: return send(.failure(Self.configurationError)) // as on Android
+            }
             if screen {
                 // D-27: `UIScreen` is read on the main thread only (off it the two screen ids are UNKNOWN/partial). The
                 // collection has a 135 ms deadline, so the main thread is held that long at most.
@@ -263,14 +299,14 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                     send(.success(Self.snapshotReply(signals.snapshot(
                         rasp: rasp, appIntegrity: appIntegrity, screen: true, session: session,
                         instrumentation: rasp, binaryIntegrity: rasp, iosRasp: rasp,
-                        bundleIntegrity: rasp ? .init() : nil))))
+                        bundleIntegrity: rasp ? expected : nil, nativeHook: nativeHook), deviceThreat: deviceThreat)))
                 }
             } else {
                 collect(send) {
                     .success(Self.snapshotReply(signals.snapshot(
                         rasp: rasp, appIntegrity: appIntegrity, session: session,
                         instrumentation: rasp, binaryIntegrity: rasp, iosRasp: rasp,
-                        bundleIntegrity: rasp ? .init() : nil)))
+                        bundleIntegrity: rasp ? expected : nil, nativeHook: nativeHook), deviceThreat: deviceThreat))
                 }
             }
         case "txKeyCreate", "txKeyCommit", "txKeyAbort", "txSign", "txConfirmAndSign", "txIsEnrolled", "txDiscard":
@@ -301,6 +337,21 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                 SentomaruScreenShield.shared.unmarkScreen(screen)
             }
             send(.success(nil))
+        case "reattestationDue":
+            // w220-18: the iOS SDK keeps no local interval (the server's interval and ceiling answer `notNow`), so with routes
+            // given this is always true; without them `InvalidRequest:PARAMS` (Android `NOT_CONFIGURED`).
+            run(send) { [weak self] in
+                guard let self, !self.isDetached, self.native != nil else { return .failure(Self.notInitialized) }
+                guard self.currentRoutes != nil else { return .failure(Self.notConfigured) }
+                return .success(true)
+            }
+        case "reattestIfDue", "reattest":
+            // The same flow for both on iOS (no local interval to ignore); `strongBox` is Android only and ignored.
+            withClient(send) { [weak self] native in
+                guard let routes = self?.currentRoutes, let forward = native.reattest else { return .failure(Self.notConfigured) }
+                let outcome = try await native.client.reattest(challengeUrl: routes.challengeUrl, submitUrl: routes.submitUrl, send: forward)
+                return .success(Self.reattestationReply(outcome))
+            }
         case "sealedConfigure", "sealedLoad", "sealedString":
             sealed(method, args, send)
         default:
@@ -403,13 +454,16 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                     guard let confirmation = await makeConfirmation(request.texts) else {
                         throw TransactionError.unavailable
                     }
-                    return .success(try await signer.confirmAndSign(
-                        operationId: request.operationId,
-                        body: request.body,
-                        summary: request.summary,
-                        confirmation: confirmation,
-                        reason: request.reason
-                    ))
+                    switch request.summary {
+                    case .payment(let summary):
+                        return .success(try await signer.confirmAndSign(
+                            operationId: request.operationId, body: request.body, summary: summary,
+                            confirmation: confirmation, reason: request.reason))
+                    case .operation(let summary):
+                        return .success(try await signer.confirmAndSign(
+                            operationId: request.operationId, body: request.body, summary: summary,
+                            confirmation: confirmation, reason: request.reason))
+                    }
                 default:
                     guard let operationId, let body else { throw SentomaruError.invalidRequest(.PARAMS) }
                     return .success(try await signer.sign(operationId: operationId, body: body, reason: reason))
@@ -420,10 +474,19 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
         }
     }
 
+    /// The confirmation screen of `txConfirmAndSign`: it shows the payment summary and, from #833, the profiles without an amount.
+    typealias ConfirmationScreenPort = TransactionConfirming & OperationSummaryConfirming
+
+    /// The summary Dart sent: the payment one (no `kind`) or a profile without an amount (#833, `kind` first).
+    enum ShownSummary: Sendable {
+        case payment(TransactionSummary)
+        case operation(OperationSummary)
+    }
+
     struct ConfirmAndSignArguments: Sendable {
         let operationId: String
         let body: Data
-        let summary: TransactionSummary
+        let summary: ShownSummary
         let texts: ConfirmationTexts
         let reason: String
     }
@@ -432,33 +495,69 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
     static func confirmAndSignArguments(_ args: [String: Any]) throws -> ConfirmAndSignArguments {
         guard let operationId = args["operationId"] as? String,
               let body = args["body"] as? Data,
-              let summaryMap = args["summary"] as? [String: Any],
-              let amount = summaryMap["amount"] as? String,
-              let currency = summaryMap["currency"] as? String,
-              let recipientName = summaryMap["recipientName"] as? String,
-              let recipientKey = summaryMap["recipientKey"] as? String
+              let summaryMap = args["summary"] as? [String: Any]
         else { throw SentomaruError.invalidRequest(.PARAMS) }
 
-        let recipientInstitution: String?
-        switch summaryMap["recipientInstitution"] {
-        case nil, is NSNull: recipientInstitution = nil
-        case let value as String: recipientInstitution = value
-        default: throw SentomaruError.invalidRequest(.PARAMS)
+        func required(_ key: String) throws -> String {
+            guard let value = summaryMap[key] as? String else { throw SentomaruError.invalidRequest(.PARAMS) }
+            return value
+        }
+        func optional(_ key: String) throws -> String? {
+            switch summaryMap[key] {
+            case nil, is NSNull: return nil
+            case let value as String: return value
+            default: throw SentomaruError.invalidRequest(.PARAMS)
+            }
         }
 
-        let summary = TransactionSummary(
-            amount: amount,
-            currency: currency,
-            recipientName: recipientName,
-            recipientKey: recipientKey,
-            recipientInstitution: recipientInstitution
-        )
+        let summary: ShownSummary
+        switch summaryMap["kind"] {
+        case nil, is NSNull:
+            summary = .payment(TransactionSummary(
+                amount: try required("amount"),
+                currency: try required("currency"),
+                recipientName: try required("recipientName"),
+                recipientKey: try required("recipientKey"),
+                recipientInstitution: try optional("recipientInstitution")
+            ))
+        case OperationSummary.pixKeyChangeKind as String:
+            let rawType = try required("keyType"), newKey = try required("newKey"), holderName = try required("holderName")
+            let holderInstitution = try optional("holderInstitution")
+            // A key type outside the DICT names is a summary out of its format (nothing shown), like a bad key.
+            guard let keyType = PixKeyType(rawValue: rawType) else { throw TransactionError.invalidSummary }
+            summary = .operation(.pixKeyChange(PixKeyChangeSummary(keyType: keyType, newKey: newKey, holderName: holderName,
+                                                                   holderInstitution: holderInstitution)))
+        case OperationSummary.operationApprovalKind as String:
+            summary = .operation(.operationApproval(OperationApprovalSummary(
+                action: try required("action"), subject: try required("subject"),
+                reference: try optional("reference"), counterpartyName: try optional("counterpartyName"))))
+        case is String:
+            throw TransactionError.invalidSummary
+        default:
+            throw SentomaruError.invalidRequest(.PARAMS)
+        }
 
         var texts = ConfirmationTexts()
         switch args["texts"] {
         case nil, is NSNull: break
         case let rawTexts as [String: Any]:
             for (key, rawValue) in rawTexts {
+                if key == "keyTypeLabels" || key == "actionLabels" {
+                    guard let labels = rawValue as? [String: Any] else { throw SentomaruError.invalidRequest(.PARAMS) }
+                    var copy: [String: String] = [:]
+                    for (code, rawLabel) in labels {
+                        guard let label = rawLabel as? String, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        else { throw SentomaruError.invalidRequest(.PARAMS) }
+                        copy[code] = label
+                    }
+                    if key == "actionLabels" {
+                        texts.actionLabels = copy
+                    } else {
+                        // A label replaces only its own type's default; one for an unknown type is ignored.
+                        for (code, label) in copy { if let type = PixKeyType(rawValue: code) { texts.keyTypeLabels[type] = label } }
+                    }
+                    continue
+                }
                 guard let value = rawValue as? String,
                       !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 else { throw SentomaruError.invalidRequest(.PARAMS) }
@@ -471,6 +570,16 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                 case "confirm": texts.confirm = value
                 case "cancel": texts.cancel = value
                 case "captured": texts.captured = value
+                case "pixKeyTitle": texts.pixKeyTitle = value
+                case "keyType": texts.keyType = value
+                case "newKey": texts.newKey = value
+                case "holder": texts.holder = value
+                case "maskedKeyNote": texts.maskedKeyNote = value
+                case "approvalTitle": texts.approvalTitle = value
+                case "action": texts.action = value
+                case "subject": texts.subject = value
+                case "reference": texts.reference = value
+                case "counterparty": texts.counterparty = value
                 default: throw SentomaruError.invalidRequest(.PARAMS)
                 }
             }
@@ -569,6 +678,8 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
     private func initialize(_ args: [String: Any], _ send: @escaping Reply) {
         let config: SentomaruConfig
         do { config = try Self.config(args) } catch { return send(.failure(Self.configurationError)) }
+        let reattestation: Reattestation?
+        do { reattestation = try Self.reattestation(args, hosts: config.allowedHosts) } catch { return send(.failure(Self.configurationError)) }
         let factory = self.factory
         run(send) { [weak self] in
             let built: Native
@@ -576,7 +687,7 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                 return .failure(Self.channelError, message: "Native initialize failed")
             }
             guard let self else { throw SentomaruError.cancelled }
-            self.keep(built)
+            self.keep(built, routes: reattestation)
             return .success(nil)
         }
     }
@@ -615,6 +726,51 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
 
     /// The channel's `initialize` map as an SDK configuration. Nothing defaulted but the 7-day grace period; anything
     /// missing or invalid (also what `SentomaruConfig` refuses) is `ConfigurationError`, as on Android.
+    /// The optional reattestation routes of `initialize` (Android `parseReattestation`): all three absent = none (nil); one URL
+    /// without the other, a blank or non-`https` URL, a host outside `allowedHosts`, or an interval that is not a positive
+    /// integer = `ConfigurationError`. The interval is checked and kept, not used (the iOS SDK keeps no local interval).
+    static func reattestation(_ args: [String: Any], hosts: Set<String>) throws -> Reattestation? {
+        struct Invalid: Error {}
+        func absent(_ key: String) -> Bool { args[key] == nil || args[key] is NSNull }
+        if absent("reattestationChallengeUrl"), absent("reattestationSubmitUrl"), absent("reattestationMinIntervalSeconds") { return nil }
+        func route(_ key: String) throws -> String {
+            guard let text = args[key] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let parts = URLComponents(string: text), parts.scheme == "https", let host = parts.percentEncodedHost,
+                  hosts.contains(host), parts.percentEncodedUser == nil, parts.percentEncodedPassword == nil else { throw Invalid() }
+            return text
+        }
+        let interval: Int?
+        switch args["reattestationMinIntervalSeconds"] {
+        case nil, is NSNull: interval = nil
+        case let number as NSNumber where !isBool(number) && number.doubleValue == Double(number.int64Value) && number.int64Value > 0:
+            interval = Int(number.int64Value)
+        default: throw Invalid()
+        }
+        return Reattestation(challengeUrl: try route("reattestationChallengeUrl"), submitUrl: try route("reattestationSubmitUrl"),
+                             minIntervalSeconds: interval)
+    }
+
+    /// What `reattest`/`reattestIfDue` send, in the shape of Android's `reattestationReply`: `outcome` is `completed` (with
+    /// `result`), `notNow` (`reason` = `RATE_LIMITED` or `UNAVAILABLE`, `retryAfterMs`, 0 when the server gave none) or
+    /// `refused` (`code`, `status`). A member the server did not send goes as `NSNull`.
+    static func reattestationReply(_ outcome: ReattestationOutcome) -> [String: Any] {
+        func text(_ value: String?) -> Any { value ?? NSNull() }
+        switch outcome {
+        case .completed(let r):
+            return ["outcome": "completed", "result": [
+                "installationId": r.installationId, "challengeId": r.challengeId, "reattestedAt": r.reattestedAt,
+                "hardwareStatus": r.hardwareStatus, "attestationStatus": r.attestationStatus,
+                "attestationReason": text(r.attestationReason), "buildMatchState": text(r.buildMatchState),
+                "buildMatchReason": text(r.buildMatchReason), "appIdentityState": text(r.appIdentityState),
+                "appIdentityReason": text(r.appIdentityReason), "replayed": r.replayed,
+            ] as [String: Any]]
+        case .notNow(let reason, let retryAfter):
+            return ["outcome": "notNow", "reason": reason.rawValue, "retryAfterMs": (retryAfter ?? 0) * 1000]
+        case .refused(let code, let status):
+            return ["outcome": "refused", "code": code, "status": status]
+        }
+    }
+
     static func config(_ args: [String: Any]) throws -> SentomaruConfig {
         struct Invalid: Error {}
         func text(_ key: String) throws -> String {
@@ -747,14 +903,43 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
     }
 
     /// D-10e: the snapshot as the Android plugin sends it (`snapshotReply`).
-    static func snapshotReply(_ snapshot: SignalsSnapshot) -> [String: Any] {
-        ["collectedAt": SignalsSnapshot.instant(snapshot.collectedAt), "durationMs": snapshot.durationMs,
-         "observations": observationsReply(snapshot.observations)]
+    static func snapshotReply(_ snapshot: SignalsSnapshot, deviceThreat: Bool = false) -> [String: Any] {
+        let at = SignalsSnapshot.instant(snapshot.collectedAt)
+        return ["collectedAt": at, "durationMs": snapshot.durationMs,
+                "observations": observationsReply(snapshot.observations) + (deviceThreat ? deviceThreatUnavailable(at: at) : [])]
+    }
+
+    /// The D-24 device-threat capabilities (`a11y_risk`, `overlay`, `ime_untrusted`, `synthetic_input`, `known_malware`):
+    /// iOS gives an app no API for any of them, so each is `unsupported`. Versions are the catalog's (tested against it).
+    static let deviceThreatVersions = [("a11y_risk", "1.0.0"), ("overlay", "1.0.0"), ("ime_untrusted", "1.0.0"),
+                                       ("synthetic_input", "1.1.0"), ("known_malware", "1.0.0")]
+
+    static func deviceThreatUnavailable(at observedAt: String) -> [[String: Any]] {
+        deviceThreatVersions.map { id, version in
+            ["capabilityId": id, "version": version, "state": "unsupported", "source": "client_observed",
+             "observedAt": observedAt, "data": [String: String]()]
+        }
     }
 
     /// An optional channel `bool`: nil/absent = false, a boolean (`CFBoolean`) = its value, anything else = nil
     /// (`InvalidRequest:PARAMS`). Review R N1: an `NSNumber` 1 or 0 from a Dart `int` is not a `bool`; `as Bool` would
     /// accept it.
+    /// #816: the `bundle_integrity` reference from `expectedBundleId`/`expectedTeamId`. Absent or `NSNull` = no reference for
+    /// that field (the check for it does not run); a value that is not a bundle id (`[A-Za-z0-9.-]{1,155}`) or a team id
+    /// (`[A-Z0-9]{10}`) gives nil, which the caller answers `InvalidRequest:PARAMS`.
+    static func bundleExpected(_ args: [String: Any]) -> SentomaruBundleIntegrity.Expected? {
+        func read(_ key: String, _ pattern: String) -> String?? {
+            switch args[key] {
+            case nil, is NSNull: return .some(nil)
+            case let text as String where text.range(of: pattern, options: .regularExpression) != nil: return .some(text)
+            default: return nil
+            }
+        }
+        guard let bundleId = read("expectedBundleId", "^[A-Za-z0-9.-]{1,155}$"),
+              let teamId = read("expectedTeamId", "^[A-Z0-9]{10}$") else { return nil }
+        return .init(bundleId: bundleId, teamId: teamId)
+    }
+
     static func flag(_ value: Any?) -> Bool? {
         switch value {
         case nil, is NSNull: return false

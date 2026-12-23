@@ -12,7 +12,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'sentomaru_flutter'
-  s.version          = '1.0.0-rc.4'
+  s.version          = '1.0.0-rc.5'
   s.summary          = 'Sentomaru Flutter adapter: RFC 9421 signing with App Attest and the Secure Enclave on iOS.'
   s.description      = <<-DESC
 iOS side of the Sentomaru Flutter plugin: the same method channel as Android, delegating to the Swift SDK (sdk/ios).
@@ -31,6 +31,7 @@ iOS side of the Sentomaru Flutter plugin: the same method channel as Android, de
   # Same language mode as sdk/ios/Package.swift (swiftLanguageModes: [.v6]).
   s.swift_version = '6.0'
 
-  # No tracking, no collected data, no required-reason API (Keychain, Secure Enclave and App Attest are not on the list).
+  # No tracking. Collected data: Device ID (app functionality). One required-reason API, UserDefaults (CA92.1); the same file as
+  # sdk/ios/Sources/Sentomaru/PrivacyInfo.xcprivacy (PrivacyManifestTests compares them).
   s.resource_bundles = { 'sentomaru_flutter_privacy' => ['Resources/PrivacyInfo.xcprivacy'] }
 end

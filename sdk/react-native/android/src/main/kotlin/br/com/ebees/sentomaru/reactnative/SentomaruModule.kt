@@ -29,7 +29,7 @@ import java.io.FileNotFoundException
  */
 @ReactModule(name = SentomaruModule.NAME)
 class SentomaruModule(context: ReactApplicationContext) : NativeSentomaruSpec(context), LifecycleEventListener {
-    private val core = SentomaruBridge({ null }, sealedReader(context.applicationContext)).also { it.context = context.applicationContext }
+    private val core = SentomaruBridge({ null }, sealedReader(context.applicationContext), activity = { context.currentActivity as? androidx.fragment.app.FragmentActivity }).also { it.context = context.applicationContext }
 
     // Plan 44: `markScreen` reads the touches of the app's Activity; the host resumes it (called at once if already resumed).
     init { context.addLifecycleEventListener(this) }

@@ -16,6 +16,13 @@ class RaspLabReasonsTest {
     }
 
     @Test
+    fun `a late positive kept by the collector reads timeout late`() {
+        // #849: the collector keeps a DETECTED that ended past the deadline and marks it; the indicators are not reasons.
+        assertEquals(listOf("timeout:late"),
+            RaspLabReasons.of(SignalState.DETECTED, mapOf("indicators" to "frida_map,frida_port", "timeout" to "late")))
+    }
+
+    @Test
     fun `a free value becomes other and is never echoed`() {
         val reasons = RaspLabReasons.of(SignalState.UNKNOWN,
             mapOf("timeout" to "/data/local/tmp/frida", "partial" to "mountinfo,com.topjohnwu.magisk", "cause" to "x y"))

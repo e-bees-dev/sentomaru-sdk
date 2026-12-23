@@ -1,9 +1,10 @@
 // the typed facade. One function per method of hybrid-bridge-v1; each only shapes its arguments with the contract's
 // names, passes them to the single native `call` and maps a rejection to SentomaruError. No default, no retry, no
 // decision of its own (the contract: "a hybrid layer adds no method, no default and no retry"). The only conversions are
-// the ones JavaScript forces: `body` and `sealedLoad` bytes travel as Base64.
+// the ones JavaScript forces: `body` and `sealedLoad` bytes travel as Base64 (so do the `androidExtensions` bytes).
 import {
-  type EnrollOptions, type Grant, type InitializeOptions, type NativeSentomaru, type ReattestationOutcome,
+  type ConfirmAndSignOptions, type EnrollOptions, type OfflineReconcileOptions, type OfflineSeal, type OfflineSealOptions,
+  type TransactionKeyCreateOptions, type TransactionPromptOptions, type Grant, type InitializeOptions, type NativeSentomaru, type ReattestationOutcome,
   type SealedOptions, type SignalObservation, type SignalsSnapshot, type SignedHeaders, type SignRequest,
   type SnapshotOptions, SentomaruError,
 } from './types.ts';
@@ -57,7 +58,7 @@ export function createSentomaru(native: NativeSentomaru, sdkWrapper?: 'react_nat
     reset: () => call<void>('reset'),
     collectSignals: () => call<SignalObservation[]>('collectSignals'),
     collectSignalsSnapshot: (o: SnapshotOptions = {}) => call<SignalsSnapshot>('collectSignalsSnapshot', {
-      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests, session: o.session, screen: o.screen, deviceThreat: o.deviceThreat,
+      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests, session: o.session, screen: o.screen, deviceThreat: o.deviceThreat, nativeHook: o.nativeHook,
     }),
     sessionId: () => call<string | null>('sessionId'),
     renewSession: (expectedSessionId?: string) => call<string>('renewSession', { expectedSessionId }),
@@ -74,6 +75,27 @@ export function createSentomaru(native: NativeSentomaru, sdkWrapper?: 'react_nat
     markScreen: (screen: string, secure?: boolean) => call<void>('markScreen', { screen, secure }),
     unmarkScreen: (screen: string) => call<void>('unmarkScreen', { screen }),
     updateMalwareList: (json: string, publicKey: Uint8Array) => call<void>('updateMalwareList', { json, publicKey: toBase64(publicKey) }),
+
+    // #840 (w220-3a), `androidExtensions` of the contract; iOS too from w221-4 (the same names and codes; `txKeyCreate` replies the
+    // key's SPKI there, and `challenge`, `strongBox` and `cancelLabel` are ignored). The facade adds no default
+    // here either: an absent `biometricOnly`, `strongBox`, `reason` or `cancelLabel` goes as undefined and the native core decides.
+    txIsEnrolled: () => call<boolean>('txIsEnrolled'),
+    txDiscard: () => call<void>('txDiscard'),
+    /** The enrollment request body for `POST transaction-keys`; the key replaces the one the server holds only after `txKeyCommit`. */
+    txKeyCreate: async (o: TransactionKeyCreateOptions) =>
+      fromBase64(await call<string>('txKeyCreate', { challenge: o.challenge, biometricOnly: o.biometricOnly, strongBox: o.strongBox })),
+    txKeyCommit: () => call<void>('txKeyCommit'),
+    txKeyAbort: () => call<void>('txKeyAbort'),
+    txSign: (o: TransactionPromptOptions) => call<string>('txSign', {
+      operationId: o.operationId, body: toBase64(o.body), reason: o.reason, cancelLabel: o.cancelLabel, biometricOnly: o.biometricOnly,
+    }),
+    txConfirmAndSign: (o: ConfirmAndSignOptions) => call<string>('txConfirmAndSign', {
+      operationId: o.operationId, body: toBase64(o.body), summary: o.summary, texts: o.texts, reason: o.reason,
+      cancelLabel: o.cancelLabel, biometricOnly: o.biometricOnly,
+    }),
+    offlineSeal: (o: OfflineSealOptions) => call<OfflineSeal>('offlineSeal', { permit: o.permit, operationDigest: toBase64(o.operationDigest) }),
+    offlineReconcileBody: async (o: OfflineReconcileOptions) =>
+      fromBase64(await call<string>('offlineReconcileBody', { permit: o.permit, seals: o.seals })),
   };
 }
 

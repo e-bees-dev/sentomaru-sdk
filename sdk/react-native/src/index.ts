@@ -18,4 +18,5 @@ export const Sentomaru = createSentomaru({
 export { createSentomaru } from './bridge.ts';
 export * from './types.ts';
 export * from './userMessage.ts';
+export * from './location.ts';
 export { buildSignalsHeader, signalsHeader, mergeSignalsOptional, SIGNALS_HEADER_NAME, SIGNALS_HEADER_MAX, SIGNALS_CATALOG_VERSION } from './signalsHeader.ts';

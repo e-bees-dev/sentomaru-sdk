@@ -1,12 +1,15 @@
 package br.com.ebees.sentomaru.perf
 
 import android.app.Application
+import android.app.Dialog
 import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -41,6 +44,12 @@ import org.junit.runner.RunWith
  *
  * Limits (also in the Android claims sheet): an emulator, not a device; an injected touch always carries a virtual device id on
  * this platform, so a real finger is never measured here; the accessibility-event flag of a dispatched gesture is not measured.
+ *
+ * w225-10 (plan 44 F1.2, G10-1): the ui-shield on the windows the marked screen opens on its own. A focusable [Dialog] in the
+ * middle and a bottom sheet (a [Dialog] whose window is anchored at the bottom, full width: the window a material
+ * `BottomSheetDialog` opens; the lab app has no material library, so the real class is not loaded) are shown over the marked
+ * screen; without the shield the screenshot has the dialog's colour, with it the dialog window carries the marks and is not in
+ * the screenshot. A `PopupWindow`, which never takes focus, is not seen by the shield (documented in `UiShield.java`).
  */
 @RunWith(AndroidJUnit4::class)
 class UiSignalsEmulatorInstrumentedTest {
@@ -51,8 +60,11 @@ class UiSignalsEmulatorInstrumentedTest {
     private var probe: MarkedProbeActivity? = null
     private var a11yBefore: Pair<String, String>? = null
 
+    private val dialogs = mutableListOf<Dialog>()
+
     @After
     fun cleanUp() {
+        instrumentation.runOnMainSync { dialogs.forEach { d -> runCatching { d.dismiss() } } }
         probe?.let { p -> instrumentation.runOnMainSync { p.finish() } }
         shell("am force-stop $OVERLAY_PKG") // its window goes with its process
         a11yBefore?.let { (services, enabled) ->
@@ -186,7 +198,80 @@ class UiSignalsEmulatorInstrumentedTest {
         assertEquals("1", captured?.detail?.get("captures"))
     }
 
+    // ---- G10-1: dialogs and bottom sheets of the marked screen (w225-10, plan 44 F1.2) ----
+
+    @Test
+    fun dialogOfTheMarkedScreenIsInAScreenshotWithoutTheShield() {
+        showDialog(startProbe(), bottomSheet = false)
+        assertEquals(DIALOG_COLOR, centerPixel())
+    }
+
+    @Test
+    fun bottomSheetOfTheMarkedScreenIsInAScreenshotWithoutTheShield() {
+        showDialog(startProbe(), bottomSheet = true)
+        assertEquals(DIALOG_COLOR, bottomPixel())
+    }
+
+    @Test
+    fun uiShieldMarksADialogOfTheMarkedScreen() {
+        assertTrue(UiShieldLab.install(context.applicationContext as Application, MarkedProbeActivity::class.java.name, true))
+        val dialog = showDialog(startProbe(), bottomSheet = false)
+        assertTrue("FLAG_SECURE reaches the dialog window", poll { onMain { secure(dialog) }.takeIf { it } } == true)
+        onMain {
+            val decor = dialog.window!!.decorView
+            assertTrue(decor.filterTouchesWhenObscured)
+            if (Build.VERSION.SDK_INT >= 34) assertTrue("accessibility data sensitive", decor.isAccessibilityDataSensitive)
+        }
+    }
+
+    @Test
+    fun uiShieldKeepsADialogOfTheMarkedScreenOutOfAScreenshot() {
+        assertTrue(UiShieldLab.install(context.applicationContext as Application, MarkedProbeActivity::class.java.name, true))
+        val dialog = showDialog(startProbe(), bottomSheet = false)
+        assertTrue(poll { onMain { secure(dialog) }.takeIf { it } } == true)
+        assertNotEquals("the secure dialog is not in the screenshot", DIALOG_COLOR, centerPixel())
+    }
+
+    @Test
+    fun uiShieldKeepsABottomSheetOfTheMarkedScreenOutOfAScreenshot() {
+        assertTrue(UiShieldLab.install(context.applicationContext as Application, MarkedProbeActivity::class.java.name, true))
+        val sheet = showDialog(startProbe(), bottomSheet = true)
+        assertTrue(poll { onMain { secure(sheet) }.takeIf { it } } == true)
+        assertNotEquals("the secure bottom sheet is not in the screenshot", DIALOG_COLOR, bottomPixel())
+    }
+
     // ---- helpers ----
+
+    /** A focusable dialog of the marked screen in a solid colour: 600 x 600 in the middle, or full width at the bottom. */
+    private fun showDialog(owner: MarkedProbeActivity, bottomSheet: Boolean): Dialog {
+        val dialog = onMain {
+            Dialog(owner).apply {
+                setContentView(View(owner).apply { setBackgroundColor(DIALOG_COLOR) })
+                window!!.setDimAmount(0f)
+                if (bottomSheet) {
+                    window!!.setGravity(Gravity.BOTTOM)
+                    window!!.setLayout(WindowManager.LayoutParams.MATCH_PARENT, SHEET_HEIGHT)
+                } else {
+                    window!!.setLayout(DIALOG_SIZE, DIALOG_SIZE)
+                }
+                dialogs += this
+                show()
+            }
+        }
+        assertTrue("the dialog takes the focus", poll { onMain { dialog.window!!.decorView.hasWindowFocus() }.takeIf { it } } == true)
+        instrumentation.waitForIdleSync()
+        return dialog
+    }
+
+    private fun secure(dialog: Dialog) = dialog.window!!.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+
+    /** Inside the bottom sheet: the middle of its height, above the navigation bar. */
+    private fun bottomPixel(): Int {
+        SystemClock.sleep(500)
+        val shot = ui.takeScreenshot() ?: throw AssertionError("no screenshot")
+        val y = onMain { dialogs.last().window!!.decorView.let { d -> IntArray(2).also(d::getLocationOnScreen)[1] + d.height / 2 } }
+        return shot.getPixel(shot.width / 2, y.coerceIn(0, shot.height - 1)) or Color.BLACK // opaque
+    }
 
     private fun startProbe(): MarkedProbeActivity {
         MarkedProbeActivity.clicks.set(0)
@@ -257,5 +342,9 @@ class UiSignalsEmulatorInstrumentedTest {
         const val A11Y_SERVICE = "$A11Y_PKG/$A11Y_PKG.LabA11yService"
         // Inside the technique app's 600 px strip (gravity top, layout in screen), on a full-screen probe.
         const val STRIP_Y = 300f
+        // w225-10: the dialog colour (the probe is red), and the sizes of the middle dialog and of the bottom sheet.
+        const val DIALOG_COLOR = Color.BLUE
+        const val DIALOG_SIZE = 600
+        const val SHEET_HEIGHT = 500
     }
 }

@@ -205,8 +205,12 @@ class SentomaruClient {
   /// (`screen_capture`, `screen_shared`); with [rasp] 22 ms and 4 ms more deadline, without it still no deadline.
   /// [deviceThreat] is ignored on iOS. `overlay` and `synthetic_input` count only the touches of screens marked with
   /// [markScreen]; `screen_capture` counts only with the SDK's `ScreenShield` installed by the host (see the README).
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat}) async {
-    return _platform.collectSignalsSnapshot(rasp: rasp, appIntegrity: appIntegrity, screen: screen, session: session, deviceThreat: deviceThreat);
+  ///
+  /// w220-19 (catalog 1.25.0, iOS): [screen] returns a measured `screen_capture` once [markScreen] marked a screen (the count
+  /// is the screenshots taken with a marked screen in front); [nativeHook] adds `native_hook_indicated` (`inline_trampoline`,
+  /// `symbol_rebound`), opt-in, observe only, evadable, never a verdict. Ignored on Android (the plugin does not collect it there yet).
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat, bool nativeHook = false}) async {
+    return _platform.collectSignalsSnapshot(rasp: rasp, appIntegrity: appIntegrity, screen: screen, session: session, deviceThreat: deviceThreat, nativeHook: nativeHook);
   }
 
   /// Plan 44 / #710 (Android and iOS): marks the screen [screen] (`[a-z_]{1,32}`, e.g. `checkout`) while its route is
@@ -308,7 +312,9 @@ class SentomaruClient {
   /// outcome is advisory and the evaluation does not read it yet. [ReattestationNotNow] = try after `retryAfter`, never
   /// in a loop; [ReattestationRefused] `session-expired` = renew first; `reattestation-disabled` = the scope has it off
   /// (24 h before asking again). Local failures throw [SentomaruException] (`notEnrolled`, `strongBoxUnavailable`,
-  /// `cancelled`; a Keystore failure is `unknown` with message `KeyUnavailable`). On iOS: [ReattestationUnsupported].
+  /// `cancelled`; a Keystore failure is `unknown` with message `KeyUnavailable`). On iOS (w220-18, App Attest assertion, contract
+  /// reattestation-v1 1.1): the same call and outcomes with no local interval (the server answers [ReattestationNotNow]); `strongBox` is
+  /// ignored, and the `initialize` routes are required as on Android. Off Android and iOS: [ReattestationUnsupported].
   Future<ReattestationOutcome> reattestIfDue({bool strongBox = false}) async {
     return _platform.reattestIfDue(strongBox: strongBox);
   }
@@ -319,8 +325,8 @@ class SentomaruClient {
   /// reattestation on that evaluation. With [ReattestationCompleted] the app repeats once, whatever the states (the
   /// server, not the app, judges them), and does not reattest again for that operation even if challenged again; with
   /// [ReattestationNotNow] (429 of the interval or of the daily cap) it shows "try later" without repeating. Nothing calls
-  /// it by itself and the plugin never repeats an operation. Same thread, errors and outcomes as [reattestIfDue]; on iOS
-  /// [ReattestationUnsupported].
+  /// it by itself and the plugin never repeats an operation. Same thread, errors and outcomes as [reattestIfDue]; off Android
+  /// and iOS [ReattestationUnsupported].
   Future<ReattestationOutcome> reattest({bool strongBox = false}) async {
     return _platform.reattest(strongBox: strongBox);
   }

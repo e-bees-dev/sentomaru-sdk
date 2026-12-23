@@ -368,8 +368,17 @@ void main() {
       ]);
     });
 
-    test('iOS: UNSUPPORTED without a call, and never due', () async {
+    test('w220-18: iOS goes to the native side like Android', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final calls = recordCalls((c) => c.method == 'reattestationDue' ? true : {'outcome': 'completed', 'result': result()});
+      expect(await platform.reattest(), isA<ReattestationCompleted>());
+      expect(await platform.reattestIfDue(), isA<ReattestationCompleted>());
+      expect(await platform.reattestationDue(), isTrue);
+      expect(calls.map((c) => c.method), ['reattest', 'reattestIfDue', 'reattestationDue']);
+    });
+
+    test('a platform with neither: UNSUPPORTED without a call, and never due', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       final calls = recordCalls((_) => {'outcome': 'completed', 'result': result()});
       expect(await platform.reattest(), isA<ReattestationUnsupported>());
       expect(await platform.reattestIfDue(), isA<ReattestationUnsupported>());

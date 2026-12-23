@@ -71,6 +71,7 @@ class SentomaruTransactionKeyStatus {
     this.enrolledAt,
     required this.signatureVersions,
     required this.signatureVersionsDeclared,
+    this.summaryKinds = const [],
   });
 
   final bool enrolled;
@@ -91,6 +92,11 @@ class SentomaruTransactionKeyStatus {
   /// to sign: the server would refuse the header (`401 tx-signature-invalid`); the server must be updated first.
   bool get acceptsPluginSignatures => signatureVersions.contains('v2');
 
+  /// #833: the summary profiles without an amount the server takes under v3 (`pix_key_change`, `operation_approval`). Empty
+  /// when the server omitted the field (older than contract v1.30 or v3 off): do not call
+  /// [SentomaruTransactionSigner.confirmAndSign] with those profiles, the server would refuse the header.
+  final List<String> summaryKinds;
+
   factory SentomaruTransactionKeyStatus.fromJson(Map<String, Object?> json) {
     final versions = json['signatureVersions'];
     final declared = versions is List;
@@ -101,6 +107,10 @@ class SentomaruTransactionKeyStatus {
       enrolledAt: json['enrolledAt'] as String?,
       signatureVersions: declared ? List.unmodifiable(versions.whereType<String>()) : const ['v1'],
       signatureVersionsDeclared: declared,
+      summaryKinds: switch (json['summaryKinds']) {
+        final List<Object?> kinds => List.unmodifiable(kinds.whereType<String>()),
+        _ => const [],
+      },
     );
   }
 }

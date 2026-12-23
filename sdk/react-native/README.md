@@ -113,6 +113,20 @@ imagens, WebView e bibliotecas com `URLSession` própria ficam fora. Testes de h
 `sdk/ios-hybrid-core/Tests/SentomaruHybridCoreTests/PinningTests.swift` (sem rede; o código está no `SentomaruHybridCore`, aqui por `typealias`); a cola com o React Native, o
 handshake TLS pelo protocolo, o simulador e o aparelho não têm prova: `docs/sdk/provas/pinning-rn-ios-testes-2026-12-16.md`.
 
+## Assinatura de transação, resumo sem valor, offline e geografia (Android e iOS, #833 e #840)
+
+Extensões do contrato `hybrid-bridge-v1` (`androidExtensions`), no Android e, desde a w221-4, no iOS (núcleo `sdk/ios-hybrid-core`, porte da ponte iOS do Flutter). No iOS: `txKeyCreate` devolve a chave pública (SPKI DER) e ignora `challenge` e `strongBox`; `cancelLabel` e o `biometricOnly` de `txSign`/`txConfirmAndSign` são ignorados (a classe é a da chave, definida no `txKeyCreate`); sem tela para apresentar, `txConfirmAndSign` responde `Transaction:UNAVAILABLE`; o servidor trata a chave iOS como evidência consultiva, nunca como prova de presença. Um resumo com campo fora da lista do perfil é recusado (`Transaction:INVALID_SUMMARY`) antes de mostrar qualquer coisa. Prova só de teste de host (`swift test`), sem iPhone.
+
+```ts
+const body = await Sentomaru.txKeyCreate({ challenge });           // corpo do POST transaction-keys; depois txKeyCommit() ou txKeyAbort()
+const header = await Sentomaru.txConfirmAndSign({
+  operationId, body: requestBody,
+  summary: { kind: 'pix_key_change', keyType: 'CPF', newKey: '12345678909', holderName: 'Titular do DICT' }, // ou operation_approval; sem `kind` = pagamento
+});                                                                 // vai em `optional` do sign como x-sentomaru-tx-signature
+```
+
+O resumo é mostrado na tela protegida do SDK e só depois da confirmação a pessoa autentica; o que ela viu é o que o cabeçalho v3 cobre. Sem `FragmentActivity` em primeiro plano nada é mostrado nem assinado (`Transaction:UNAVAILABLE`). A assinatura prova que alguém que desbloqueia o aparelho estava presente, não que leu a tela. `offlineSeal` e `offlineReconcileBody` dão a cadeia de prova offline (`offline-proof-chain-v1`). `encodeLocationHeader`, `locationHeaderFor` e `mergeLocationOptional` montam o cabeçalho opt-in `x-sentomaru-location`. Teste de host, sem aparelho (matriz de capacidade, seção "Permissão offline e alerta geográfico").
+
 ## Message for the end user
 
 `userMessage(situation, locale?, overrides?)`, `userMessageForCode(code, ...)` and `SentomaruError.userMessage(locale?, overrides?)` give the fixed text that tells the user some critical operations are blocked until approval (`pt-BR`, `en`, `es`; contract `contracts/sdk/user-message-v1.md`). It carries no code, reason or detection detail; the host may override the text per language. A code that is not a block (cancelled, not initialized, bad configuration or request, unknown) gives `null`: the app decides. Codes and behaviour do not change.

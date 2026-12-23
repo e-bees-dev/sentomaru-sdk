@@ -23,6 +23,10 @@ enum class ErrorCode(val code: String, val exit: Int) {
     ENTITLEMENT_DENIED("entitlement-denied", 8),
     REGISTRY_UNAVAILABLE("registry-unavailable", 8),
     REGISTER_FAILED("register-failed", 8),
+    /** `sentomaru api-inventory` only (w224-7): the server refused the credential (401/403: refused, another scope or kind, module off). */
+    UPLOAD_FORBIDDEN("upload-forbidden", 9),
+    /** `sentomaru api-inventory` only (w224-7): the server refused the content or the rate (400/413/429). */
+    UPLOAD_REFUSED("upload-refused", 10),
 }
 
 /** A refusal with a stable code; [detail] never carries app content (names and digests only). */

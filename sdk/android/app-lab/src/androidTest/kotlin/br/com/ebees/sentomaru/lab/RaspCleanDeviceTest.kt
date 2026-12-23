@@ -43,7 +43,8 @@ class RaspCleanDeviceTest {
         val deadlineArg = args.getString("sentomaruDeadlineMs")?.toLong()
         require(deadlineArg == null || deadlineArg in 1..5_000) { "deadline out of range" }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val detectors = SignalsCollector.defaultDetectors() + SignalsCollector.raspDetectors() + SignalsCollector.instrumentationDetectors() +
+        // #849: with a deadline the instrumentation detector goes first (the collector keeps the order it is given).
+        val detectors = SignalsCollector.instrumentationDetectors() + SignalsCollector.defaultDetectors() + SignalsCollector.raspDetectors() +
             SignalsCollector.injectionDetectors() + SignalsCollector.bootDetectors()
         val collector = SignalsCollector(
             detectors = detectors,

@@ -40,7 +40,7 @@ enum EnrollmentBody {
 /// informational: never read back by the SDK itself.
 enum SdkModesJson {
     static let sdk = "sentomaru_ios"
-    static let sdkVersion = "1.0.0-rc.4"
+    static let sdkVersion = "1.0.0-rc.5"
 
     /// Plano 43, lacuna 8: `sentomaru_ios`, or `sentomaru_ios+<wrapper>` when a wrapper built the config.
     static func sdkName(_ config: SentomaruConfig) -> String { config.wrapper.map { "\(sdk)+\($0)" } ?? sdk }

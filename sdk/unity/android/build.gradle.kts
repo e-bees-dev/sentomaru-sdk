@@ -14,7 +14,7 @@ plugins {
 }
 
 // Same single source as the Flutter and React Native plugins (the vendor's sdk registry check keeps them equal).
-val sentomaruSdkVersion = "1.0.0-rc.4"
+val sentomaruSdkVersion = "1.0.0-rc.5"
 val sentomaruSdkRepo: File = run {
     val override = (findProperty("sentomaru.sdkRepo") as String?) ?: System.getenv("SENTOMARU_SDK_REPO")
     val dir = override?.let { File(it) } ?: File(projectDir, "../../android/build/repo")
@@ -85,6 +85,18 @@ dependencies {
     // Sealed reader types are referenced by SentomaruBridge (sealed* answer NotImplemented in the Unity layer for now).
     implementation("br.com.ebees.sentomaru:sealed:$sentomaruSdkVersion")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // #840: the shared core's system prompt (HybridBiometricPromptAuthenticator, compiled here by source); same lines as the
+    // Capacitor, Cordova, React Native and Flutter plugins. Unity does not expose txSign/txConfirmAndSign yet, so they are compileOnly:
+    // as `implementation` they put appcompat 1.2.0 and its tree (startup, profileinstaller, kotlinx-coroutines...) in collectUnityLibs,
+    // which duplicates Unity 6.3's appcompat 1.6.1, and excluding that tree leaves profileinstaller's androidx.startup provider without
+    // its class on Unity 2022.3, which declares no androidx at all (crash at launch). compileOnly keeps the runtime set of before #840,
+    // proven on a device with both (docs/sdk/provas/unity-aparelho-2026-11-28.md). Exposing txSign in Unity needs these on the runtime
+    // classpath first: declare them in the generated Gradle project (SentomaruAndroidGradlePatch), never copied next to Unity's.
+    // Not transitive: its own fragment 1.2.5 would clash with the fragment the SDK already puts on the runtime classpath (AGP aligns the
+    // compile classpath to it). FragmentActivity and ContextCompat are compiled against those same runtime versions.
+    compileOnly("androidx.biometric:biometric:1.1.0") { isTransitive = false }
+    compileOnly("androidx.fragment:fragment:1.1.0")
+    compileOnly("androidx.core:core:1.2.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
@@ -101,6 +113,9 @@ tasks.register<Copy>("collectUnityLibs") {
     // Unity's own Gradle project already depends on androidx.appcompat (1.6.1 in Unity 6.3), which brings these groups at newer versions.
     // Copying older copies next to it fails the build ("Namespace 'androidx.customview' is used in multiple modules", and
     // ViewCompat.getRootWindowInsets missing from an old androidx.core). androidx.security (security-crypto) is NOT provided by it: it stays.
+    // Unity 2022.3 declares no androidx at all, so nothing here may need another androidx group at runtime either (w223-2): the copied set
+    // may hold no group of Unity 6.3's appcompat 1.6.1 tree and no androidx group but security-crypto. Both rules are pinned in
+    // verification/sdk/test_package_unity.py (it reads gradle.lockfile and this list).
     val providedByUnity = setOf(
         "androidx.activity", "androidx.annotation", "androidx.arch.core", "androidx.collection", "androidx.core", "androidx.customview",
         "androidx.fragment", "androidx.lifecycle", "androidx.loader", "androidx.savedstate", "androidx.versionedparcelable", "androidx.viewpager",

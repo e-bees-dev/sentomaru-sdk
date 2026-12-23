@@ -26,12 +26,22 @@ enum SentomaruTransactionError {
   screenObscured,
 }
 
+/// What the SDK's own confirmation screen shows and the v3 signature covers by hash: the payment summary
+/// ([SentomaruTransactionSummary]) or, from #833, one of the profiles without an amount ([SentomaruPixKeyChangeSummary],
+/// [SentomaruOperationApprovalSummary]). The server picks the profile from its own policy, never from the client.
+sealed class SentomaruDisplayedSummary {
+  const SentomaruDisplayedSummary();
+
+  /// The map the native screen reads (with `kind` for the profiles without an amount).
+  Map<String, Object?> toMap();
+}
+
 /// Plan 44 F4 (contract `transaction-summary-v1`): what the SDK's own confirmation screen shows and the v3 signature covers by
 /// hash. [amount] has two decimals, no sign (`1250.00`) and is shown exactly as given; [currency] is ISO 4217 (`BRL`);
 /// [recipientKey] is the full key, never masked. The fields are the recipient's personal data: the plugin passes them to the
 /// native screen once and never stores, logs or sends them (only the hash leaves the device, in the header). The formats are
 /// checked natively: an invalid field is [SentomaruTransactionError.invalidSummary], before anything is shown.
-class SentomaruTransactionSummary {
+class SentomaruTransactionSummary extends SentomaruDisplayedSummary {
   const SentomaruTransactionSummary({
     required this.amount,
     required this.currency,
@@ -45,6 +55,7 @@ class SentomaruTransactionSummary {
   final String recipientKey;
   final String? recipientInstitution;
 
+  @override
   Map<String, Object?> toMap() => {
         'amount': amount,
         'currency': currency,
@@ -58,8 +69,87 @@ class SentomaruTransactionSummary {
   String toString() => 'SentomaruTransactionSummary(<redacted>)';
 }
 
+/// #833: the DICT key types of [SentomaruPixKeyChangeSummary], with the exact formats of the operation-summary contract (no
+/// alias, no normalization: a key out of its format is [SentomaruTransactionError.invalidSummary], nothing shown).
+enum SentomaruPixKeyType {
+  /// 11 digits, no punctuation. Shown masked (`***.456.789-**`).
+  cpf('CPF'),
+
+  /// 12 letters or digits and 2 check digits, no punctuation. Shown as `XX.XXX.XXX/XXXX-DD`.
+  cnpj('CNPJ'),
+
+  /// `+55`, area code and number. Shown as `+55 (DD) NNNNN-NNNN`.
+  phone('PHONE'),
+
+  /// Lowercase only. Shown whole.
+  email('EMAIL'),
+
+  /// The random key: a lowercase UUID. Shown masked (first 8 and last 4 characters).
+  evp('EVP');
+
+  const SentomaruPixKeyType(this.wire);
+
+  /// The DICT name the contract and the native SDKs use.
+  final String wire;
+}
+
+/// #833 (`pix_key_change`): the change of a PIX key. [newKey] is the full key in the DICT format of [keyType]; the screen masks
+/// only a CPF and a random key and says so. Personal data: passed to the native screen once, never stored, logged or sent.
+class SentomaruPixKeyChangeSummary extends SentomaruDisplayedSummary {
+  const SentomaruPixKeyChangeSummary({
+    required this.keyType,
+    required this.newKey,
+    required this.holderName,
+    this.holderInstitution,
+  });
+  final SentomaruPixKeyType keyType;
+  final String newKey;
+  final String holderName;
+  final String? holderInstitution;
+
+  @override
+  Map<String, Object?> toMap() => {
+        'kind': 'pix_key_change',
+        'keyType': keyType.wire,
+        'newKey': newKey,
+        'holderName': holderName,
+        'holderInstitution': ?holderInstitution,
+      };
+
+  @override
+  String toString() => 'SentomaruPixKeyChangeSummary(<redacted>)';
+}
+
+/// #833 (`operation_approval`): an operation without an amount. [action] is a code (`demand_completion`: lowercase letters,
+/// digits and `_`, up to 64), shown with its label from [SentomaruConfirmationTexts.actionLabels] or as the code itself;
+/// [subject] and [counterpartyName] are texts up to 140 characters; [reference] is up to 64 printable ASCII characters.
+class SentomaruOperationApprovalSummary extends SentomaruDisplayedSummary {
+  const SentomaruOperationApprovalSummary({
+    required this.action,
+    required this.subject,
+    this.reference,
+    this.counterpartyName,
+  });
+  final String action;
+  final String subject;
+  final String? reference;
+  final String? counterpartyName;
+
+  @override
+  Map<String, Object?> toMap() => {
+        'kind': 'operation_approval',
+        'action': action,
+        'subject': subject,
+        'reference': ?reference,
+        'counterpartyName': ?counterpartyName,
+      };
+
+  @override
+  String toString() => 'SentomaruOperationApprovalSummary(<redacted>)';
+}
+
 /// Captions of the SDK's confirmation screen; each one left `null` keeps the SDK's Portuguese default. Captions only: the values
-/// on the screen come from [SentomaruTransactionSummary] and nothing else.
+/// on the screen come from the summary and nothing else. The app passes the English and Spanish captions itself.
 class SentomaruConfirmationTexts {
   const SentomaruConfirmationTexts({
     this.title,
@@ -69,6 +159,18 @@ class SentomaruConfirmationTexts {
     this.institution,
     this.confirm,
     this.cancel,
+    this.pixKeyTitle,
+    this.keyType,
+    this.keyTypeLabels,
+    this.newKey,
+    this.holder,
+    this.maskedKeyNote,
+    this.approvalTitle,
+    this.action,
+    this.subject,
+    this.reference,
+    this.counterparty,
+    this.actionLabels,
   });
   final String? title;
   final String? amount;
@@ -78,7 +180,24 @@ class SentomaruConfirmationTexts {
   final String? confirm;
   final String? cancel;
 
-  Map<String, String> toMap() => {
+  /// #833: captions of [SentomaruPixKeyChangeSummary]. [keyTypeLabels] replaces only the types it names.
+  final String? pixKeyTitle;
+  final String? keyType;
+  final Map<SentomaruPixKeyType, String>? keyTypeLabels;
+  final String? newKey;
+  final String? holder;
+  final String? maskedKeyNote;
+
+  /// #833: captions of [SentomaruOperationApprovalSummary]. [actionLabels] maps each action code to its label; an action
+  /// without one is shown as its code.
+  final String? approvalTitle;
+  final String? action;
+  final String? subject;
+  final String? reference;
+  final String? counterparty;
+  final Map<String, String>? actionLabels;
+
+  Map<String, Object> toMap() => {
         'title': ?title,
         'amount': ?amount,
         'recipient': ?recipient,
@@ -86,6 +205,19 @@ class SentomaruConfirmationTexts {
         'institution': ?institution,
         'confirm': ?confirm,
         'cancel': ?cancel,
+        'pixKeyTitle': ?pixKeyTitle,
+        'keyType': ?keyType,
+        if (keyTypeLabels case final labels? when labels.isNotEmpty)
+          'keyTypeLabels': {for (final e in labels.entries) e.key.wire: e.value},
+        'newKey': ?newKey,
+        'holder': ?holder,
+        'maskedKeyNote': ?maskedKeyNote,
+        'approvalTitle': ?approvalTitle,
+        'action': ?action,
+        'subject': ?subject,
+        'reference': ?reference,
+        'counterparty': ?counterparty,
+        if (actionLabels case final labels? when labels.isNotEmpty) 'actionLabels': Map<String, String>.of(labels),
       };
 }
 
@@ -228,18 +360,21 @@ class SentomaruTransactionSigner {
   ///
   /// Android only: [biometricOnly] and [cancelLabel] match [sign] and are ignored on iOS.
   ///
+  /// #833: [summary] may be a profile without an amount ([SentomaruPixKeyChangeSummary], [SentomaruOperationApprovalSummary]),
+  /// under the same v3 header. Use it only when [SentomaruTransactionKeyStatus.summaryKinds] lists the profile.
+  ///
   /// A v3 signature proves that the enrolled key, after the person authenticated, signed this summary as the SDK showed it. It
   /// does not prove that the person read the screen.
   Future<String> confirmAndSign({
     required String operationId,
     required Uint8List body,
-    required SentomaruTransactionSummary summary,
+    required SentomaruDisplayedSummary summary,
     SentomaruConfirmationTexts? texts,
     String? reason,
     bool biometricOnly = true,
     String? cancelLabel,
   }) {
-    final captions = texts?.toMap() ?? const <String, String>{};
+    final captions = texts?.toMap() ?? const <String, Object>{};
     return _call<String>('txConfirmAndSign', {
       'operationId': operationId,
       'body': body,

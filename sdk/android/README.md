@@ -209,9 +209,19 @@ pacote, propriedade ou identificador. Sem permissão nova, sem API oculta (lint)
 - **Prazo (`deadlineMs`).** O coletor recusa a thread principal (`snapshot` lança `IllegalStateException` antes de
   rodar qualquer detector) e mede cada detector com relógio monotônico. O prazo não é preemptivo: os detectores rodam
   em ordem na thread de quem chama e nenhum é interrompido, então um detector travado segura a coleta; só os
-  seguintes viram UNKNOWN `timeout=skipped`. O que termina depois do prazo vira UNKNOWN `timeout=overrun` mesmo que
-  tenha detectado algo (descarte deliberado, literal da especificação). Com `defaultDetectors() + raspDetectors()`
-  os sinais RASP vêm por último e são os pulados num prazo apertado.
+  seguintes viram UNKNOWN `timeout=skipped`. O que termina depois do prazo e detectou algo fica DETECTED, com o
+  `detail` do detector mais `timeout=late` (#849, em toda capacidade): o detector já
+  rodou até o fim, então o positivo não custa nada a mais, e a marca diz à política e ao relatório que ele veio depois
+  do prazo. O que termina depois do prazo sem detectar (NOT_DETECTED, UNKNOWN ou ERROR) continua UNKNOWN
+  `timeout=overrun`: esse resultado é descartado e nunca vale limpo. O prazo não muda.
+- **Ordem dos detectores.** O coletor roda a lista na ordem em que o app a passou e nunca a reordena; os últimos são
+  os pulados num prazo apertado (com `defaultDetectors() + raspDetectors()`, os sinais RASP). Com prazo,
+  `instrumentationDetectors()` e `nativeHookDetectors()` vão **primeiro**, antes de `raspDetectors()` e
+  `appIntegrityDetectors()`: a instrumentação que eles procuram é o que deixa o processo lento, justamente nas
+  primeiras coletas depois da injeção (#849: num emulador com objection, eles vinham por último e saíam UNKNOWN
+  nas duas primeiras coletas). Por exemplo, `instrumentationDetectors() + nativeHookDetectors() + defaultDetectors() +
+  raspDetectors() + appIntegrityDetectors(digests) + bootDetectors()`, com o prazo somando os orçamentos de cada
+  lista. As pontes híbridas e o KMP não coletam esses dois sinais.
 - **Falha de detector.** Nos dois modos, um detector que lança (inclusive `Error`, como `AbstractMethodError` de um
   `PlatformEnvironment` compilado antes dos sinais RASP; nunca `VirtualMachineError`) sai como ERROR sem `detail`, e a
   coleta segue.
@@ -570,6 +580,16 @@ val http = OkHttpClient.Builder().addSentomaru(client, routes, signalEvents).bui
 - O resumo não vai no `Intent` nem é gravado; só o hash sai, no cabeçalho.
 - `PlatformBiometricAuthenticator` pede biometria de classe 3 por padrão. `allowDeviceCredential = true` (API 30+, chave inscrita com `strongBiometricOnly = false`) aceita o PIN do aparelho: a assinatura verifica, mas uma regra `requiresDisplayedSummary` em `enforce` a recusa.
 - **Não prova** que a pessoa leu a tela, nem protege contra hook no processo do app; abaixo da API 31 a sobreposição não some (só a recusa do toque encoberto vale), abaixo da API 34 um serviço de acessibilidade lê a tela. Não medido em aparelho.
+
+#### Operações sem valor (#833, contrato `operation-summary-v1`)
+
+A mesma tela e o mesmo cabeçalho v3 assinam duas operações sem valor, pela sobrecarga `confirmAndSign(operationId, bodyBytes, summary: OperationSummary, confirmation: OperationSummaryConfirming, authenticator, onSigned, onError)`:
+
+- `PixKeyChangeSummary(keyType, newKey, holderName, holderInstitution?)`, troca de chave PIX. `PixKeyType` é `CPF`, `CNPJ`, `PHONE`, `EMAIL` ou `EVP`, no formato estrito do DICT, sem apelido nem normalização: CPF com 11 dígitos sem pontuação, e-mail só em minúsculas, chave aleatória em UUID minúsculo. A tela mascara só o CPF (`***.456.789-**`) e a chave aleatória (8 primeiros e 4 últimos caracteres) e diz que parte da chave está oculta; CNPJ e celular saem formatados e o e-mail inteiro.
+- `OperationApprovalSummary(action, subject, reference?, counterpartyName?)`, aprovação genérica. `action` é um código (`demand_completion`); a tela mostra o rótulo de `ConfirmationTexts.actionLabels` ou, sem ele, o próprio código.
+- `ProtectedTransactionConfirmation` implementa as duas portas. Um confirmador próprio do app (`TransactionConfirming`) continua servindo ao pagamento e não recebe estes perfis.
+- Os textos padrão estão em português; o app passa os de inglês e espanhol em `ConfirmationTexts` (`pixKeyTitle`, `keyType`, `keyTypeLabels`, `newKey`, `holder`, `maskedKeyNote`, `approvalTitle`, `action`, `subject`, `reference`, `counterparty`, `actionLabels`).
+- O servidor escolhe o perfil pela política, nunca pelo cliente. Chame só quando o `status` da chave transacional listar o perfil em `summaryKinds`; um servidor anterior recusa sem consumir nada. Testes de unidade no vetor `operation-summary-v1-vector.json`; não medido em aparelho.
 
 ## Toque injetado em telas marcadas (catálogo 1.11.0)
 

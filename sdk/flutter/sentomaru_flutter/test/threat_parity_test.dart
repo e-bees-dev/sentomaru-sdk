@@ -36,10 +36,21 @@ void main() {
     expect(calls[1].arguments['screen'], isTrue);
   });
 
-  test('deviceThreat is never sent to iOS (no D-24 detectors there)', () async {
+  test('w220-19: nativeHook goes to iOS only when asked, and never to Android', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    await MethodChannelSentomaruFlutter().collectSignalsSnapshot();
+    await MethodChannelSentomaruFlutter().collectSignalsSnapshot(nativeHook: true);
+    expect(calls[0].arguments.containsKey('nativeHook'), isFalse);
+    expect(calls[1].arguments['nativeHook'], isTrue);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await MethodChannelSentomaruFlutter().collectSignalsSnapshot(nativeHook: true);
+    expect(calls[2].arguments.containsKey('nativeHook'), isFalse);
+  });
+
+  test('the app lists are never sent to iOS: only the request for the group goes', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     await MethodChannelSentomaruFlutter().collectSignalsSnapshot(deviceThreat: DeviceThreatSignals());
-    expect(calls.single.arguments.containsKey('deviceThreat'), isFalse);
+    expect(calls.single.arguments['deviceThreat'], isEmpty);
   });
 
   test('a value that is not a package name is refused before the channel', () async {

@@ -407,7 +407,7 @@ test('o laboratorio nao monta o cabecalho: o facade monta e o valor vai em optio
   await core.createLab({ sdk: t.sdk, http: fakeHttp().http, config: CONFIG, sink: () => {} }).press('policy');
   const withSignals = t.calls.filter((c) => c.name === 'sign' && c.arg.optional && c.arg.optional['x-sentomaru-signals']);
   assert.ok(withSignals.length > 0);
-  for (const c of withSignals) assert.match(c.arg.optional['x-sentomaru-signals'], /^\{"catalogVersion":"1\.24\.0","collectedAt":"/);
+  for (const c of withSignals) assert.match(c.arg.optional['x-sentomaru-signals'], /^\{"catalogVersion":"1\.26\.0","collectedAt":"/);
   const bare = fakeSdk();
   delete bare.sdk.signalsHeader;
   const lines = [];
@@ -670,7 +670,7 @@ test('iOS do plugin: package.json aponta ios-bridge, o podspec tem o nome que o 
   }
 });
 
-// -------- versao: o lab anda junto com os plugins (1.0.0-rc.4) ------------------------------------------------------------------------
+// -------- versao: o lab anda junto com os plugins (1.0.0-rc.5) ------------------------------------------------------------------------
 test('os labs e os plugins hibridos tem a mesma versao; o que so aceita numero usa a base sem o sufixo rc', () => {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const version = JSON.parse(read('../package.json')).version;

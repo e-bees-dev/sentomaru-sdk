@@ -238,26 +238,41 @@ class DeviceThreatDetectorsTest {
     }
 
     @Test
-    fun anOverrunReadGivesTheObscuredCountsBack() {
+    fun anOverrunCleanReadGivesTheCountsBack() {
         val monitor = ObscuredTouchMonitor()
-        monitor.record(true, 1); monitor.record(true, 0)
+        monitor.record(true, 0); monitor.record(true, 0)
         val nanos = Clockwork()
         val overrun = SignalsCollector(clock, listOf(SlowOverlay(OverlayDetector(monitor, clock), nanos)), 100, nanos::read) { false }
             .snapshot(context)
         assertEquals(mapOf("timeout" to "overrun"), overrun.observations.single().detail)
         val next = OverlayDetector(monitor, clock).detect(context)
-        assertEquals(SignalState.DETECTED, next.state)
-        assertEquals(mapOf("result" to "obscured", "obscured" to "1", "touches" to "2"), next.detail)
+        assertEquals(SignalState.NOT_DETECTED, next.state)
+        assertEquals(mapOf("result" to "clear", "obscured" to "0", "touches" to "2"), next.detail)
+    }
+
+    // #849: a late positive is kept (`timeout=late`), so the window it read is used and not given back.
+    @Test
+    fun aLateObscuredReadIsKeptAndNotGivenBack() {
+        val monitor = ObscuredTouchMonitor()
+        monitor.record(true, 1); monitor.record(true, 0)
+        val nanos = Clockwork()
+        val late = SignalsCollector(clock, listOf(SlowOverlay(OverlayDetector(monitor, clock), nanos)), 100, nanos::read) { false }
+            .snapshot(context).observations.single()
+        assertEquals(SignalState.DETECTED, late.state)
+        assertEquals(mapOf("result" to "obscured", "obscured" to "1", "touches" to "2", "timeout" to "late"), late.detail)
+        assertEquals("no_touches", OverlayDetector(monitor, clock).detect(context).detail["result"])
     }
 
     @Test
-    fun anOverrunReadGivesTheInjectedMarkBack() {
+    fun aLateInjectedReadIsKeptAndNotGivenBack() {
         val monitor = ObscuredTouchMonitor()
         monitor.record(true, 0x800)
         val nanos = Clockwork()
-        SignalsCollector(clock, listOf(SlowSynthetic(SyntheticInputDetector(clock, ThreatEnv(), monitor), nanos)), 100, nanos::read) { false }
-            .snapshot(context)
-        assertEquals(mapOf("indicators" to "injected_touch"), SyntheticInputDetector(clock, ThreatEnv(), monitor).detect(context).detail)
+        val late = SignalsCollector(clock, listOf(SlowSynthetic(SyntheticInputDetector(clock, ThreatEnv(), monitor), nanos)), 100, nanos::read) { false }
+            .snapshot(context).observations.single()
+        assertEquals(SignalState.DETECTED, late.state)
+        assertEquals(mapOf("indicators" to "injected_touch", "timeout" to "late"), late.detail)
+        assertEquals(SignalState.NOT_DETECTED, SyntheticInputDetector(clock, ThreatEnv(), monitor).detect(context).state)
     }
 
     @Test

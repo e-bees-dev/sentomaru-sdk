@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
  * whichever layer hosts them, not part of the public surface a binding calls.
  */
 internal object TextBridgeJson {
-    private val BYTE_ARGUMENTS = setOf("body", "publicKey") // plan 44: updateMalwareList's key
+    private val BYTE_ARGUMENTS = setOf("body", "publicKey", "operationDigest") // plan 44: updateMalwareList's key; #840: offlineSeal's digest
 
     /** The arguments of one call, from a JSON object text (`{}` for none). Throws on anything that is not a JSON object:
      * the caller turns that into `InvalidRequest:PARAMS` before any native work starts. */

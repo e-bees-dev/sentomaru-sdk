@@ -42,7 +42,9 @@ final class SelectorCoverageTests: XCTestCase {
     func testEveryContractMethodIsExtern() throws {
         let contract = try contractMethods()
         let externed = try externedSelectors()
-        XCTAssertEqual(externed, Set(contract), "CocoaPodsBridge/SentomaruReactNativeModuleBridge.m vs hybrid-bridge-v1.json")
+        // `call` is the single entry the JS facade uses (w221-4); the rest is exactly the contract's `methods`.
+        XCTAssertTrue(externed.contains("call"))
+        XCTAssertEqual(externed.subtracting(["call"]), Set(contract), "CocoaPodsBridge/SentomaruReactNativeModuleBridge.m vs hybrid-bridge-v1.json")
     }
 
     func testTheModuleItselfImplementsEveryExternedSelector() throws {
@@ -50,7 +52,8 @@ final class SelectorCoverageTests: XCTestCase {
         let swiftSource = try String(
             contentsOf: Self.packageRoot.appendingPathComponent("Sources/SentomaruReactNativeBridge/SentomaruReactNativeModule.swift"),
             encoding: .utf8)
-        for selector in externed {
+        XCTAssertTrue(swiftSource.contains("@objc(call:args:resolver:rejecter:)"), "no call(_:args:resolver:rejecter:) in SentomaruReactNativeModule.swift")
+        for selector in externed.subtracting(["call"]) {
             XCTAssertTrue(swiftSource.contains("\"\(selector)\""), "no bridge.handle(\"\(selector)\", ...) in SentomaruReactNativeModule.swift")
         }
     }

@@ -110,7 +110,20 @@ public final class SentomaruTransport: Sendable {
         return try Self.mapRenewal(status: status, body: body)
     }
 
+    /// w220-18 reattestation (`SentomaruClient.reattest` `send`): forwards one signed message to the consumer's route and
+    /// returns the answer as it is (status, bounded body, `Retry-After` in seconds); the SDK decides what it means. An
+    /// oversized body is answered as an empty one (the SDK then reports `unexpected-answer`).
+    @Sendable public func reattest(_ signed: SignedMessage) async throws -> ReattestationAnswer {
+        let (status, body, retryAfter) = try await exchangeWithRetryAfter(signed)
+        return ReattestationAnswer(status: status, body: body ?? Data(), retryAfterSeconds: retryAfter)
+    }
+
     func exchange(_ signed: SignedMessage) async throws -> (Int, Data?) {
+        let (status, body, _) = try await exchangeWithRetryAfter(signed)
+        return (status, body)
+    }
+
+    func exchangeWithRetryAfter(_ signed: SignedMessage) async throws -> (Int, Data?, Int?) {
         guard let url = URL(string: signed.targetURI), let parts = URLComponents(string: signed.targetURI) else {
             throw SentomaruError.invalidRequest(.TARGET_URI)
         }
@@ -125,7 +138,8 @@ public final class SentomaruTransport: Sendable {
             bytes.task.cancel()
             throw URLError(.badServerResponse)
         }
-        return (http.statusCode, try await Self.readBounded(bytes))
+        let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }.flatMap { (0...86400).contains($0) ? $0 : nil }
+        return (http.statusCode, try await Self.readBounded(bytes), retryAfter)
     }
 
     /// The body, read up to `maxResponseBytes + 1` bytes and no further (the limit holds while reading, not after a

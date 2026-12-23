@@ -54,6 +54,13 @@
       "sentomaru-web-adapters.mjs": "sha384-dPEGQDA2ObIJcLSXoiWI9kTWjtNsSVc4NybFY+qDLc6Ood8DvgDro2dWGotB0dhs",
       "sentomaru-web-presence.mjs": "sha384-fQCzYTGKhZ8gpl4UvFusgue65AOEUmgQJBmrjBrFlzj0wzYBAq7zkqMTyE1QRdbM",
       "sentomaru-dom-guard.mjs": "sha384-MMQXNYdjKx6O8EIfiXoF1DzjMnjlFo/Zqx/Al4kUq/+xtSZOXLNCBqjIL10so89g"
+    },
+    "1.1.0": {
+      "sentomaru-web-signer.mjs": "sha384-DuWOZ/S0xLMneLRJhPsf+n5xJyfbmKvCjwzk3S3yT/ehJ4UF0pnl+HmKHTfEdu6Z",
+      "sentomaru-web-session.mjs": "sha384-ITgyY/y5D/d6OgcZKsEtkFhF1b0iz6KL3EGRWch1aVE6Uli0b7HxkH0llQ+7yiUH",
+      "sentomaru-web-adapters.mjs": "sha384-hlT/OjAZhLC1EOG7Yu4Jovebra9CbslhdanA5Pi8zCQAmuwdiQG0mqAByei3VWSH",
+      "sentomaru-web-presence.mjs": "sha384-/98Ppj7MTa3G0aAW3bAE9rl4LopVqLRuqsskNtZPIiNUayTTggUKqCB04DLNCCv3",
+      "sentomaru-dom-guard.mjs": "sha384-MMQXNYdjKx6O8EIfiXoF1DzjMnjlFo/Zqx/Al4kUq/+xtSZOXLNCBqjIL10so89g"
     }
   }
 }

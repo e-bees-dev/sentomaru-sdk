@@ -10,8 +10,8 @@ import Foundation
 /// Attest counter). The public consumer transport is injected (`send`); `SentomaruTransport` is the URLSession one.
 ///
 /// Not mirrored from Android: Play Integrity (C-04b), StrongBox, `requiresHardware` (always false, D-IOS9),
-/// `reenrollmentReason` (D-04b; the App Attest attestation names no app version) and reattestation (D-12c, iOS =
-/// unsupported in the Flutter plugin).
+/// `reenrollmentReason` (D-04b; the App Attest attestation names no app version). Reattestation is not the Android
+/// Key Attestation one: on iOS it is an App Attest assertion over the server's challenge (`reattest`, w220-18).
 public final class SentomaruClient: @unchecked Sendable {
     public typealias EnrollmentSend = @Sendable (SignedMessage) async throws -> EnrollmentGrant
     public typealias RenewalSend = @Sendable (SignedMessage) async throws -> RenewedGrant
@@ -45,6 +45,9 @@ public final class SentomaruClient: @unchecked Sendable {
     private var renewalFailureCode: String?
     private var currentRenewalBackoff: TimeInterval = SentomaruClient.renewalBackoff
     private var suspendedFailures = 0
+    /// The `Retry-After` of the last reattestation answer that asked to wait (memory only; a new process asks again).
+    private var reattestHold: (until: Date, seconds: Int, reason: ReattestationWait)?
+    private static let maxReattestHold = 24 * 3600
     private var installVerified = false
 
     public init(config: SentomaruConfig, keys: InstallationKeys, store: InstallationStore, appAttest: AppAttestService,
@@ -134,6 +137,7 @@ public final class SentomaruClient: @unchecked Sendable {
         if stale {
             lifecycleGeneration += 1
             clearRenewalBackoff()
+            reattestHold = nil
             try keyCall { try keys.deleteOwned(prefix: "sentomaru.v1.\(config.identity).") }
             try storeWrite(nil)
         } else {
@@ -587,6 +591,103 @@ public final class SentomaruClient: @unchecked Sendable {
         try storeWrite(dropped)
     }
 
+    // MARK: - Reattestation (w220-18, iOS by App Attest assertion)
+
+    public typealias ReattestationSend = @Sendable (SignedMessage) async throws -> ReattestationAnswer
+    /// Reserved operations of the two steps (server: ReattestationService).
+    public static let reattestChallengeOperation = "reattest_challenge"
+    public static let reattestOperation = "reattest"
+
+    /// The two steps of the reattestation (contract `reattestation-v1.md` 1.1), inside the client's serialization so the
+    /// App Attest counter is never raced by a renewal of this instance (design B, rule 4). `challengeUrl` and `submitUrl`
+    /// are the consumer's public routes (allowlisted `https` hosts, as every signed request). `send` forwards one signed
+    /// message and returns the answer; a thrown error is `.notNow(.UNAVAILABLE)` (`cancelled` is rethrown).
+    ///
+    /// One call = one challenge and one submission, no retry inside: `409 replay` and `503` are `.notNow(.UNAVAILABLE)`,
+    /// `429` is `.notNow(.RATE_LIMITED)` with the server's `Retry-After`. A refused assertion is still `.completed`
+    /// (`passed` false): the server recorded it. A `Retry-After` of a `429` or `503` is kept in memory (at most 24 h): until
+    /// it ends the next call answers the same `.notNow` with the seconds left, without any request. So a submission whose
+    /// answer was lost (the server may hold `passed`, the app does not learn it: one call never resends a body) costs one
+    /// `429` and no more until the interval ends. Local failures throw as a renewal does (`notEnrolled`,
+    /// `keyInvalidated` when there is no App Attest key, `keyUnavailable`, `cancelled`).
+    public func reattest(challengeUrl: String, submitUrl: String, send: ReattestationSend) async throws -> ReattestationOutcome {
+        try await gate.run { try await reattestLocked(challengeUrl: challengeUrl, submitUrl: submitUrl, send: send) }
+    }
+
+    private func reattestLocked(challengeUrl: String, submitUrl: String, send: ReattestationSend) async throws -> ReattestationOutcome {
+        try checkCancelled()
+        try await verifyInstallLocked()
+        try requireEnrolled()
+        let current = try record()!
+        let grant = current.grant!
+        guard let appAttestKeyId = current.appAttestKeyId else { throw SentomaruError.keyInvalidated }
+        let spki = try current.publicKey ?? keyCall { try keys.publicKey(current.alias) }
+        let generation = lifecycleGeneration
+        if let hold = reattestHold {
+            let left = hold.until.timeIntervalSince(now())
+            // A clock moved back would stretch the wait past what the server asked: then ask the server again.
+            if left > 0, left <= TimeInterval(hold.seconds) { return .notNow(hold.reason, retryAfterSeconds: Int(left.rounded(.up))) }
+            reattestHold = nil
+        }
+
+        func deliver(_ url: String, _ operation: String, _ body: Data) async throws -> ReattestationAnswer? {
+            let request = try FrozenRequest(method: "POST", targetURI: url,
+                                            headers: config.headers(session: grant.sessionId, operation: operation), body: body)
+            let signed = try signRequestLocked(request)
+            do {
+                return try await send(signed)
+            } catch SentomaruError.cancelled {
+                throw SentomaruError.cancelled
+            } catch is CancellationError {
+                throw SentomaruError.cancelled
+            } catch {
+                return nil
+            }
+        }
+        func waitOrRefuse(_ answer: ReattestationAnswer) -> ReattestationOutcome {
+            switch answer.status {
+            case 429, 503:
+                let reason: ReattestationWait = answer.status == 429 ? .RATE_LIMITED : .UNAVAILABLE
+                if let asked = answer.retryAfterSeconds, asked > 0 {
+                    let seconds = min(asked, Self.maxReattestHold)
+                    reattestHold = (now().addingTimeInterval(TimeInterval(seconds)), seconds, reason)
+                }
+                return .notNow(reason, retryAfterSeconds: answer.retryAfterSeconds)
+            case 409 where ReattestationParsing.code(answer) == "replay": return .notNow(.UNAVAILABLE, retryAfterSeconds: nil)
+            default: return .refused(code: ReattestationParsing.code(answer), status: answer.status)
+            }
+        }
+
+        // 1. Challenge (body not read by the server).
+        guard let issued = try await deliver(challengeUrl, Self.reattestChallengeOperation, Data("{}".utf8)) else {
+            return .notNow(.UNAVAILABLE, retryAfterSeconds: nil)
+        }
+        guard issued.status == 200 || issued.status == 201 else { return waitOrRefuse(issued) }
+        guard let challenge = ReattestationParsing.challenge(issued) else { return .refused(code: "unexpected-answer", status: issued.status) }
+        if generation != lifecycleGeneration { throw SentomaruError.cancelled }
+
+        // 2. The assertion over the challenge, then the submission.
+        let assertion: Data
+        do {
+            assertion = try await appAttest.generateAssertion(
+                appAttestKeyId, clientDataHash: AppAttestBinding.reattestClientDataHash(challengeId: challenge.id, challenge: challenge.bytes, spki: spki))
+        } catch {
+            throw Self.attestError(error)
+        }
+        guard (1...AppAttestBinding.maxAssertion).contains(assertion.count) else { throw SentomaruError.keyUnavailable }
+        try checkCancelled()
+        guard let answer = try await deliver(submitUrl, Self.reattestOperation,
+                                             AppAttestBinding.reattestationBody(challengeId: challenge.id, assertion: assertion)) else {
+            return .notNow(.UNAVAILABLE, retryAfterSeconds: nil)
+        }
+        guard answer.status == 200 else { return waitOrRefuse(answer) }
+        guard let result = ReattestationParsing.result(answer), result.challengeId == challenge.id,
+              result.installationId == grant.installationId else {
+            return .refused(code: "unexpected-answer", status: answer.status)
+        }
+        return .completed(result)
+    }
+
     // MARK: - Reset
 
     /// Explicit local reset only (server revocation stays with the consumer). Deletes every key this scope owns and
@@ -595,6 +696,7 @@ public final class SentomaruClient: @unchecked Sendable {
         try await gate.run {
             lifecycleGeneration += 1
             clearRenewalBackoff()
+            reattestHold = nil
             try keyCall { try keys.deleteOwned(prefix: "sentomaru.v1.\(config.identity).") }
             try storeWrite(nil)
             installMarker?.removeObject(forKey: installMarkerKey)

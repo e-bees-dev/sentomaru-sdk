@@ -78,6 +78,11 @@ data class SnapshotOptions(
     val session: Boolean = false,
     val screen: Boolean = false,
     val deviceThreat: DeviceThreatSignals? = null,
+    /**
+     * kmp-api-v1 1.1 (w221-4, catalog 1.25.0): adds `native_hook_indicated` on iOS, an opt-in observe signal (never a verdict). Ignored on
+     * Android, whose hybrid core does not collect it yet (the same as the React Native, Capacitor and Cordova layers).
+     */
+    val nativeHook: Boolean = false,
 )
 
 /** Plano 44: the app's own package lists for the Android threat detectors. Package names stay in the app, never in a `detail`. */

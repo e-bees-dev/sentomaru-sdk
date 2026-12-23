@@ -16,7 +16,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "SentomaruCore", path: "ios/Sources/SentomaruCore"),
-        .target(name: "Sentomaru", dependencies: ["SentomaruCore"], path: "ios/Sources/Sentomaru"),
+        .target(name: "Sentomaru", dependencies: ["SentomaruCore"], path: "ios/Sources/Sentomaru",
+                resources: [.copy("PrivacyInfo.xcprivacy")]),
         .target(name: "SentomaruHybridCore", dependencies: ["Sentomaru"], path: "ios/Sources/SentomaruHybridCore"),
         .target(name: "SentomaruCordovaBridge", dependencies: ["SentomaruHybridCore"], path: "ios-bridge/Sources/SentomaruCordovaBridge"),
         .target(name: "SentomaruCordova",

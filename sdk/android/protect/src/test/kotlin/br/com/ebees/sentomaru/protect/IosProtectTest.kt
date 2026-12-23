@@ -304,6 +304,10 @@ class IosProtectTest {
             assertEquals(err, 0, code)
             val rep = JsonParser.parseString(stdout).asJsonObject
             assertEquals(2, rep.getAsJsonArray("controls").size())
+            // w220-5 (owner, 21/12/2026): the ATS pin-set has no expiration, and the warning says so.
+            val atsWarning = rep.getAsJsonArray("warnings").map { it.asJsonObject }.single { it.get("code").asString == "ios-pinning-ats-scope" }
+            assertTrue(atsWarning.toString(), atsWarning.get("detail").asString.contains("no expiration"))
+            assertTrue(atsWarning.toString(), atsWarning.get("detail").asString.contains("until the app is updated"))
             val protectedIpa = File(outDir, "app.protected.ipa")
             val read = IpaReader.read(protectedIpa)
             assertEquals(listOf("api.example.com"), read.ats.pinnedDomains)

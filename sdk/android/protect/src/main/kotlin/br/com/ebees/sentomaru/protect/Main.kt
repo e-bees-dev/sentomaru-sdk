@@ -35,11 +35,18 @@ object Cli {
     //   exit 0 with `outcome: verified` and no output file (it was `control-failed` `nothing to apply`); the `sbom` warning change already on main.
     //   After cli-v0.6.6, unpublished, still 0.6.6: `sbom --apk` (G21, 14/12/2026), the partial SBOM of a finished APK or AAB.
     //   #753 (w205, unpublished, still 0.6.6): `seal-ios`, the iOS producer of the sealed format in the app's build.
-    const val BUILD = "0.6.7"
+    // 0.6.7 (published 20/12/2026, tag cli-v0.6.7, run 50615916695): iOS .ipa post-build (`device-signals`, `network-pinning` through
+    //   NSPinnedDomains, #816), `sbom --apk` and `seal-ios`. Never mirrored (sentomaru-sdk, sentomaru-shield go from cli-v0.6.6 to cli-v0.6.8).
+    // 0.6.8 (published 22/12/2026, run 51107876057; w224-7, w228, w229): `api-inventory`, the backend's API inventory (W-B13) to the scope,
+    //   with exit codes 9 (upload-forbidden) and 10 (upload-refused); `--enumeration` sends the object-enumeration leads (0346), leaving out a
+    //   lead whose route the server would refuse (`enumerationSkipped`); `sbom` refuses `pub deps` without `directDependencies` (D2, w228);
+    //   the study policy template is study-v2 (w220-21). Controls and runtime of 0.6.7; the verifiers changed only in comments (#845), with their own 0.6.8 pins.
+    //   Notes: docs/devsecops/RELEASE_CLI_0_6_8.md.
+    const val BUILD = "0.6.8"
     /** D-16-lab-gate: the stable `detail` of the `usage` refusal of SENTOMARU_LAB=1 in a registered run (cli-v1.md). */
     const val LAB_GATE_REGISTERED = "lab-gate-registered: SENTOMARU_LAB=1 needs --lab-unregistered"
     /**
-     * w202 G03 (after cli-v0.6.6, not released): the stable `detail` suffix of the `app-incompatible` refusal of an APK input
+     * w202 G03 (after cli-v0.6.6, released in cli-v0.6.7): the stable `detail` suffix of the `app-incompatible` refusal of an APK input
      * with a control that edits an AAB only (`network-pinning`), in the dry run and in the real run (cli-v1.md).
      */
     const val APK_INPUT_UNSUPPORTED = "apk-input-unsupported (this control edits an AAB only: run it on the AAB, or remove it from the APK profile)"
@@ -63,6 +70,8 @@ object Cli {
         if (args.firstOrNull() == "profile") return ProfileFetch.run(args.drop(1), env, out, err)
         // Plano 41 (C1, C3): the first step of every CI: detect the platform, exchange its OIDC token, save the credential.
         if (args.firstOrNull() == "ci") return CiLogin.run(args.drop(1), env, out, err)
+        // W-B13 phase 2 (w224-7): the backend's API inventory (the collector's observed file and the OpenAPI routes) to the scope.
+        if (args.firstOrNull() == "api-inventory") return ApiInventoryUpload.run(args.drop(1), env, out, err)
         if (args == listOf("--version") || args == listOf("--version", "--json")) {
             out(if ("--json" in args) gson.toJson(cli()) else "sentomaru protect $BUILD (contract v$VERSION, runtime sdk $RUNTIME_SDK)")
             return 0
@@ -161,7 +170,7 @@ object Cli {
                         warn("device-signals-needs-sdk", "the list only takes effect in an app that links the Sentomaru SDK and attaches the collected signals itself; decided for the HML only")
                     }
                     if (iosPlan.pinning != null) {
-                        warn("ios-pinning-ats-scope", "NSPinnedDomains applies to Apple ATS (URLSession/WKWebView) only, not direct sockets (e.g. Flutter dart:io)")
+                        warn("ios-pinning-ats-scope", "NSPinnedDomains applies to Apple ATS (URLSession/WKWebView) only, not direct sockets (e.g. Flutter dart:io); it has no expiration, so there is no 180-day brake as on Android: a leaked pinned key stays accepted until the app is updated")
                     }
                     report.add("registration", gson.toJsonTree(mapOf("status" to "not-registered", "buildId" to null)))
                     warn("ipa-run-not-registered", "an iOS run is not registered on the API in this build")

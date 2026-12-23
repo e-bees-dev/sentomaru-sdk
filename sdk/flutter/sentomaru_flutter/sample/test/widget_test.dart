@@ -79,7 +79,7 @@ class SampleFakePlatform extends SentomaruFlutterPlatform {
   bool? lastRasp;
 
   @override
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat}) async {
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat, bool nativeHook = false}) async {
     lastRasp = rasp;
     return SignalsSnapshot(collectedAt: DateTime.utc(2026, 10, 21), durationMs: 3, observations: await collectSignals());
   }

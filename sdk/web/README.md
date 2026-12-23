@@ -33,6 +33,18 @@ returned in `send` with that `contentType`). It refuses with a `SentomaruSigning
 boundary when it sends; use `createSentomaruFetch`, below), `Blob` (read it first) and any body over 32 KiB. A stored value that is not a non-extractable P-256 pair is
 replaced, never used. Clearing site data removes the key.
 
+## Signed uploads (1.1.0, #631)
+
+```js
+import { signFormData, signUpload } from '@ebees/sentomaru-web';
+const { body, headers } = await signFormData({ formData, keyPair, keyId, nonce, url });   // headers include Content-Type with the boundary of `body`
+await fetch(url, { method: 'POST', headers, body });                                        // send `body` as it is, never the FormData again
+const file = await signUpload({ file, keyPair, keyId, nonce, url, method: 'PUT' });         // Blob/File up to 32 KiB
+```
+
+React / SPA: `createSentomaruUpload(options)(url, formDataOrFile)` over the signed fetch. The 32 KiB limit (`MAX_SIGNED_BODY_BYTES`) still holds; for a bigger file sign
+`fileManifest(file)`. Package size at 1.1.0 is in `CHANGELOG.md`.
+
 ## What can be signed, and uploads (1.0.1, #621)
 
 The server checks the `Content-Digest` against the bytes your backend forwards (`SentomaruWebSession.ProofFrom` in Sentomaru.AspNetCore), so the SDK signs only bytes
@@ -43,7 +55,7 @@ that are known before sending and are the ones sent:
 | string, JSON, bytes | yes | yes | yes (`serializeBody()`) |
 | `URLSearchParams` / `HttpParams` | yes (`toString()`, what `fetch` sends) | yes | yes |
 | `Blob` / `File` | yes (its bytes) | yes | yes |
-| `FormData` | **refused** (`unsignable-body`) | yes: the `Request` is built first and its multipart bytes, boundary included, are signed | **refused**: HttpClient lets the browser pick the boundary |
+| `FormData` | **refused** by `signRequest`; since 1.1.0 `signFormData` signs the multipart bytes it built (`encodeFormData`) | yes: the `Request` is built first and its multipart bytes, boundary included, are signed | yes since 1.1.0: serialized once, those bytes (ArrayBuffer) are signed and replace the body, with the boundary's `Content-Type` |
 | `ReadableStream` | refused | refused | refused |
 | over 32 KiB (`MAX_SIGNED_BODY_BYTES`) | refused (`body-too-large`) | refused | refused |
 
@@ -72,8 +84,8 @@ export const sentomaruInterceptor: HttpInterceptorFn = createAngularInterceptor(
 // providers: [provideHttpClient(withInterceptors([sentomaruInterceptor]))]
 ```
 
-Nothing is signed until HttpClient subscribes. A `FormData` body makes the Observable error (`unsignable-body`): send JSON, `URLSearchParams`, a `Blob`, or use the
-`fetch` adapter for that call.
+Nothing is signed until HttpClient subscribes. Since 1.1.0 a `FormData` body is signed too: the interceptor serializes it once, signs those bytes and sends them as the
+body with the matching `Content-Type` (never rebuild the multipart: the boundary is random). A body it cannot sign (a stream, over 32 KiB) makes the Observable error.
 
 React, Next.js or a plain SPA:
 

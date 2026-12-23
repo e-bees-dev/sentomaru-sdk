@@ -291,7 +291,12 @@ object Sbom {
         val root = (deps.get("root")?.asString?.let { byName[it] } ?: packages.firstOrNull { it.get("kind")?.asString == "root" })
             ?.takeIf { it.get("kind")?.asString == "root" } ?: throw ProtectException(ErrorCode.INPUT_FORMAT, "pub deps has no root package")
         val seen = sortedSetOf<String>()
-        val stack = ArrayDeque(root.getAsJsonArray("directDependencies")?.map { it.asString } ?: emptyList())
+        // D2 (w228): without `directDependencies` this used to start from an empty list and answer "0 pub packages", which the gate then approved
+        // without looking at a single Dart package. An empty list is valid (no dependency); a missing field is a format this reader does not know.
+        val direct = root.getAsJsonArray("directDependencies")
+            ?: throw ProtectException(ErrorCode.INPUT_FORMAT,
+                "pub deps has no directDependencies on the root package (a Dart/Flutter that does not write it); update Flutter or pass --pub-deps from a newer one")
+        val stack = ArrayDeque(direct.map { it.asString })
         while (stack.isNotEmpty()) {
             val name = stack.removeLast()
             if (name in seen) continue

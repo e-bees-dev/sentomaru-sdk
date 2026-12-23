@@ -5,7 +5,7 @@
 // Rules shared by both (#621): the digest is computed over the bytes that are actually sent; a request that should be signed and cannot be is NOT sent
 // unsigned unless the integrator turned `failClosed` off AND gave `onUnsigned`, which is told why (so an unsigned send is always on record).
 
-import { signRequest, normalizeBodyBytes, SentomaruSigningError, MAX_SIGNED_BODY_BYTES } from './sentomaru-web-signer.mjs';
+import { signRequest, normalizeBodyBytes, encodeFormData, SentomaruSigningError, MAX_SIGNED_BODY_BYTES } from './sentomaru-web-signer.mjs';
 
 const DEFAULT_PROTECTED_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -123,6 +123,19 @@ export function createSentomaruFetch({
   };
 }
 
+/**
+ * 1.1.0 (#631): the thin React / SPA upload helper. `createSentomaruUpload(options)(url, formDataOrFile, init)` is `createSentomaruFetch(options)` with a POST (FormData)
+ * or PUT (Blob/File) whose body is built into a Request first, so the digest covers the bytes (and boundary) actually sent. Same limits and `failClosed` rules.
+ */
+export function createSentomaruUpload(options) {
+  const sFetch = createSentomaruFetch(options);
+  return function sentomaruUpload(url, body, init = {}) {
+    const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+    if (!isForm && !(typeof Blob !== 'undefined' && body instanceof Blob)) throw new TypeError('createSentomaruUpload sends a FormData, a Blob or a File');
+    return sFetch(url, { method: isForm ? 'POST' : 'PUT', ...init, body });
+  };
+}
+
 /** The value Angular's HttpClient sends for `req.body` (HttpRequest.serializeBody when present; otherwise the same rules). */
 function angularBody(req) {
   if (typeof req.serializeBody === 'function') return req.serializeBody();
@@ -139,9 +152,10 @@ function angularBody(req) {
 /**
  * An Angular functional interceptor (`HttpInterceptorFn`, #621): it returns an Observable, as Angular requires. The package has no dependency, so the two RxJS
  * functions come from your app: `createAngularInterceptor({ rx: { from, switchMap }, getProofMaterial })` with `import { from, switchMap } from 'rxjs'`.
- * The digest covers the value HttpClient sends (`HttpRequest.serializeBody()`): JSON, string, bytes, URLSearchParams, HttpParams and Blob. A FormData body cannot be
- * signed here (the browser picks the multipart boundary): with `failClosed` (default) the Observable errors with a {@link SentomaruSigningError} and nothing is
- * sent; with `failClosed: false` the request goes unsigned after `onUnsigned(reason, { method, url })`. Same for missing proof material.
+ * The digest covers the value HttpClient sends (`HttpRequest.serializeBody()`): JSON, string, bytes, URLSearchParams, HttpParams and Blob. Since 1.1.0 a FormData body is
+ * serialized once, those multipart bytes are signed and the request is cloned with them as its body (ArrayBuffer) and the matching `Content-Type`. When signing is
+ * impossible (a stream, a body over 32 KiB, missing proof material) with `failClosed` (default) the Observable errors with a {@link SentomaruSigningError} and nothing
+ * is sent; with `failClosed: false` the request goes unsigned after `onUnsigned(reason, { method, url })`.
  */
 export function createAngularInterceptor({
   getProofMaterial,
@@ -160,11 +174,16 @@ export function createAngularInterceptor({
 
   const prepare = async (req, method, url) => {
     try {
-      const bytes = await normalizeBodyBytes(angularBody(req));
+      const raw = angularBody(req);
+      // 1.1.0 (#631): a FormData is serialized ONCE here, those bytes are signed and those same bytes replace the body, with the boundary's Content-Type.
+      const form = typeof FormData !== 'undefined' && raw instanceof FormData ? await encodeFormData(raw) : null;
+      const bytes = form ? form.bytes : await normalizeBodyBytes(raw);
       const material = await getProofMaterial({ method, url });
       if (!material?.keyPair || !material?.keyId || !material?.nonce) throw noMaterial();
       const signed = await signRequest({ keyPair: material.keyPair, keyId: material.keyId, nonce: material.nonce, method, url, body: bytes, created: material.created, subtle });
-      return req.clone({ setHeaders: signed });
+      if (!form) return req.clone({ setHeaders: signed });
+      // An exact ArrayBuffer: HttpClient sends it untouched (a typed-array view would be JSON-serialized).
+      return req.clone({ body: form.bytes.buffer.slice(form.bytes.byteOffset, form.bytes.byteOffset + form.bytes.byteLength), setHeaders: { ...signed, 'Content-Type': form.contentType } });
     } catch (error) {
       const failure = asSigningError(error);
       if (failClosed !== false) throw failure;

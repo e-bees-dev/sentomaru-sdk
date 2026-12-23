@@ -12,6 +12,8 @@
 // The JS facade (src/index.ts) asks for `NativeModules.Sentomaru`, the name the Android module has: remap the class to it.
 @interface RCT_EXTERN_REMAP_MODULE(Sentomaru, SentomaruReactNativeModule, NSObject)
 
+// w221-4: the single entry the JS facade calls (NativeSentomaru.ts `call(method, args)`), as the Kotlin module.
+RCT_EXTERN_METHOD(call:(NSString *)method args:(NSDictionary *)args resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(initialize:(NSDictionary *)options resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(state:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(reenrollmentReason:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)

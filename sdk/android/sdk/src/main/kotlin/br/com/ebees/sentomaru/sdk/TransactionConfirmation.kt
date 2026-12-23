@@ -45,6 +45,15 @@ fun interface TransactionConfirming {
 }
 
 /**
+ * #833: the port of the confirmation screen for the summaries of operations without an amount ([OperationSummary]). Apart from
+ * [TransactionConfirming] (a `fun interface` cannot gain a method): an app's own payment screen keeps working and never receives
+ * these profiles. [ProtectedTransactionConfirmation] implements both.
+ */
+fun interface OperationSummaryConfirming {
+    fun confirm(summary: OperationSummary, onOutcome: (ConfirmationOutcome) -> Unit)
+}
+
+/**
  * Texts of the confirmation screen. The defaults are Portuguese; the app passes its own for other languages. The texts are
  * captions only: the values on the screen come from the [TransactionSummary] fields and nothing else (K06), and the amount is
  * shown as `currency amount` with the canonical `1250.00`, never reformatted, so what is shown is what is signed.
@@ -57,6 +66,21 @@ data class ConfirmationTexts @JvmOverloads constructor(
     val institution: String = "Instituição",
     val confirm: String = "Confirmar",
     val cancel: String = "Cancelar",
+    // #833 (operation-summary contract, section 6): captions of the profiles without an amount; Portuguese defaults (decision D6).
+    val pixKeyTitle: String = "Confirme a nova chave PIX",
+    val keyType: String = "Tipo de chave",
+    val keyTypeLabels: Map<PixKeyType, String> = mapOf(PixKeyType.CPF to "CPF", PixKeyType.CNPJ to "CNPJ",
+        PixKeyType.PHONE to "Celular", PixKeyType.EMAIL to "E-mail", PixKeyType.EVP to "Chave aleatória"),
+    val newKey: String = "Nova chave",
+    val holder: String = "Titular",
+    val maskedKeyNote: String = "Parte da chave está oculta.",
+    val approvalTitle: String = "Confirme a operação",
+    val action: String = "Ação",
+    val subject: String = "Assunto",
+    val reference: String = "Referência",
+    val counterparty: String = "Outra parte",
+    /** The label of each action code, in the app's language. Without one the screen shows the code itself (never an empty row). */
+    val actionLabels: Map<String, String> = emptyMap(),
 )
 
 /** The decisions of the confirmation screen, kept apart from the Activity so that they are tested without a device. */
@@ -90,6 +114,35 @@ internal object ConfirmationRules {
         summary.recipientInstitution?.let { add(texts.institution to it) }
     }
 
+    /** #833: the rows of a profile without an amount, caption and value: a function of the summary fields only (K06). The new
+     *  PIX key is drawn as [PixKeyType.display] says (decision D2); an action without a label shows its code. */
+    fun rows(summary: OperationSummary, texts: ConfirmationTexts): List<Pair<String, String>> = buildList {
+        when (summary) {
+            is PixKeyChangeSummary -> {
+                add(texts.keyType to (texts.keyTypeLabels[summary.keyType] ?: summary.keyType.name))
+                add(texts.newKey to (summary.keyType.display(summary.newKey) ?: ""))
+                add(texts.holder to summary.holderName)
+                summary.holderInstitution?.let { add(texts.institution to it) }
+            }
+            is OperationApprovalSummary -> {
+                add(texts.action to (texts.actionLabels[summary.action]?.takeIf { it.isNotBlank() } ?: summary.action))
+                add(texts.subject to summary.subject)
+                summary.reference?.let { add(texts.reference to it) }
+                summary.counterpartyName?.let { add(texts.counterparty to it) }
+            }
+        }
+    }
+
+    /** The screen of a summary: title, rows and, only for a masked key, the note that part of it is hidden. */
+    fun screen(summary: TransactionSummary, texts: ConfirmationTexts) = Screen(texts.title, rows(summary, texts), null)
+
+    fun screen(summary: OperationSummary, texts: ConfirmationTexts) = when (summary) {
+        is PixKeyChangeSummary -> Screen(texts.pixKeyTitle, rows(summary, texts), texts.maskedKeyNote.takeIf { summary.keyType.masked })
+        is OperationApprovalSummary -> Screen(texts.approvalTitle, rows(summary, texts), null)
+    }
+
+    class Screen(val title: String, val rows: List<Pair<String, String>>, val note: String?)
+
     /** A protected screen needs at least `FLAG_SECURE`; without it the screen is not shown and nothing is signed. */
     fun protectedEnough(secure: Boolean): Boolean = secure
 }
@@ -100,7 +153,10 @@ internal object ConfirmationRules {
  * A screen recreated after the process died finds no entry and closes: nothing is shown, nothing is signed.
  */
 internal object ConfirmationRegistry {
-    class Pending(val summary: TransactionSummary, val texts: ConfirmationTexts, val onOutcome: (ConfirmationOutcome) -> Unit)
+    class Pending(val screen: ConfirmationRules.Screen, val texts: ConfirmationTexts, val onOutcome: (ConfirmationOutcome) -> Unit) {
+        constructor(summary: TransactionSummary, texts: ConfirmationTexts, onOutcome: (ConfirmationOutcome) -> Unit) :
+            this(ConfirmationRules.screen(summary, texts), texts, onOutcome)
+    }
 
     private val pending = ConcurrentHashMap<String, Pending>()
     private val random = SecureRandom()
@@ -136,9 +192,15 @@ internal object ConfirmationRegistry {
 class ProtectedTransactionConfirmation @JvmOverloads constructor(
     private val activity: Activity,
     private val texts: ConfirmationTexts = ConfirmationTexts(),
-) : TransactionConfirming {
-    override fun confirm(summary: TransactionSummary, onOutcome: (ConfirmationOutcome) -> Unit) {
-        val token = ConfirmationRegistry.put(ConfirmationRegistry.Pending(summary, texts, onOutcome))
+) : TransactionConfirming, OperationSummaryConfirming {
+    override fun confirm(summary: TransactionSummary, onOutcome: (ConfirmationOutcome) -> Unit) =
+        open(ConfirmationRules.screen(summary, texts), onOutcome)
+
+    override fun confirm(summary: OperationSummary, onOutcome: (ConfirmationOutcome) -> Unit) =
+        open(ConfirmationRules.screen(summary, texts), onOutcome)
+
+    private fun open(screen: ConfirmationRules.Screen, onOutcome: (ConfirmationOutcome) -> Unit) {
+        val token = ConfirmationRegistry.put(ConfirmationRegistry.Pending(screen, texts, onOutcome))
         val start = Runnable {
             try {
                 activity.startActivity(Intent(activity, TransactionConfirmationActivity::class.java)
@@ -178,11 +240,12 @@ class TransactionConfirmationActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(padding, padding, padding, padding)
         }
-        column.addView(TextView(this).apply { text = current.texts.title; textSize = 22f })
-        for ((caption, value) in ConfirmationRules.rows(current.summary, current.texts)) {
+        column.addView(TextView(this).apply { text = current.screen.title; textSize = 22f })
+        for ((caption, value) in current.screen.rows) {
             column.addView(TextView(this).apply { text = caption; textSize = 13f; setPadding(0, padding / 2, 0, 0) })
             column.addView(TextView(this).apply { text = value; textSize = 18f; setTextIsSelectable(false) })
         }
+        current.screen.note?.let { note -> column.addView(TextView(this).apply { text = note; textSize = 13f; setPadding(0, padding / 2, 0, 0) }) }
         confirmButton = Button(this).apply {
             text = current.texts.confirm
             isEnabled = false

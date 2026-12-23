@@ -44,6 +44,41 @@ public final class SentomaruKmpSnapshot: NSObject, Sendable {
     }
 }
 
+/// w220-18: what `reattest`/`reattestIfDue` answer (the contract's `reattestationReply`, typed). `outcome` is `completed`, `notNow` or
+/// `refused`; only the members of that outcome are set (the others are nil, 0 or false). A `completed` is the server's record that
+/// this installation's App Attest key signed its challenge now, never a verdict on the device.
+@objc(SentomaruKmpReattestation)
+public final class SentomaruKmpReattestation: NSObject, Sendable {
+    @objc public let outcome: String
+    @objc public let installationId: String?
+    @objc public let challengeId: String?
+    @objc public let reattestedAt: String?
+    @objc public let hardwareStatus: String?
+    @objc public let attestationStatus: String?
+    @objc public let attestationReason: String?
+    @objc public let buildMatchState: String?
+    @objc public let buildMatchReason: String?
+    @objc public let appIdentityState: String?
+    @objc public let appIdentityReason: String?
+    @objc public let replayed: Bool
+    /// `notNow`: `RATE_LIMITED` or `UNAVAILABLE`, and the wait the server asked for (0 = none given).
+    @objc public let reason: String?
+    @objc public let retryAfterMs: Int64
+    /// `refused`: the server's JSON `code` and the HTTP status.
+    @objc public let code: String?
+    @objc public let status: Int
+    init(outcome: String, result: [String: Any] = [:], reason: String? = nil, retryAfterMs: Int64 = 0, code: String? = nil, status: Int = 0) {
+        func text(_ key: String) -> String? { result[key] as? String }
+        self.outcome = outcome
+        installationId = text("installationId"); challengeId = text("challengeId"); reattestedAt = text("reattestedAt")
+        hardwareStatus = text("hardwareStatus"); attestationStatus = text("attestationStatus"); attestationReason = text("attestationReason")
+        buildMatchState = text("buildMatchState"); buildMatchReason = text("buildMatchReason")
+        appIdentityState = text("appIdentityState"); appIdentityReason = text("appIdentityReason")
+        replayed = result["replayed"] as? Bool ?? false
+        self.reason = reason; self.retryAfterMs = retryAfterMs; self.code = code; self.status = status
+    }
+}
+
 /// Objective-C facade over `SentomaruHybridBridge`, for the Kotlin/Native module. One instance per client; calls run in the
 /// order they arrive (the bridge's serial queue). Adds no method, default or retry (hybrid-bridge-v1).
 @objc(SentomaruKmpBridge)
@@ -70,6 +105,48 @@ public final class SentomaruKmpBridge: NSObject, @unchecked Sendable {
                                    "sdkWrapper": "kmp"]
         if let renewalUrl { args["renewalUrl"] = renewalUrl }
         call("initialize", args) { reply in completion(Self.error(reply)) }
+    }
+
+    /// w220-18: `initialize` with the optional reattestation routes (`https`, hosts inside `allowedHosts`; both or none, else
+    /// `ConfigurationError`). `reattestationMinIntervalSeconds` is checked (positive integer or nil) and not used on iOS.
+    @objc public func initialize(organization: String, app: String, environment: String, allowedHosts: [String],
+                                 enrollmentUrl: String, rotationGracePeriodDays: Int, renewalUrl: String?,
+                                 declaredEnforce: Bool, declaredInstallationResponse: Bool,
+                                 reattestationChallengeUrl: String?, reattestationSubmitUrl: String?,
+                                 reattestationMinIntervalSeconds: NSNumber?,
+                                 completion: @escaping @Sendable (NSError?) -> Void) {
+        var args: [String: Any] = ["organization": organization, "app": app, "environment": environment,
+                                   "allowedHosts": allowedHosts, "enrollmentUrl": enrollmentUrl,
+                                   "rotationGracePeriodDays": rotationGracePeriodDays,
+                                   "declaredEnforce": declaredEnforce, "declaredInstallationResponse": declaredInstallationResponse,
+                                   "sdkWrapper": "kmp"]
+        if let renewalUrl { args["renewalUrl"] = renewalUrl }
+        if let reattestationChallengeUrl { args["reattestationChallengeUrl"] = reattestationChallengeUrl }
+        if let reattestationSubmitUrl { args["reattestationSubmitUrl"] = reattestationSubmitUrl }
+        if let reattestationMinIntervalSeconds { args["reattestationMinIntervalSeconds"] = reattestationMinIntervalSeconds }
+        call("initialize", args) { reply in completion(Self.error(reply)) }
+    }
+
+    /// w220-18: true once `initialize` gave the routes (the iOS SDK keeps no local wait); `InvalidRequest:PARAMS` without them.
+    @objc public func reattestationDue(completion: @escaping @Sendable (Bool, NSError?) -> Void) {
+        call("reattestationDue", nil) { reply in completion(reply.value as? Bool ?? false, Self.error(reply)) }
+    }
+
+    /// w220-18: the App Attest reattestation (contract `reattestation-v1` 1.1). Same flow as `reattest` on iOS.
+    @objc public func reattestIfDue(completion: @escaping @Sendable (SentomaruKmpReattestation?, NSError?) -> Void) {
+        reattestCall("reattestIfDue", completion)
+    }
+
+    @objc public func reattest(completion: @escaping @Sendable (SentomaruKmpReattestation?, NSError?) -> Void) {
+        reattestCall("reattest", completion)
+    }
+
+    private func reattestCall(_ method: String, _ completion: @escaping @Sendable (SentomaruKmpReattestation?, NSError?) -> Void) {
+        call(method, nil) { reply in
+            if let failure = Self.error(reply) { return completion(nil, failure) }
+            guard let value = Self.reattestation(reply.value) else { return completion(nil, Self.nsError(SentomaruHybridBridge.channelError)) }
+            completion(value, nil)
+        }
     }
 
     @objc public func state(completion: @escaping @Sendable (String?, NSError?) -> Void) {
@@ -122,11 +199,19 @@ public final class SentomaruKmpBridge: NSObject, @unchecked Sendable {
         collectSignalsSnapshot(rasp: rasp, expectedSignerDigests: expectedSignerDigests, session: false, screen: false, completion: completion)
     }
 
-    /// Plano 44: the same with `session` (`call_active`) and `screen` (`screen_shared`, and `screen_capture` `unsupported`). The Android
-    /// threat lists (`deviceThreat`) have no iOS counterpart, so this bridge does not take them.
+    /// Plano 44: the same with `session` (`call_active`) and `screen` (`screen_shared`, and `screen_capture`, measured since w220-19
+    /// once a screen was marked). The Android threat lists (`deviceThreat`) have no iOS counterpart, so this bridge does not take them.
     @objc public func collectSignalsSnapshot(rasp: Bool, expectedSignerDigests: [String]?, session: Bool, screen: Bool,
                                              completion: @escaping @Sendable (SentomaruKmpSnapshot?, NSError?) -> Void) {
+        collectSignalsSnapshot(rasp: rasp, expectedSignerDigests: expectedSignerDigests, session: session, screen: screen,
+                               nativeHook: false, completion: completion)
+    }
+
+    /// w220-19 (catalog 1.25.0): the same with `nativeHook` (`native_hook_indicated`; opt-in, observe only, never a verdict).
+    @objc public func collectSignalsSnapshot(rasp: Bool, expectedSignerDigests: [String]?, session: Bool, screen: Bool, nativeHook: Bool,
+                                             completion: @escaping @Sendable (SentomaruKmpSnapshot?, NSError?) -> Void) {
         var args: [String: Any] = ["rasp": rasp, "session": session, "screen": screen]
+        if nativeHook { args["nativeHook"] = true }
         if let expectedSignerDigests { args["expectedSignerDigests"] = expectedSignerDigests }
         call("collectSignalsSnapshot", args) { reply in
             if let failure = Self.error(reply) { return completion(nil, failure) }
@@ -167,6 +252,25 @@ public final class SentomaruKmpBridge: NSObject, @unchecked Sendable {
               let ms = (value["durationMs"] as? NSNumber)?.int64Value, let items = value["observations"] as? [[String: Any]],
               let observations = signals(items) else { return nil }
         return SentomaruKmpSnapshot(collectedAt: collectedAt, durationMs: ms, observations: observations)
+    }
+
+    /// Strict: `outcome` and the members of that outcome must be there with their types, else nil (`ChannelError`).
+    static func reattestation(_ value: Any?) -> SentomaruKmpReattestation? {
+        guard let map = value as? [String: Any], let outcome = map["outcome"] as? String else { return nil }
+        switch outcome {
+        case "completed":
+            guard let result = map["result"] as? [String: Any], result["installationId"] is String, result["challengeId"] is String,
+                  result["reattestedAt"] is String, result["hardwareStatus"] is String, result["attestationStatus"] is String,
+                  result["replayed"] is Bool else { return nil }
+            return SentomaruKmpReattestation(outcome: outcome, result: result)
+        case "notNow":
+            guard let reason = map["reason"] as? String, let ms = (map["retryAfterMs"] as? NSNumber)?.int64Value, ms >= 0 else { return nil }
+            return SentomaruKmpReattestation(outcome: outcome, reason: reason, retryAfterMs: ms)
+        case "refused":
+            guard let code = map["code"] as? String, !code.isEmpty, let status = (map["status"] as? NSNumber)?.intValue else { return nil }
+            return SentomaruKmpReattestation(outcome: outcome, code: code, status: status)
+        default: return nil
+        }
     }
 
     static func grant(_ value: Any?) -> SentomaruKmpGrant? {

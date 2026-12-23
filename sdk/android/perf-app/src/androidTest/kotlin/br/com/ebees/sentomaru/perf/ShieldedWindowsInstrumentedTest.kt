@@ -26,7 +26,8 @@ import org.junit.runner.RunWith
  * (failures W-01 to W-07 of `G10_UI_SHIELD.md`). It does not capture the screen: whether the system then refuses a capture
  * (W-09) or a non-tool accessibility service stops reading (W-10) is measured in the plan 44 techniques lab, not here.
  * Hosted by the perf lab app (BaselineActivity, which never touches the SDK), compiled in CI with `assembleDebugAndroidTest`; run
- * with `am instrument` on any device or emulator with API 28+ (never in CI: no device). Nothing leaves the device.
+ * with `am instrument` on any device or emulator with API 28+; w225-10: the nightly `rasp-emulator` runs each case on its AVD
+ * (`verification/run_ui_signals_emulator.py`). Nothing leaves the device.
  */
 @RunWith(AndroidJUnit4::class)
 class ShieldedWindowsInstrumentedTest {

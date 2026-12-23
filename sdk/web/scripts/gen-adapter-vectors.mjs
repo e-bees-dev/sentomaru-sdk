@@ -2,8 +2,9 @@
 // serialization the browser uses), so the .NET side checks them through SentomaruWebSession.ProofFrom and the server's WebRequestSignatureVerifier
 // (WebSdkAdapterParityTests). The keys are generated here and discarded; nothing secret is written. Run from sdk/web: node scripts/gen-adapter-vectors.mjs
 import { writeFileSync } from 'node:fs';
-import { generateSessionKey, exportPublicKey } from '../sentomaru-web-signer.mjs';
-import { createSentomaruFetch } from '../sentomaru-web-adapters.mjs';
+import { generateSessionKey, exportPublicKey, signFormData, signUpload } from '../sentomaru-web-signer.mjs';
+import { from, switchMap, of, collect } from '../test-support/mini-rx.mjs';
+import { createSentomaruFetch, createAngularInterceptor } from '../sentomaru-web-adapters.mjs';
 
 const toB64 = bytes => Buffer.from(bytes).toString('base64');
 const keyPair = await generateSessionKey();
@@ -38,6 +39,33 @@ for (const [name, input, init] of cases) {
     contentType: captured.headers.get('content-type'), bodyBase64: toB64(new Uint8Array(await captured.arrayBuffer())),
     contentDigest: captured.headers.get('content-digest'), signatureInput: captured.headers.get('signature-input'), signature: captured.headers.get('signature'),
   });
+}
+
+// 1.1.0 (#631): the signer's own FormData and upload, and the Angular interceptor over a FormData. Bytes are built once and signed; the vector stores those bytes.
+const wireOf = (name, method, urlText, out, nonce) => {
+  const url = new URL(urlText);
+  return {
+    name, publicKey, keyId: 'k-sdk', nonce, now: 1_800_000_000, method, authority: url.host, path: url.pathname, query: url.search ? url.search.slice(1) : null,
+    contentType: out.headers['Content-Type'], bodyBase64: toB64(out.body), contentDigest: out.headers['Content-Digest'], signatureInput: out.headers['Signature-Input'], signature: out.headers.Signature,
+  };
+};
+const base = { keyPair, keyId: 'k-sdk', created: 1_800_000_000 };
+const signerForm = new FormData();
+signerForm.append('note', 'terceiro envio');
+signerForm.append('doc', new Blob(['%PDF-1.7 tiny'], { type: 'application/pdf' }), 'contrato.pdf');
+signedRequests.push(wireOf('formdata-signer', 'POST', 'https://shop.example.test/api/upload?via=signer',
+  await signFormData({ ...base, formData: signerForm, nonce: 'sdk-nonce-signer', url: 'https://shop.example.test/api/upload?via=signer' }), 'sdk-nonce-signer'));
+signedRequests.push(wireOf('upload-file', 'PUT', 'https://shop.example.test/api/file',
+  await signUpload({ ...base, file: new File(['conteudo do arquivo'], 'a.txt', { type: 'text/plain' }), nonce: 'sdk-nonce-file', url: 'https://shop.example.test/api/file' }), 'sdk-nonce-file'));
+{
+  const ngForm = new FormData();
+  ngForm.append('note', 'angular');
+  ngForm.append('doc', new Blob(['ng bytes'], { type: 'application/octet-stream' }), 'ng.bin');
+  const make = (body, headers = {}) => ({ method: 'POST', url: '/api/ng-upload', urlWithParams: '/api/ng-upload', body, headers, serializeBody: () => body, clone: u => make(u.body ?? body, { ...headers, ...u.setHeaders }) });
+  const intercept = createAngularInterceptor({ rx: { from, switchMap }, getProofMaterial: async () => ({ ...base, nonce: 'sdk-nonce-ng' }), baseOrigin: 'https://shop.example.test' });
+  const [handled] = await collect(intercept(make(ngForm), r => of(r)));
+  signedRequests.push(wireOf('formdata-angular', 'POST', 'https://shop.example.test/api/ng-upload',
+    { body: new Uint8Array(handled.body), headers: handled.headers }, 'sdk-nonce-ng'));
 }
 
 const stepUp = [

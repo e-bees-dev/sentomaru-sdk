@@ -58,8 +58,8 @@ class SentomaruFlutterTransactionTest {
         }
         var confirmed: List<Any?>? = null
         var confirmOutcome: (((String) -> Unit, (String) -> Unit) -> Unit) = { ok, _ -> ok("sentomaru-tx-v3.n.t.h.s") }
-        override fun confirmAndSign(operationId: String, body: ByteArray, summary: SentomaruFlutterTransaction.Summary,
-                                    texts: Map<String, String>, reason: String, cancelLabel: String, biometricOnly: Boolean,
+        override fun confirmAndSign(operationId: String, body: ByteArray, summary: SentomaruFlutterTransaction.Shown,
+                                    texts: Map<String, Any>, reason: String, cancelLabel: String, biometricOnly: Boolean,
                                     onSigned: (String) -> Unit, onError: (String) -> Unit) {
             thread = Thread.currentThread()
             confirmed = listOf(operationId, body, summary, texts, reason, cancelLabel, biometricOnly)
@@ -299,7 +299,66 @@ class SentomaruFlutterTransactionTest {
         assertEquals("Cancel", texts.cancel)
         assertEquals(defaults.confirm, texts.confirm)
         assertEquals(defaults.amount, texts.amount)
-        assertEquals(SentomaruFlutterTransaction.TEXT_KEYS, setOf("title", "amount", "recipient", "key", "institution", "confirm", "cancel"))
+        assertEquals(setOf("title", "amount", "recipient", "key", "institution", "confirm", "cancel"),
+            SentomaruFlutterTransaction.TEXT_KEYS.take(7).toSet())
+    }
+
+    // ---- #833: the profiles without an amount (operation-summary contract)
+
+    @Test
+    fun k833ConfirmAndSignPassesBothProfilesAndTheirLabels() {
+        val pix = mapOf<String, Any?>("kind" to "pix_key_change", "keyType" to "CPF", "newKey" to "12345678909",
+            "holderName" to "Titular Fictício", "holderInstitution" to null)
+        var port = FakePort()
+        val texts = mapOf("pixKeyTitle" to "Confirm the new PIX key", "keyTypeLabels" to mapOf("EVP" to "Random key"))
+        assertEquals("sentomaru-tx-v3.n.t.h.s", run(port, "txConfirmAndSign", mapOf("operationId" to "op-1", "body" to ByteArray(0),
+            "summary" to pix, "texts" to texts)).value)
+        val shown = port.confirmed!![2] as SentomaruFlutterTransaction.PixKeyChange
+        assertEquals(listOf("CPF", "12345678909", "Titular Fictício", null), listOf(shown.keyType, shown.newKey, shown.holderName, shown.holderInstitution))
+        assertEquals(texts, port.confirmed!![3])
+        assertFalse(shown.toString().contains("12345678909"))
+
+        port = FakePort()
+        val approval = mapOf<String, Any?>("kind" to "operation_approval", "action" to "demand_completion", "subject" to "Demanda 4821",
+            "reference" to "DEM-4821")
+        run(port, "txConfirmAndSign", mapOf("operationId" to "op-1", "body" to ByteArray(0), "summary" to approval,
+            "texts" to mapOf("actionLabels" to mapOf("demand_completion" to "Complete request"))))
+        val op = port.confirmed!![2] as SentomaruFlutterTransaction.OperationApproval
+        assertEquals(listOf("demand_completion", "Demanda 4821", "DEM-4821", null), listOf(op.action, op.subject, op.reference, op.counterpartyName))
+    }
+
+    @Test
+    fun k833AnUnknownKindIsAnInvalidSummaryAndAMalformedOneIsInvalidParams() {
+        val unknown = FakePort()
+        assertEquals("Transaction:INVALID_SUMMARY", run(unknown, "txConfirmAndSign", mapOf("operationId" to "op", "body" to ByteArray(0),
+            "summary" to mapOf("kind" to "payment", "amount" to "1.00"))).error)
+        assertNull(unknown.confirmed)
+        val pix = mapOf<String, Any?>("kind" to "pix_key_change", "keyType" to "CPF", "newKey" to "12345678909", "holderName" to "T")
+        for (args in listOf(
+            mapOf("summary" to pix - "newKey"),
+            mapOf("summary" to pix + ("holderInstitution" to 1)),
+            mapOf("summary" to mapOf("kind" to 1, "amount" to "1.00")),
+            mapOf("summary" to pix, "texts" to mapOf("keyTypeLabels" to "Random key")),
+            mapOf("summary" to pix, "texts" to mapOf("actionLabels" to mapOf("a" to " "))),
+        )) {
+            val port = FakePort()
+            assertEquals(args.toString(), "InvalidRequest:PARAMS",
+                run(port, "txConfirmAndSign", args + mapOf("operationId" to "op", "body" to ByteArray(0))).error)
+            assertNull(port.confirmed)
+        }
+    }
+
+    @Test
+    fun k833CaptionsOfTheProfilesReplaceOnlyTheOnesSent() {
+        val texts = AndroidTransactionPort.confirmationTexts(mapOf("action" to "Action", "keyTypeLabels" to mapOf("EVP" to "Random key", "X" to "x"),
+            "actionLabels" to mapOf("demand_completion" to "Complete request")))
+        val defaults = br.com.ebees.sentomaru.sdk.ConfirmationTexts()
+        assertEquals("Action", texts.action)
+        assertEquals(defaults.subject, texts.subject)
+        assertEquals("Random key", texts.keyTypeLabels[br.com.ebees.sentomaru.sdk.PixKeyType.EVP])
+        assertEquals("CPF", texts.keyTypeLabels[br.com.ebees.sentomaru.sdk.PixKeyType.CPF])
+        assertEquals(5, texts.keyTypeLabels.size)
+        assertEquals(mapOf("demand_completion" to "Complete request"), texts.actionLabels)
     }
 
     private class Seven(val l: List<Any?>) {

@@ -22,6 +22,10 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform implements 
 
   static bool get _ios => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
+  /// Reattestation exists on Android (Key Attestation, D-12e) and, since w220-18, on iOS (App Attest assertion, contract
+  /// reattestation-v1 1.1). Elsewhere [ReattestationUnsupported] without a channel call.
+  static bool get _reattestation => _android || _ios;
+
   /// D-15c: Android (the D-05/D-12c detectors) and iOS (only `root_indicated`, `debug_attached` and `emulator_detected`:
   /// iOS has no D-05/D-12c detector, D-10e collects the six baseline ids). Elsewhere never a `signal` event.
   @override
@@ -157,7 +161,7 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform implements 
   /// same as before) and, natively, `appIntegrityDetectors` (with [rasp], 35 ms more deadline; without it, still no deadline). On iOS its three ids come back
   /// UNSUPPORTED. The digests are checked first on every platform.
   @override
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat}) async {
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat, bool nativeHook = false}) async {
     appIntegrity?.validate();
     deviceThreat?.validate();
     if (kIsWeb || (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS)) {
@@ -166,10 +170,20 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform implements 
     final result = await _invoke<Map>('collectSignalsSnapshot', {
       'rasp': rasp,
       if (appIntegrity != null) 'expectedSignerDigests': appIntegrity.expectedSignerDigests,
+      // iOS only (bundle_integrity reference); the Android plugin never sees these keys.
+      if (appIntegrity?.expectedIosBundleId != null && defaultTargetPlatform == TargetPlatform.iOS)
+        'expectedBundleId': appIntegrity!.expectedIosBundleId,
+      if (appIntegrity?.expectedIosTeamId != null && defaultTargetPlatform == TargetPlatform.iOS)
+        'expectedTeamId': appIntegrity!.expectedIosTeamId,
       if (screen) 'screen': true,
       if (session) 'session': true,
-      // Android only: the iOS SDK has none of the D-24 detectors, and its bridge refuses an unknown argument shape.
-      if (deviceThreat != null && defaultTargetPlatform == TargetPlatform.android) 'deviceThreat': deviceThreat.toArguments(),
+      // iOS only (w220-19, catalog 1.25.0): `native_hook_indicated`, opt-in and observe only. Android collects it natively but
+      // not through this plugin yet, so the key is not sent there.
+      if (nativeHook && defaultTargetPlatform == TargetPlatform.iOS) 'nativeHook': true,
+      // The app lists go to Android only. iOS has none of the D-24 detectors: it gets the request without the lists and
+      // answers the five capabilities `unsupported`.
+      if (deviceThreat != null)
+        'deviceThreat': defaultTargetPlatform == TargetPlatform.android ? deviceThreat.toArguments() : <String, Object>{},
     });
     if (result == null) {
       throw SentomaruException(SentomaruErrorCode.channelError, 'Null response from native collectSignalsSnapshot');
@@ -280,28 +294,30 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform implements 
     return session;
   }
 
-  /// D-12e: off Android there is no reattestation to wait for, so never due.
+  /// D-12e: off Android and iOS there is no reattestation to wait for, so never due. On iOS the native side answers true
+  /// once the routes were given (the iOS SDK keeps no local interval; the server's interval answers `notNow`).
   @override
   Future<bool> reattestationDue() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    if (!_reattestation) return false;
     final due = await _invoke<bool>('reattestationDue');
     if (due == null) throw SentomaruException.channelError('Null response from native reattestationDue');
     return due;
   }
 
   /// D-12e. Android: the native `reattestIfDue` on the plugin's reattestation thread (never the main thread nor the
-  /// one `sign` uses). iOS and others: [ReattestationUnsupported] without a channel call.
+  /// one `sign` uses). iOS (w220-18): the native `reattest` (one flow, no local interval; `strongBox` is ignored). Others:
+  /// [ReattestationUnsupported] without a channel call.
   @override
   Future<ReattestationOutcome> reattestIfDue({bool strongBox = false}) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return const ReattestationUnsupported();
+    if (!_reattestation) return const ReattestationUnsupported();
     return ReattestationOutcome.fromPlatform(await _invoke<Map>('reattestIfDue', {'strongBox': strongBox}));
   }
 
   /// D-06h (0.15.0). Android: the native `reattest` (ignores the local wait) on the same thread as [reattestIfDue], same
-  /// outcome. iOS and others: [ReattestationUnsupported] without a channel call.
+  /// outcome. iOS (w220-18): the same native flow as [reattestIfDue]. Others: [ReattestationUnsupported] without a channel call.
   @override
   Future<ReattestationOutcome> reattest({bool strongBox = false}) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return const ReattestationUnsupported();
+    if (!_reattestation) return const ReattestationUnsupported();
     return ReattestationOutcome.fromPlatform(await _invoke<Map>('reattest', {'strongBox': strongBox}));
   }
 

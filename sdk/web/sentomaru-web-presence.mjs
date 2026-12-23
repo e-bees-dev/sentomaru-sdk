@@ -168,7 +168,7 @@ function platform(credentials, PublicKeyCredentialImpl, method) {
 async function ceremony(credentials, method, options) {
   let credential;
   try {
-    credential = await credentials[method](options);
+    credential = await credentials[method](options); // nosemgrep: unsafe-dynamic-method -- method é 'create' ou 'get', fixado pelas duas chamadas internas de platform(); nunca vem do chamador
   } catch (error) {
     throw fail(DOM_ERRORS[error?.name] ?? 'failed', `navigator.credentials.${method} failed`, error);
   }
@@ -191,7 +191,7 @@ export async function createPresenceCredential({
   const api = platform(credentials, PublicKeyCredentialImpl, 'create');
   const challengeBytes = fromBase64Url(challenge, 'challenge');
   if (challengeBytes.length !== 32) throw fail('invalid-input', 'challenge must be 32 bytes');
-  if (!RP_ID.test(rpId ?? '')) throw fail('invalid-input', 'rpId must be a lower-case host name');
+  if (!RP_ID.test(rpId ?? '')) throw fail('invalid-input', 'rpId must be a lower-case host name'); // nosemgrep: detect-redos -- limite de 253 caracteres no início da expressão e cada rótulo termina em ponto literal; medido linear no V8 (integrations/node/test/redos.test.js)
   if (typeof rpName !== 'string' || rpName.length === 0 || typeof userName !== 'string' || userName.length === 0) throw fail('invalid-input', 'rpName and userName are required');
   const handle = ArrayBuffer.isView(userHandle) || userHandle instanceof ArrayBuffer ? bytesOf(userHandle, 'userHandle') : null;
   if (!handle || handle.length < 1 || handle.length > 64) throw fail('invalid-input', 'userHandle must be 1 to 64 opaque bytes');
@@ -232,7 +232,7 @@ export async function getPresenceAssertion({
   const api = platform(credentials, PublicKeyCredentialImpl, 'get');
   const challengeBytes = fromBase64Url(challenge, 'challenge');
   if (challengeBytes.length !== 32) throw fail('invalid-input', 'challenge must be 32 bytes');
-  if (!RP_ID.test(rpId ?? '')) throw fail('invalid-input', 'rpId must be a lower-case host name');
+  if (!RP_ID.test(rpId ?? '')) throw fail('invalid-input', 'rpId must be a lower-case host name'); // nosemgrep: detect-redos -- limite de 253 caracteres no início da expressão e cada rótulo termina em ponto literal; medido linear no V8 (integrations/node/test/redos.test.js)
   if (!VERIFICATION.has(userVerification)) throw fail('invalid-input', 'userVerification must be required, preferred or discouraged');
   let bound = null;
   if (binding !== undefined) {

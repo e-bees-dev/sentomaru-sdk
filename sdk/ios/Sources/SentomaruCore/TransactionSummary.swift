@@ -85,7 +85,7 @@ public struct TransactionSummary: Sendable, Equatable {
     private static func isSpace(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.generalCategory == .spaceSeparator }
     private static func isDigit(_ b: UInt8) -> Bool { b >= 0x30 && b <= 0x39 }
 
-    private static func pair(_ key: String, _ value: String) -> String {
+    static func pair(_ key: String, _ value: String) -> String {
         "\"" + key + "\":\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 }

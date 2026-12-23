@@ -52,4 +52,17 @@ final class DeviceSignalsConfigTests: XCTestCase {
         let snapshot = selection.snapshot(collector: SignalsTests.collector(SignalsTests.environment()))
         XCTAssertTrue(snapshot.observations.allSatisfy { $0.source == "client_observed" })
     }
+
+    /// w220-21: study policy v2 cites `bundle_integrity`; the Info.plist list cannot name it (the expected values are compiled in), so the app passes them.
+    func testBundleIntegrityIsCollectedOnlyWhenTheAppPassesWhatItWasBuiltWith() throws {
+        let selection = try XCTUnwrap(SentomaruDeviceSignals.fromInfoDictionary([SentomaruDeviceSignals.infoKey: ["jailbreak_artifacts", "dyld_injection", "native_instrumentation"]]))
+        let collector = SignalsTests.collector(SignalsTests.environment())
+        XCTAssertFalse(selection.snapshot(collector: collector).observations.map(\.capabilityId).contains("bundle_integrity"))
+        let with = selection.snapshot(collector: collector, bundleIntegrity: .init(bundleId: "br.com.exemplo.app", teamId: "ABCDE12345"))
+        let got = with.observations.map(\.capabilityId)
+        XCTAssertTrue(got.contains("bundle_integrity"))
+        XCTAssertEqual(got.count, Set(got).count)
+        XCTAssertTrue(Set(["native_instrumentation", "jailbreak_artifacts", "dyld_injection"]).isSubset(of: Set(got)))
+        XCTAssertFalse(got.contains("binary_integrity"))
+    }
 }

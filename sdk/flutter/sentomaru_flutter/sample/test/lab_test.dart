@@ -152,6 +152,7 @@ class FakeLabPlatform extends SentomaruFlutterPlatform {
     bool screen = false,
     bool session = false,
     DeviceThreatSignals? deviceThreat,
+    bool nativeHook = false,
   }) async {
     calls.add('collectSignalsSnapshot');
     snapshotCalls.add((rasp: rasp, signer: appIntegrity?.expectedSignerDigests));
@@ -864,10 +865,10 @@ void main() {
     });
 
     test(
-      'versoes: plugin, modulos Android/iOS e sample em 1.0.0-rc.4; o sample usa o plugin local, nada publicado',
+      'versoes: plugin, modulos Android/iOS e sample em 1.0.0-rc.5; o sample usa o plugin local, nada publicado',
       () {
         String read(String rel) => File('$repo/$rel').readAsStringSync();
-        const v = '1.0.0-rc.4';
+        const v = '1.0.0-rc.5';
         expect(
           RegExp(
             r'^version: (\S+)',

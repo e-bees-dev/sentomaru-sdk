@@ -9,3 +9,4 @@ export const Sentomaru = createSentomaru(fromPlugin(registerPlugin<CapacitorSent
 export { createSentomaru } from './bridge.ts';
 export * from './types.ts';
 export * from './signals.ts';
+export * from './location.ts';

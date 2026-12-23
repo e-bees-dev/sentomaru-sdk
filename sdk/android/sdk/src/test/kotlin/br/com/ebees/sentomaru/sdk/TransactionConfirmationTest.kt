@@ -350,6 +350,150 @@ class TransactionConfirmationTest {
         assertEquals(before, ConfirmationRegistry.size())
     }
 
+    // ---- #833: the profiles without an amount, against contracts/api/operation-summary-v1-vector.json (the server's C# tests,
+    // the Swift tests and verification/sdk/test_operation_summary_vector.py read the same file)
+
+    private val opVector: Map<String, Any?> = @Suppress("UNCHECKED_CAST") (MiniJson.parse(listOf(
+        "contracts/api/operation-summary-v1-vector.json", "../../../contracts/api/operation-summary-v1-vector.json",
+        "../../contracts/api/operation-summary-v1-vector.json").map { java.io.File(it) }.first { it.isFile }.readText()) as Map<String, Any?>)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun opCases(name: String) = opVector.getValue(name) as List<Map<String, Any?>>
+
+    /** The SDK side of the contract: a field outside the profile, an unknown or absent kind or a bad key type has no summary. */
+    @Suppress("UNCHECKED_CAST")
+    private fun operationOf(value: Any?): OperationSummary? {
+        val m = value as Map<String, Any?>
+        val allowed = mapOf(
+            OperationSummary.PIX_KEY_CHANGE to setOf("kind", "keyType", "newKey", "holderName", "holderInstitution"),
+            OperationSummary.OPERATION_APPROVAL to setOf("kind", "action", "subject", "reference", "counterpartyName"))[m["kind"]] ?: return null
+        if (!allowed.containsAll(m.keys) || m.values.any { it !is String }) return null
+        return when (m["kind"]) {
+            OperationSummary.PIX_KEY_CHANGE -> PixKeyChangeSummary(
+                PixKeyType.entries.firstOrNull { it.name == m["keyType"] } ?: return null,
+                m["newKey"] as? String ?: return null, m["holderName"] as? String ?: return null, m["holderInstitution"] as String?)
+            else -> OperationApprovalSummary(m["action"] as? String ?: return null, m["subject"] as? String ?: return null,
+                m["reference"] as String?, m["counterpartyName"] as String?)
+        }
+    }
+
+    @Test fun k833EveryCaseHasItsCanonicalFormHashAndScreenValue() {
+        for (case in opCases("cases")) {
+            val summary = operationOf(case["summary"])!!
+            assertEquals(case["case"] as String, case["canonicalUtf8"], String(summary.canonical()!!, Charsets.UTF_8))
+            assertEquals(case["hashHex"], hex(summary.hash()!!))
+            (case["displayNewKey"] as String?)?.let { shown ->
+                summary as PixKeyChangeSummary
+                assertEquals(shown, summary.keyType.display(summary.newKey))
+                assertEquals(shown, ConfirmationRules.rows(summary, ConfirmationTexts())[1].second)
+            }
+        }
+        assertFalse(opCases("cases").map { it["hashHex"] }.contains(text("summaryHashHex")))
+    }
+
+    @Test fun k833DecomposedHolderSameMaskAndRefusedSummaries() {
+        for (same in opCases("sameCanonical")) {
+            val expected = opCases("cases")[(same["equalsCase"] as Long).toInt()]["canonicalUtf8"]
+            assertEquals(expected, String(operationOf(same["summary"])!!.canonical()!!, Charsets.UTF_8))
+        }
+        for (twin in opCases("sameMaskDifferentHash")) {
+            val (a, b) = (twin["summaries"] as List<*>).map { operationOf(it) as PixKeyChangeSummary }
+            assertEquals(twin["displayNewKey"], a.keyType.display(a.newKey))
+            assertEquals(twin["displayNewKey"], b.keyType.display(b.newKey))
+            assertFalse(a.hash()!!.contentEquals(b.hash()!!))
+        }
+        for (case in opCases("refusedSummaries")) assertNull(case["case"] as String, operationOf(case["summary"])?.canonical())
+    }
+
+    @Test fun k833TheSignedExampleIsTheV3BytesOfTheSdk() {
+        @Suppress("UNCHECKED_CAST") val signed = opVector.getValue("signed") as Map<String, Any?>
+        val case = opCases("cases")[(signed["caseIndex"] as Long).toInt()]
+        val hash = operationOf(case["summary"])!!.hash()!!
+        val message = TransactionSignature.message(Base64.getUrlDecoder().decode(signed["nonceBase64Url"] as String),
+            signed["issuedAt"] as Long, signed["operationId"] as String, (signed["bodyUtf8"] as String).toByteArray(Charsets.UTF_8), hash)
+        assertEquals(signed["signedBytes"], String(message, Charsets.UTF_8))
+        val key = java.security.KeyFactory.getInstance("EC").generatePublic(
+            java.security.spec.X509EncodedKeySpec(Base64.getDecoder().decode(signed["publicKeySpkiBase64"] as String)))
+        assertTrue(Signature.getInstance("SHA256withECDSA").run {
+            initVerify(key); update(message)
+            verify(EcdsaSignatureFormat.p1363ToDer(Base64.getUrlDecoder().decode(signed["signatureP1363Base64Url"] as String)))
+        })
+    }
+
+    private class OperationScreen(vararg val outcomes: ConfirmationOutcome) : OperationSummaryConfirming {
+        val shown = mutableListOf<OperationSummary>()
+        override fun confirm(summary: OperationSummary, onOutcome: (ConfirmationOutcome) -> Unit) {
+            shown += summary
+            outcomes.forEach(onOutcome)
+        }
+    }
+
+    private fun runOperation(signer: SentomaruTransactionSigner, screen: OperationSummaryConfirming, s: OperationSummary,
+                             prompt: TransactionAuthenticator = Prompt()): Pair<String?, TransactionError?> {
+        var value: String? = null
+        var error: TransactionError? = null
+        var calls = 0
+        signer.confirmAndSign(opId, body, s, screen, prompt, { value = it; calls++ }, { error = it; calls++ })
+        assertEquals("exactly one callback", 1, calls)
+        return value to error
+    }
+
+    @Test fun k833ConfirmAndSignSignsBothProfilesOverTheHashShown() {
+        val pix = PixKeyChangeSummary(PixKeyType.CPF, "12345678909", "Joa\u0303o Souza")
+        val approval = OperationApprovalSummary("demand_completion", "Demanda 4821", "DEM-4821")
+        for (s in listOf<OperationSummary>(pix, approval)) {
+            val screen = OperationScreen(ConfirmationOutcome.CONFIRMED)
+            val (header, error) = runOperation(enrolledSigner(), screen, s)
+            assertNull(error)
+            assertTrue(header!!, V3.matches(header))
+            assertEquals(s.normalized(), screen.shown.single())
+            assertArrayEquals(s.hash(), Base64.getUrlDecoder().decode(header.split('.')[3]))
+        }
+        assertEquals("João Souza", (OperationScreen(ConfirmationOutcome.CANCELLED).also { runOperation(enrolledSigner(), it, pix) }
+            .shown.single() as PixKeyChangeSummary).holderName)
+    }
+
+    @Test fun k833AnInvalidSummaryOrACancelledScreenSignsNothing() {
+        val signer = enrolledSigner()
+        val screen = OperationScreen(ConfirmationOutcome.CONFIRMED)
+        val prompt = Prompt()
+        for (bad in listOf<OperationSummary>(PixKeyChangeSummary(PixKeyType.CPF, "123.456.789-09", "Ana"),
+                PixKeyChangeSummary(PixKeyType.EMAIL, "Ana@exemplo.invalid", "Ana"),
+                OperationApprovalSummary("Demand", "Demanda"), OperationApprovalSummary("demand_completion", "x", "DEM 1"))) {
+            val (header, error) = runOperation(signer, screen, bad, prompt)
+            assertNull(header)
+            assertTrue(error is TransactionError.SummaryInvalid)
+        }
+        assertTrue(screen.shown.isEmpty())
+        val (_, cancelled) = runOperation(signer, OperationScreen(ConfirmationOutcome.CANCELLED), OperationApprovalSummary("a", "b"), prompt)
+        assertTrue(cancelled is TransactionError.Cancelled)
+        val (_, obscured) = runOperation(signer, OperationScreen(ConfirmationOutcome.SCREEN_OBSCURED), OperationApprovalSummary("a", "b"), prompt)
+        assertTrue(obscured is TransactionError.ScreenObscured)
+        assertEquals(0, prompt.shown)
+        assertEquals(0, random.drawn)
+    }
+
+    /** Decision D2 and the section 6 texts: masked only CPF and the random key (with the note); no value in toString. */
+    @Test fun k833TheScreenMasksOnlyCpfAndTheRandomKeyAndShowsTheActionCodeWithoutALabel() {
+        val texts = ConfirmationTexts()
+        val cpf = ConfirmationRules.screen(PixKeyChangeSummary(PixKeyType.CPF, "12345678909", "Ana", "Banco"), texts)
+        assertEquals("Confirme a nova chave PIX", cpf.title)
+        assertEquals(listOf("Tipo de chave" to "CPF", "Nova chave" to "***.456.789-**", "Titular" to "Ana", "Instituição" to "Banco"), cpf.rows)
+        assertEquals("Parte da chave está oculta.", cpf.note)
+        val email = ConfirmationRules.screen(PixKeyChangeSummary(PixKeyType.EMAIL, "ana@exemplo.invalid", "Ana"), texts)
+        assertEquals("ana@exemplo.invalid", email.rows[1].second)
+        assertNull(email.note)
+        assertEquals("+55 (11) 90000-0000", PixKeyType.PHONE.display("+5511900000000"))
+        assertEquals("Celular", ConfirmationRules.rows(PixKeyChangeSummary(PixKeyType.PHONE, "+5511900000000", "Ana"), texts)[0].second)
+        val approval = OperationApprovalSummary("demand_completion", "Demanda 4821", null, "Oficina")
+        assertEquals(listOf("Ação" to "demand_completion", "Assunto" to "Demanda 4821", "Outra parte" to "Oficina"),
+            ConfirmationRules.rows(approval, texts))
+        val english = ConfirmationTexts(action = "Action", actionLabels = mapOf("demand_completion" to "Complete request"))
+        assertEquals("Action" to "Complete request", ConfirmationRules.rows(approval, english)[0])
+        for (text in listOf(PixKeyChangeSummary(PixKeyType.CPF, "12345678909", "Ana").toString(), approval.toString()))
+            for (value in listOf("12345678909", "Ana", "Demanda", "Oficina")) assertFalse(text, text.contains(value))
+    }
+
     private companion object {
         val V3 = Regex("""\Asentomaru-tx-v3\.[A-Za-z0-9_-]{22}\.[0-9]{10}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{86}\z""")
         fun pair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()

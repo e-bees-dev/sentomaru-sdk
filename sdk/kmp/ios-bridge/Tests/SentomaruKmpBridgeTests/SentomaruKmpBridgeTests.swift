@@ -36,7 +36,8 @@ final class SentomaruKmpBridgeTests: XCTestCase {
         let factory: SentomaruHybridBridge.Factory = { config in
             let client = SentomaruClient(config: config, keys: NoKeys(), store: MemoryStore(), appAttest: NoAppAttest())
             return .init(client: client, enroll: { _ in throw SentomaruError.unsupported(.APP_ATTEST) },
-                         renew: { _ in throw SentomaruError.invalidRequest(.PARAMS) })
+                         renew: { _ in throw SentomaruError.invalidRequest(.PARAMS) },
+                         reattest: { _ in ReattestationAnswer(status: 503, body: Data()) })
         }
         return SentomaruKmpBridge(bridge: SentomaruHybridBridge(factory: factory))
     }
@@ -134,14 +135,14 @@ final class SentomaruKmpBridgeTests: XCTestCase {
         XCTAssertNil(byIdState(snap, "app_signer_mismatch"))  // not requested, so not collected
     }
 
-    // Plano 44: `session` and `screen` reach the iOS core; screen_capture has no iOS check, so it comes back unsupported.
+    // Plano 44: `session` and `screen` reach the iOS core; screen_capture is measured on iOS since w220-19 and, with no marked screen, comes back unknown.
     func testSnapshotWithSessionAndScreenAddsTheirIds() async {
         let f = await initialized()
         let (snap, error) = await withCheckedContinuation { c in
             f.collectSignalsSnapshot(rasp: false, expectedSignerDigests: nil, session: true, screen: true) { c.resume(returning: ($0, $1)) }
         }
         XCTAssertNil(error)
-        XCTAssertEqual(byIdState(snap, "screen_capture"), "unsupported")
+        XCTAssertEqual(byIdState(snap, "screen_capture"), "unknown")
         XCTAssertNotNil(byIdState(snap, "screen_shared"))
         XCTAssertNotNil(byIdState(snap, "call_active"))
     }
@@ -172,5 +173,141 @@ final class SentomaruKmpBridgeTests: XCTestCase {
         let grant = ["installationId": "i", "keyId": "k", "sessionId": "s", "hardwareStatus": "hardware", "attestationStatus": "verified"]
         XCTAssertNotNil(SentomaruKmpBridge.grant(grant))
         XCTAssertNil(SentomaruKmpBridge.grant(grant.filter { $0.key != "keyId" }))
+    }
+
+    // MARK: - Reattestation and the iOS signals (w220-18, w220-19)
+
+    private func initialized(routes: Bool) async -> SentomaruKmpBridge {
+        let f = facade()
+        let error = await withCheckedContinuation { c in
+            f.initialize(organization: "org", app: "app", environment: "hml", allowedHosts: ["consumer.example"],
+                         enrollmentUrl: "https://consumer.example/enroll", rotationGracePeriodDays: 7, renewalUrl: nil,
+                         declaredEnforce: false, declaredInstallationResponse: false,
+                         reattestationChallengeUrl: routes ? "https://consumer.example/reattest/challenge" : nil,
+                         reattestationSubmitUrl: routes ? "https://consumer.example/reattest/submit" : nil,
+                         reattestationMinIntervalSeconds: routes ? NSNumber(value: 3600) : nil) { c.resume(returning: $0) }
+        }
+        XCTAssertNil(error)
+        return f
+    }
+
+    func testReattestationBeforeInitializeIsNotInitialized() async {
+        let f = facade()
+        let (due, dueError) = await withCheckedContinuation { c in f.reattestationDue { c.resume(returning: ($0, $1)) } }
+        XCTAssertFalse(due)
+        XCTAssertEqual(code(dueError), "NotInitialized")
+        let (value, error) = await withCheckedContinuation { c in f.reattest { c.resume(returning: ($0, $1)) } }
+        XCTAssertNil(value)
+        XCTAssertEqual(code(error), "NotInitialized")
+    }
+
+    func testReattestationWithoutRoutesIsInvalidRequestParams() async {
+        let f = await initialized(routes: false)
+        let (_, dueError) = await withCheckedContinuation { c in f.reattestationDue { c.resume(returning: ($0, $1)) } }
+        XCTAssertEqual(code(dueError), "InvalidRequest:PARAMS")
+        for method in [f.reattest, f.reattestIfDue] {
+            let (value, error) = await withCheckedContinuation { c in method { c.resume(returning: ($0, $1)) } }
+            XCTAssertNil(value)
+            XCTAssertEqual(code(error), "InvalidRequest:PARAMS")
+        }
+    }
+
+    func testReattestationDueIsTrueWithRoutes() async {
+        let f = await initialized(routes: true)
+        let (due, error) = await withCheckedContinuation { c in f.reattestationDue { c.resume(returning: ($0, $1)) } }
+        XCTAssertTrue(due)
+        XCTAssertNil(error)
+        // Not enrolled: the SDK's own code comes through, nothing is sent.
+        let (value, failure) = await withCheckedContinuation { c in f.reattest { c.resume(returning: ($0, $1)) } }
+        XCTAssertNil(value)
+        XCTAssertEqual(code(failure), "NotEnrolled")
+    }
+
+    func testReattestationRoutesAreCheckedAtInitialize() async {
+        let f = facade()
+        for (challenge, submit, interval) in [("https://consumer.example/c", nil, nil), ("http://consumer.example/c", "https://consumer.example/s", nil),
+                                              ("https://elsewhere.test/c", "https://consumer.example/s", nil),
+                                              ("https://consumer.example/c", "https://consumer.example/s", NSNumber(value: 0))] as [(String?, String?, NSNumber?)] {
+            let error = await withCheckedContinuation { c in
+                f.initialize(organization: "org", app: "app", environment: "hml", allowedHosts: ["consumer.example"],
+                             enrollmentUrl: "https://consumer.example/enroll", rotationGracePeriodDays: 7, renewalUrl: nil,
+                             declaredEnforce: false, declaredInstallationResponse: false, reattestationChallengeUrl: challenge,
+                             reattestationSubmitUrl: submit, reattestationMinIntervalSeconds: interval) { c.resume(returning: $0) }
+            }
+            XCTAssertEqual(code(error), "ConfigurationError", "\(String(describing: challenge)) \(String(describing: submit))")
+        }
+    }
+
+    func testReattestationReaderTypesTheThreeOutcomesAndRefusesTheRest() {
+        let result: [String: Any] = ["installationId": "i", "challengeId": "c", "reattestedAt": "2026-12-21T12:00:00Z",
+                                     "hardwareStatus": "device_attested", "attestationStatus": "verified",
+                                     "attestationReason": "app_assertion", "buildMatchState": "unsupported", "buildMatchReason": NSNull(),
+                                     "appIdentityState": "unknown", "appIdentityReason": "registry_empty", "replayed": false]
+        let done = SentomaruKmpBridge.reattestation(["outcome": "completed", "result": result])
+        XCTAssertEqual(done?.outcome, "completed")
+        XCTAssertEqual(done?.hardwareStatus, "device_attested")
+        XCTAssertEqual(done?.attestationReason, "app_assertion")
+        XCTAssertNil(done?.buildMatchReason, "NSNull is an absent member")
+        XCTAssertEqual(done?.appIdentityReason, "registry_empty")
+        XCTAssertEqual(done?.replayed, false)
+        for key in ["installationId", "challengeId", "reattestedAt", "hardwareStatus", "attestationStatus", "replayed"] {
+            var broken = result
+            broken.removeValue(forKey: key)
+            XCTAssertNil(SentomaruKmpBridge.reattestation(["outcome": "completed", "result": broken]), "missing \(key)")
+        }
+        let wait = SentomaruKmpBridge.reattestation(["outcome": "notNow", "reason": "RATE_LIMITED", "retryAfterMs": NSNumber(value: 90_000)])
+        XCTAssertEqual(wait?.reason, "RATE_LIMITED")
+        XCTAssertEqual(wait?.retryAfterMs, 90_000)
+        XCTAssertNil(SentomaruKmpBridge.reattestation(["outcome": "notNow", "reason": "RATE_LIMITED", "retryAfterMs": NSNumber(value: -1)]))
+        let refused = SentomaruKmpBridge.reattestation(["outcome": "refused", "code": "reattestation-disabled", "status": NSNumber(value: 403)])
+        XCTAssertEqual(refused?.code, "reattestation-disabled")
+        XCTAssertEqual(refused?.status, 403)
+        XCTAssertNil(SentomaruKmpBridge.reattestation(["outcome": "refused", "code": "", "status": NSNumber(value: 403)]))
+        XCTAssertNil(SentomaruKmpBridge.reattestation(["outcome": "other"]))
+        XCTAssertNil(SentomaruKmpBridge.reattestation("not a map"))
+    }
+
+    func testSnapshotAsksForTheNativeHookOnlyByName() async {
+        let f = await initialized()
+        let (plain, _) = await withCheckedContinuation { c in
+            f.collectSignalsSnapshot(rasp: false, expectedSignerDigests: nil, session: false, screen: false) { c.resume(returning: ($0, $1)) }
+        }
+        XCTAssertNil(byIdState(plain, "native_hook_indicated"))
+        let (asked, error) = await withCheckedContinuation { c in
+            f.collectSignalsSnapshot(rasp: false, expectedSignerDigests: nil, session: false, screen: false, nativeHook: true) { c.resume(returning: ($0, $1)) }
+        }
+        XCTAssertNil(error)
+        XCTAssertNotNil(byIdState(asked, "native_hook_indicated"))
+    }
+
+    // contracts/sdk/hybrid-bridge-v1-vectors.json `reattestationReplies`: the facade types every reply the core sends.
+    func testTheSharedVectorsAreTypedByTheFacade() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent("contracts/sdk/hybrid-bridge-v1-vectors.json")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let vectors = try XCTUnwrap(json["reattestationReplies"] as? [[String: Any]])
+        XCTAssertGreaterThanOrEqual(vectors.count, 11)
+        for vector in vectors {
+            let name = vector["name"] as? String ?? "?"
+            let reply = try XCTUnwrap(vector["reply"] as? [String: Any], name)
+            let typed = try XCTUnwrap(SentomaruKmpBridge.reattestation(reply), name)
+            XCTAssertEqual(typed.outcome, reply["outcome"] as? String, name)
+            switch typed.outcome {
+            case "completed":
+                let result = try XCTUnwrap(reply["result"] as? [String: Any], name)
+                XCTAssertEqual(typed.hardwareStatus, result["hardwareStatus"] as? String, name)
+                XCTAssertEqual(typed.attestationReason, result["attestationReason"] as? String, name)
+                XCTAssertNil(typed.buildMatchReason, name)
+                XCTAssertEqual(typed.replayed, result["replayed"] as? Bool, name)
+            case "notNow":
+                XCTAssertEqual(typed.reason, reply["reason"] as? String, name)
+                XCTAssertEqual(typed.retryAfterMs, (reply["retryAfterMs"] as? NSNumber)?.int64Value, name)
+            case "refused":
+                XCTAssertEqual(typed.code, reply["code"] as? String, name)
+                XCTAssertEqual(typed.status, (reply["status"] as? NSNumber)?.intValue, name)
+            default: XCTFail("\(name): unknown outcome")
+            }
+        }
     }
 }

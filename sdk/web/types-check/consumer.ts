@@ -1,8 +1,8 @@
 // #621: compiled with `tsc --noEmit --strict` (npm run check:types). Imports go through the package's own "exports" (self-reference), so this checks the
 // published entrypoints and their .d.ts, as an Angular or React app in strict mode would see them.
-import { signRequest, generateSessionKey, exportPublicKey, normalizeBodyBytes, fileManifest, SentomaruSigningError, MAX_SIGNED_BODY_BYTES, userMessage } from '@ebees/sentomaru-web';
+import { signRequest, generateSessionKey, exportPublicKey, normalizeBodyBytes, encodeFormData, signFormData, signUpload, fileManifest, SentomaruSigningError, MAX_SIGNED_BODY_BYTES, userMessage } from '@ebees/sentomaru-web';
 import { indexedDbKeyStore, loadOrCreateSessionKey, matchSignedRoute, createRequestSigner, bodyForSigning } from '@ebees/sentomaru-web/session';
-import { createAngularInterceptor, createSentomaruFetch, isStepUpResponse, type ProofMaterial } from '@ebees/sentomaru-web/adapters';
+import { createAngularInterceptor, createSentomaruFetch, createSentomaruUpload, isStepUpResponse, type ProofMaterial } from '@ebees/sentomaru-web/adapters';
 import {
   createPresenceCredential, getPresenceAssertion, probeBrowserCapabilities, probePresenceSupport, buildTransactionalPresenceChallenge, SentomaruPresenceError,
   type PresenceAssertionMembers,
@@ -46,6 +46,19 @@ export async function react(): Promise<Response> {
   const form = new FormData();
   form.append('doc', new Blob(['x']), 'doc.pdf');
   return sFetch('/api/upload', { method: 'POST', body: form });
+}
+
+export async function uploads(keyPair: CryptoKeyPair): Promise<void> {
+  const form = new FormData();
+  form.append('doc', new Blob(['x']), 'doc.pdf');
+  const encoded = await encodeFormData(form);
+  const signed = await signFormData({ formData: form, keyPair, keyId: 'k1', nonce: 'n1', url: 'https://a.example.test/up' });
+  const file = await signUpload({ file: new File(['x'], 'a.txt'), keyPair, keyId: 'k1', nonce: 'n2', url: 'https://a.example.test/up' });
+  const contentType: string = signed.headers['Content-Type'];
+  const bytes: Uint8Array = file.body;
+  void [encoded.bytes, encoded.contentType, contentType, bytes];
+  const upload = createSentomaruUpload({ getProofMaterial: async () => material });
+  await upload('/api/upload', form);
 }
 
 export function guard(root: Document): void {

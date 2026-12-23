@@ -27,7 +27,7 @@ class SentomaruPlugin : Plugin() {
 
     override fun load() {
         val ctx = context.applicationContext
-        core = SentomaruBridge({ null }, sealedReader(ctx)).also { it.context = ctx }
+        core = SentomaruBridge({ null }, sealedReader(ctx), activity = { context as? androidx.fragment.app.FragmentActivity }).also { it.context = ctx }
         // Plan 44: `markScreen` reads the touches of the app's Activity (the WebView's).
         (context as? android.app.Activity)?.let { ScreenMarks.shared.attach(it) } // the bridge context is the app's Activity
     }

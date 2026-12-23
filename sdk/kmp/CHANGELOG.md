@@ -1,6 +1,11 @@
 # Changelog
 
-## Não lançado
+## 1.0.0-rc.5 (pré-release, preparada em 23/12/2026; não publicada)
+
+Candidata: **não vai a cliente externo**. Os itens abaixo mudaram desde a `1.0.0-rc.4` publicada (20/12/2026); o que não diz o contrário não foi provado em aparelho físico.
+
+- w221-4 (`kmp-api-v1` 1.1, aditivo, nada publicado): `ReattestationCapable` e `ReattestationOutcome` vão para `commonMain` (mesmo pacote, mesma forma). No iOS, `createSentomaruClient(config, context, IosReattestationConfig(challengeUrl, submitUrl, minIntervalSeconds))` liga a reatestação do App Attest pela fachada; todo cliente iOS é `ReattestationCapable` (sem rotas, `InvalidRequest:PARAMS`). `strongBox` é ignorado no iOS e `reattestationDue()` é verdadeiro sempre que há rotas (sem espera local). `SnapshotOptions` ganha `nativeHook` (último campo, padrão `false`): no iOS soma `native_hook_indicated`; no Android é ignorado. Provado no simulador iOS 27.1 (binário de teste Kotlin/Native, 14 testes) e nos testes de host Android; nada com servidor nem em aparelho.
+- w220-3a2 (aditivo, só a fachada Swift do iOS, nada publicado): `SentomaruKmpBridge` ganha `initialize(…reattestationChallengeUrl:reattestationSubmitUrl:reattestationMinIntervalSeconds:)`, `reattestationDue`, `reattestIfDue`, `reattest` (tipo `SentomaruKmpReattestation`) e `collectSignalsSnapshot(…nativeHook:)`. O `iosMain` Kotlin passou a chamá-los na w221-4 (abaixo).
 
 ## 1.0.0-rc.4 (pré-release, 20/12/2026)
 

@@ -173,4 +173,66 @@ final class FakeServer: @unchecked Sendable {
     }
 
     func installation(_ keyId: String) -> Installation? { lock.withLock { installations[keyId] } }
+
+    // MARK: w220-18 reattestation (contract reattestation-v1.md 1.1)
+
+    var reattestChallengeUrl = "https://consumer.example/v1/org-a/app-a/hml/reattestations/challenges"
+    var reattestSubmitUrl = "https://consumer.example/v1/org-a/app-a/hml/reattestations"
+    private var reattestChallenges: [String: (keyId: String, bytes: Data)] = [:]
+    /// Answers given in place of the normal one, in order (challenge step first).
+    var reattestOverrides: [ReattestationAnswer] = []
+    private(set) var reattestBodies: [Data] = []
+
+    private func keyIdOf(_ signed: SignedMessage) throws -> String {
+        try XCTUnwrap(signed.header("signature-input").flatMap { input in
+            input.range(of: ";keyid=\"").map { String(input[$0.upperBound...].prefix(36)) }
+        })
+    }
+
+    func reattest(_ signed: SignedMessage) async throws -> ReattestationAnswer {
+        try lock.withLock {
+            if !reattestOverrides.isEmpty { return reattestOverrides.removeFirst() }
+            let keyId = try keyIdOf(signed)
+            var installation = try XCTUnwrap(installations[keyId])
+            let params = try Self.verifySignature(signed, spki: installation.spki)
+            XCTAssertFalse(params.nonce.isEmpty)
+            XCTAssertEqual(signed.header("x-sentomaru-session"), installation.sessionId)
+            func json(_ object: [String: Any], _ status: Int = 200) throws -> ReattestationAnswer {
+                ReattestationAnswer(status: status, body: try JSONSerialization.data(withJSONObject: object))
+            }
+            if signed.targetURI == reattestChallengeUrl {
+                XCTAssertEqual(signed.header("x-sentomaru-operation"), SentomaruClient.reattestChallengeOperation)
+                let id = UUIDText.random(), bytes = Data((0 ..< 32).map { _ in UInt8.random(in: 0 ... 255) })
+                reattestChallenges[id] = (keyId, bytes)
+                return try json(["challengeId": id, "attestationChallenge": bytes.base64EncodedString(),
+                                 "expiresAt": "2026-12-21T12:02:00Z"], 201)
+            }
+            XCTAssertEqual(signed.targetURI, reattestSubmitUrl)
+            XCTAssertEqual(signed.header("x-sentomaru-operation"), SentomaruClient.reattestOperation)
+            reattestBodies.append(signed.body)
+            let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: signed.body) as? [String: String])
+            XCTAssertEqual(Set(body.keys), ["challengeId", "appAssertion"])
+            let challengeId = try XCTUnwrap(body["challengeId"])
+            guard let challenge = reattestChallenges[challengeId], challenge.keyId == keyId else {
+                return try json(["code": "challenge-invalid"], 401)
+            }
+            let assertion = try XCTUnwrap(CanonicalBase64.decode(try XCTUnwrap(body["appAssertion"])))
+            let point = try XCTUnwrap(appAttest.publicPoint(installation.appAttestKeyId))
+            let hash = AppAttestBinding.reattestClientDataHash(challengeId: challengeId, challenge: challenge.bytes, spki: installation.spki)
+            var result: [String: Any] = ["installationId": installation.installationId, "challengeId": challengeId,
+                                         "reattestedAt": "2026-12-21T12:00:00Z", "buildMatchState": "unsupported",
+                                         "appIdentityState": "unsupported", "replayed": false]
+            switch AssertionCheck.verify(assertion: assertion, publicPoint: point, appId: appAttest.appId,
+                                         clientDataHash: hash, storedCounter: installation.counter) {
+            case .ok(let counter):
+                installation.counter = counter
+                installations[keyId] = installation
+                result.merge(["hardwareStatus": "device_attested", "attestationStatus": "verified",
+                              "attestationReason": "app_assertion"]) { $1 }
+            case .refused(let reason):
+                result.merge(["hardwareStatus": "unknown", "attestationStatus": "untrusted", "attestationReason": reason]) { $1 }
+            }
+            return try json(result)
+        }
+    }
 }

@@ -150,8 +150,8 @@ class ReattestationRefused extends ReattestationOutcome {
   const ReattestationRefused(this.code, this.status);
 }
 
-/// iOS (and any platform without the native Android SDK): there is no Key Attestation reattestation; nothing was
-/// sent. The server answers App Attest installations `403 reattestation-unsupported` as well.
+/// A platform without a native reattestation (neither Android nor iOS): nothing was sent. On iOS the call is native since
+/// w220-18; an App Attest installation the scope has not enabled gets `403 reattestation-disabled` from the server.
 class ReattestationUnsupported extends ReattestationOutcome {
   const ReattestationUnsupported();
 }

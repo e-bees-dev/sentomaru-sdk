@@ -4,8 +4,7 @@ import Foundation
 /// typed `BridgeReply`: RN's `RCTPromiseResolveBlock`/`RCTPromiseRejectBlock`, Capacitor's `CAPPluginCall.resolve`/
 /// `.reject`, Cordova's `CDVPluginResult` success/error sent through its `CDVCommandDelegate`. This is the one place
 /// that turns a `BridgeReply` into that shape, so the three native modules do not each invent their own mapping.
-/// `notImplemented` (`scaffoldInfo`, `reattestationDue`/`reattestIfDue`/`reattest`, `sealedConfigure`/`sealedLoad`/
-/// `sealedString`) becomes `Unimplemented`: the contract has no shared code for it, each framework needs its own.
+/// `notImplemented` (`scaffoldInfo` and any name outside the contract) becomes `Unimplemented`: the contract has no shared code for it, each framework needs its own.
 public extension SentomaruHybridBridge {
     static let unimplemented = "Unimplemented"
 

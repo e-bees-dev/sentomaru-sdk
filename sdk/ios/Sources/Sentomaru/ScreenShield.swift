@@ -16,6 +16,7 @@ public final class ScreenMarkTracker: @unchecked Sendable {
 
     private let lock = NSLock()
     private var entries: [String: Entry] = [:]
+    private var marks: UInt64 = 0
 
     public init() {}
 
@@ -43,6 +44,7 @@ public final class ScreenMarkTracker: @unchecked Sendable {
         entry.total += 1
         if secure { entry.secure += 1 }
         entries[screen] = entry
+        marks &+= 1
         return entries.values.contains { $0.secure > 0 }
     }
 
@@ -91,6 +93,14 @@ public final class ScreenMarkTracker: @unchecked Sendable {
         defer { lock.unlock() }
         return Set(entries.keys)
     }
+
+    /// How many `mark` calls succeeded so far (wraps): `ScreenCaptureMonitor` tells from it whether a screen was marked
+    /// during a collection window, even one unmarked before the read.
+    var markCount: UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return marks
+    }
 }
 
 /// iOS host for `markScreen`/`unmarkScreen` (#710).
@@ -103,10 +113,14 @@ public final class ScreenMarkTracker: @unchecked Sendable {
 ///   thumbnail stays blank.
 /// - Active capture state (`UIScreen.isCaptured`) continues to be reported via the existing `screen_shared`
 ///   signal when `collectSignals(includeScreen: true)` is called.
+/// - Screenshots taken while a marked screen is in front are counted (`captureMonitor`) and reported as `screen_capture`
+///   (catalog 1.25.0) in the same screen group.
 public final class SentomaruScreenShield: @unchecked Sendable {
     public static let shared = SentomaruScreenShield()
 
     public let tracker: ScreenMarkTracker
+    /// w220-19: screenshots with a marked screen in front (`screen_capture`), started by the first `markScreen`.
+    public let captureMonitor: ScreenCaptureMonitor
 
     #if canImport(UIKit)
     private var secureFields = NSMapTable<UIWindow, UITextField>.weakToStrongObjects()
@@ -117,10 +131,12 @@ public final class SentomaruScreenShield: @unchecked Sendable {
 
     public init(tracker: ScreenMarkTracker = ScreenMarkTracker()) {
         self.tracker = tracker
+        captureMonitor = ScreenCaptureMonitor(tracker: tracker)
     }
 
     public func markScreen(_ screen: String, secure: Bool = true) throws {
         let active = try tracker.mark(screen, secure: secure)
+        captureMonitor.start()
         applySecureState(active)
     }
 
@@ -251,5 +267,13 @@ extension SentomaruClient {
     /// Removes one mark for `screen` (#710).
     public func unmarkScreen(_ screen: String) {
         SentomaruScreenShield.shared.unmarkScreen(screen)
+    }
+
+    /// w221-6 (catalog 1.26.0): which screenshots `screen_capture` counts. ``ScreenCaptureScope/marked`` (default) counts
+    /// only with a marked screen in front; ``ScreenCaptureScope/all`` also counts any other screen of the app, apart, in
+    /// `captures_other`. Turn `all` on only after the privacy review of the scope-all ficha (D20_TELA_FICHA).
+    public var screenCaptureScope: ScreenCaptureScope {
+        get { SentomaruScreenShield.shared.captureMonitor.scope }
+        set { SentomaruScreenShield.shared.captureMonitor.scope = newValue }
     }
 }

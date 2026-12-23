@@ -176,6 +176,62 @@ void main() {
       expect(args.containsKey('texts'), isFalse);
     });
 
+    test('#833: confirmAndSign sends the pix key change with its kind and the DICT key type, and only the labels given', () async {
+      reply = (_) => 'sentomaru-tx-v3.n.t.h.s';
+      await const SentomaruTransactionSigner().confirmAndSign(
+        operationId: 'op-1',
+        body: Uint8List(0),
+        summary: const SentomaruPixKeyChangeSummary(
+          keyType: SentomaruPixKeyType.evp,
+          newKey: '123e4567-e89b-42d3-a456-426614174000',
+          holderName: 'Titular Fictício',
+        ),
+        texts: const SentomaruConfirmationTexts(
+          pixKeyTitle: 'Confirm the new PIX key',
+          keyTypeLabels: {SentomaruPixKeyType.evp: 'Random key'},
+        ),
+      );
+      final args = calls.single.arguments as Map;
+      expect(args['summary'], {
+        'kind': 'pix_key_change',
+        'keyType': 'EVP',
+        'newKey': '123e4567-e89b-42d3-a456-426614174000',
+        'holderName': 'Titular Fictício',
+      });
+      expect(args['texts'], {
+        'pixKeyTitle': 'Confirm the new PIX key',
+        'keyTypeLabels': {'EVP': 'Random key'},
+      });
+    });
+
+    test('#833: confirmAndSign sends the operation approval and its action labels; no value in toString', () async {
+      reply = (_) => 'sentomaru-tx-v3.n.t.h.s';
+      const approval = SentomaruOperationApprovalSummary(
+        action: 'demand_completion',
+        subject: 'Demanda 4821',
+        reference: 'DEM-4821',
+      );
+      await const SentomaruTransactionSigner().confirmAndSign(
+        operationId: 'op-1',
+        body: Uint8List(0),
+        summary: approval,
+        texts: const SentomaruConfirmationTexts(action: 'Action', actionLabels: {'demand_completion': 'Complete request'}),
+      );
+      final args = calls.single.arguments as Map;
+      expect(args['summary'], {
+        'kind': 'operation_approval',
+        'action': 'demand_completion',
+        'subject': 'Demanda 4821',
+        'reference': 'DEM-4821',
+      });
+      expect(args['texts'], {
+        'action': 'Action',
+        'actionLabels': {'demand_completion': 'Complete request'},
+      });
+      expect(approval.toString(), isNot(contains('Demanda')));
+      expect(SentomaruPixKeyType.values.map((t) => t.wire), ['CPF', 'CNPJ', 'PHONE', 'EMAIL', 'EVP']);
+    });
+
     test('confirmAndSign: the screen and summary codes are typed errors, never a value', () async {
       const expected = {
         'Transaction:INVALID_SUMMARY': SentomaruTransactionError.invalidSummary,

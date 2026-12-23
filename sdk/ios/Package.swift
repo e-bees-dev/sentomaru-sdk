@@ -13,7 +13,8 @@ let package = Package(
         // RFC 9421 / RFC 9530 profile core, the Swift twin of sdk/android/core (same vectors, same error codes).
         .target(name: "SentomaruCore", path: "Sources/SentomaruCore"),
         // Installation lifecycle: Secure Enclave request key, App Attest, Keychain store, renewal, URLSession transport.
-        .target(name: "Sentomaru", dependencies: ["SentomaruCore"], path: "Sources/Sentomaru"),
+        .target(name: "Sentomaru", dependencies: ["SentomaruCore"], path: "Sources/Sentomaru",
+                resources: [.copy("PrivacyInfo.xcprivacy")]),
         .testTarget(name: "SentomaruCoreTests", dependencies: ["SentomaruCore"], path: "Tests/SentomaruCoreTests"),
         .testTarget(
             name: "SentomaruTests",

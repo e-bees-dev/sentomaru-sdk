@@ -52,7 +52,7 @@ final class SignalsTests: XCTestCase {
             "debug_attached": .notDetected, "emulator_detected": .notDetected, "root_indicated": .notDetected,
             "app_signing_digest": .unsupported, "installer_source": .unknown, "os_version": .detected,
         ])
-        XCTAssertEqual(snapshot.catalogVersion, "1.24.0")
+        XCTAssertEqual(snapshot.catalogVersion, "1.26.0")
         XCTAssertTrue(snapshot.observations.allSatisfy { $0.version == "1.0.0" && $0.source == "client_observed" })
         XCTAssertEqual(try observation(snapshot, "debug_attached").detail, ["debugger_connected": "false"])
         XCTAssertEqual(try observation(snapshot, "emulator_detected").detail, ["matched_indicators": "none"])
@@ -83,11 +83,12 @@ final class SignalsTests: XCTestCase {
         XCTAssertEqual(mac.state, .unknown); XCTAssertEqual(mac.detail, ["indicators": "none", "partial": "not_ios_device"])
     }
 
-    func testScreenCaptureIsUnsupportedAndScreenIsOptIn() throws {
+    func testScreenCaptureHasAValueAndScreenIsOptIn() throws {
         let c = Self.collector(Self.environment(screens: .init(captured: false, screenCount: 1)))
         XCTAssertEqual(c.snapshot().observations.map(\.capabilityId), SignalsCollector.defaultCapabilityIds)
         let on = c.snapshot(rasp: true, appIntegrity: true, screen: true)
-        XCTAssertEqual(try observation(on, "screen_capture").state, .unsupported)
+        // w220-19 (catalog 1.25.0): no longer UNSUPPORTED; with no capture window read, nothing was measured (ScreenCaptureTests)
+        XCTAssertEqual(try observation(on, "screen_capture").state, .unknown)
         XCTAssertEqual(on.observations.suffix(2).map(\.capabilityId), SignalsCollector.screenCapabilityIds)
         let text = on.json()
         XCTAssertFalse(text.contains("UIScreen") || text.contains("\"name\""))
@@ -326,7 +327,7 @@ final class SignalsTests: XCTestCase {
             Self.environment(traced: .failure(Failed())), Self.environment(.simulator), Self.environment(.other),
         ]
         for environment in environments {
-            for o in Self.collector(environment).snapshot(rasp: true, appIntegrity: true, screen: true, session: true).observations {
+            for o in Self.collector(environment).snapshot(rasp: true, appIntegrity: true, screen: true, session: true, nativeHook: true).observations {
                 let entry = try XCTUnwrap(entries[o.capabilityId], o.capabilityId)
                 XCTAssertEqual(entry["source"] as? String, "client_observed", o.capabilityId)
                 XCTAssertEqual(entry["version"] as? String, o.version, o.capabilityId)
@@ -358,10 +359,10 @@ final class SignalsTests: XCTestCase {
         XCTAssertEqual(declared, [
             "debug_attached", "emulator_detected", "root_indicated", "os_version", "screen_shared",
             "native_instrumentation", "binary_integrity", "jailbreak_artifacts", "dyld_injection", "call_active",
-            "bundle_integrity", "installer_class", "location_mock", "synthetic_input", "app_debuggable",
-        ])
+            "bundle_integrity", "installer_class", "location_mock", "app_debuggable", "screen_capture", "native_hook_indicated",
+        ]) // 1.25.0 (w220-19): + screen_capture, native_hook_indicated; - synthetic_input (no iOS detector, P2)
         XCTAssertTrue(declared.isSubset(of: Set(
-            SignalsCollector.defaultCapabilityIds + ["screen_shared", "synthetic_input"]
+            SignalsCollector.defaultCapabilityIds + SignalsCollector.screenCapabilityIds + SignalsCollector.nativeHookCapabilityIds
             + SignalsCollector.raspCapabilityIds + SignalsCollector.appIntegrityCapabilityIds
             + SignalsCollector.instrumentationCapabilityIds + SignalsCollector.binaryIntegrityCapabilityIds
             + SignalsCollector.iosRaspCapabilityIds + SignalsCollector.bundleIntegrityCapabilityIds
@@ -369,7 +370,7 @@ final class SignalsTests: XCTestCase {
         let screens = SignalsEnvironment.ScreenFacts(captured: false, screenCount: 1)
         let devices = [Self.environment(screens: screens, activeCall: false), Self.environment(traced: .success(true), paths: ["/var/jb"], screens: screens, activeCall: true)]
         for environment in devices {
-            for o in Self.collector(environment).snapshot(rasp: true, appIntegrity: true, screen: true, session: true).observations {
+            for o in Self.collector(environment).snapshot(rasp: true, appIntegrity: true, screen: true, session: true, nativeHook: true).observations {
                 let noValue = o.state == .unsupported || (o.state == .unknown && o.detail["reason"] == "not_applicable")
                 XCTAssertEqual(declared.contains(o.capabilityId), !noValue, "\(o.capabilityId) \(o.state)")
             }

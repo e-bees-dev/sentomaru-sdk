@@ -49,7 +49,7 @@ function createSentomaru(native, sdkWrapper) {
     reset: () => call('reset'),
     collectSignals: () => call('collectSignals'),
     collectSignalsSnapshot: (o = {}) => call('collectSignalsSnapshot', {
-      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests, session: o.session, screen: o.screen, deviceThreat: o.deviceThreat,
+      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests, session: o.session, screen: o.screen, deviceThreat: o.deviceThreat, nativeHook: o.nativeHook,
     }),
     sessionId: () => call('sessionId'),
     renewSession: (expectedSessionId) => call('renewSession', { expectedSessionId }),
@@ -64,6 +64,22 @@ function createSentomaru(native, sdkWrapper) {
     markScreen: (screen, secure) => call('markScreen', { screen, secure }),
     unmarkScreen: (screen) => call('unmarkScreen', { screen }),
     updateMalwareList: (json, publicKey) => call('updateMalwareList', { json, publicKey: toBase64(publicKey) }),
+
+    // #840 (w220-3a), `androidExtensions` of the contract: Android and (w221-4) iOS. Same as the TypeScript facades.
+    txIsEnrolled: () => call('txIsEnrolled'),
+    txDiscard: () => call('txDiscard'),
+    txKeyCreate: async (o) => fromBase64(await call('txKeyCreate', { challenge: o.challenge, biometricOnly: o.biometricOnly, strongBox: o.strongBox })),
+    txKeyCommit: () => call('txKeyCommit'),
+    txKeyAbort: () => call('txKeyAbort'),
+    txSign: (o) => call('txSign', {
+      operationId: o.operationId, body: toBase64(o.body), reason: o.reason, cancelLabel: o.cancelLabel, biometricOnly: o.biometricOnly,
+    }),
+    txConfirmAndSign: (o) => call('txConfirmAndSign', {
+      operationId: o.operationId, body: toBase64(o.body), summary: o.summary, texts: o.texts, reason: o.reason,
+      cancelLabel: o.cancelLabel, biometricOnly: o.biometricOnly,
+    }),
+    offlineSeal: (o) => call('offlineSeal', { permit: o.permit, operationDigest: toBase64(o.operationDigest) }),
+    offlineReconcileBody: async (o) => fromBase64(await call('offlineReconcileBody', { permit: o.permit, seals: o.seals })),
   };
 }
 

@@ -28,7 +28,10 @@ class SentomaruPlugin : CordovaPlugin() {
     override fun initialize(cordova: CordovaInterface, webView: CordovaWebView) {
         super.initialize(cordova, webView)
         val ctx = cordova.activity.applicationContext
-        core = SentomaruBridge({ null }, sealedReader(ctx)).also { it.context = ctx }
+        // w221-4: `hostActivity` lets the core tell "no activity" (`Transaction:UNAVAILABLE`) from an activity that is not a
+        // FragmentActivity (`NoActivity`, the app must give the prompt an androidx activity).
+        core = SentomaruBridge({ null }, sealedReader(ctx), activity = { cordova.activity as? androidx.fragment.app.FragmentActivity },
+            hostActivity = { cordova.activity }).also { it.context = ctx }
         // Plan 44: `markScreen` reads the touches of the app's Activity (the WebView's).
         ScreenMarks.shared.attach(cordova.activity)
     }

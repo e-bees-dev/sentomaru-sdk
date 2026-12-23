@@ -11,7 +11,7 @@
     "iosTargets": ["macos-arm64"]
   },
   "outOfScope": [
-    "reatestacao (Play Integrity) no codigo comum: so Android, por ReattestationCapable em androidMain (K8); no iOS nao existe",
+    "reatestacao no iOS (kmp-api-v1 1.1, w221-4): App Attest pela fachada (Play Integrity so no Android); strongBox ignorado, sem espera local (minIntervalSeconds so conferido); fluxo com servidor nao provado via KMP",
     "assets selados (sealed*) e StrongBox: so Android",
     "requiresHardware=true no iOS: recusado com InvalidRequest:PARAMS",
     "reenrollmentReason no iOS: sempre vazio",

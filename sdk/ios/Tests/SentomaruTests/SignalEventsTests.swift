@@ -85,7 +85,8 @@ final class SignalEventsTests: XCTestCase {
     func testEveryTypeHasAVocabularyOfFixedLowercaseCodes() {
         XCTAssertEqual(Set(SentomaruSignalEvents.eventTypes.keys), Set(SentomaruSignalEvents.eventReasonCodes.keys))
         XCTAssertEqual(Set(SentomaruSignalEvents.eventTypes.keys), Set(["native_instrumentation", "binary_integrity", "jailbreak_artifacts", "dyld_injection",
-                                                                              "root_indicated", "debug_attached", "emulator_detected"]))
+                                                                              "native_hook_indicated", "root_indicated", "debug_attached",
+                                                                              "emulator_detected"]))
         for codes in SentomaruSignalEvents.eventReasonCodes.values {
             for c in codes { XCTAssertNotNil(c.range(of: "^[a-z_]+$", options: .regularExpression), c) }
         }
@@ -97,6 +98,7 @@ final class SignalEventsTests: XCTestCase {
         XCTAssertTrue(c["binary_integrity"]!.isSuperset(of: SignalsCollector.binaryIntegrityIndicatorOrder))
         XCTAssertTrue(c["jailbreak_artifacts"]!.isSuperset(of: SignalsCollector.jailbreakArtifactOrder))
         XCTAssertTrue(c["dyld_injection"]!.isSuperset(of: SignalsCollector.dyldInjectionOrder))
+        XCTAssertTrue(c["native_hook_indicated"]!.isSuperset(of: SignalsCollector.nativeHookIndicatorOrder))
     }
 
     func testACollectorWithEventsFeedsThemFromItsOwnSnapshot() {

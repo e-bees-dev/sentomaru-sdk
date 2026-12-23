@@ -557,7 +557,7 @@ public class UnityPackageTests
                 new Dictionary<string, string> { ["b"] = "2", ["a"] = "caf\u00e9 \"q\" \\" }),
         });
         Assert.Equal(
-            "{\"catalogVersion\":\"1.24.0\",\"collectedAt\":\"2026-11-04T20:00:00.000Z\",\"durationMs\":7,\"observations\":[" +
+            "{\"catalogVersion\":\"1.26.0\",\"collectedAt\":\"2026-11-04T20:00:00.000Z\",\"durationMs\":7,\"observations\":[" +
             "{\"capabilityId\":\"root_artifacts\",\"version\":\"1.0.0\",\"state\":\"NOT_DETECTED\",\"source\":\"client_observed\"," +
             "\"observedAt\":\"2026-11-04T20:00:00.500Z\",\"detail\":{\"a\":\"caf\\u00e9 \\\"q\\\" \\\\\",\"b\":\"2\"}}]}",
             SignalsHeader.Build(snapshot));

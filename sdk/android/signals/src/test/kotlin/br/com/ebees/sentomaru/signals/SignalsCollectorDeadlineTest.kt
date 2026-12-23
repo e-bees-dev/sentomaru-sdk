@@ -43,7 +43,8 @@ class SignalsCollectorDeadlineTest {
     fun overrunningDetectorIsUnknownTimeoutAndCollectionGoesOn() {
         val nanos = FakeNanos()
         val fast = CostlyDetector("cap_fast", nanos, 10)
-        val slow = CostlyDetector("cap_slow", nanos, 95)
+        // A late clean result (a late DETECTED is kept: lateDetectedIsKeptWithTimeoutLateAndIsNotGivenBack).
+        val slow = CostlyDetector("cap_slow", nanos, 95, SignalState.NOT_DETECTED)
         val late = CostlyDetector("cap_late", nanos, 1)
         val snapshot = collector(listOf(fast, slow, late), nanos, 100).snapshot(dummyContext)
 
@@ -76,6 +77,69 @@ class SignalsCollectorDeadlineTest {
             .snapshot(dummyContext).observations.single()
         assertEquals(SignalState.UNKNOWN, obs.state)
         assertEquals("timeout", obs.detail.keys.single())
+    }
+
+    /** #849: a detector with its own detail that counts the collector's give-backs ([SignalDetector.discarded]). */
+    private class SlowFinder(
+        override val capabilityId: String,
+        private val nanos: FakeNanos,
+        private val costMs: Long,
+        private val state: SignalState,
+        private val detail: Map<String, String>,
+    ) : SignalDetector {
+        override val version = "1.0.0"
+        override val budgetMs = 25L
+        var runs = 0
+        var givenBack = 0
+        override fun detect(context: Context): SignalObservation {
+            runs++
+            nanos.now += costMs * 1_000_000L
+            return SignalObservation(capabilityId, version, state, observedAt = "2026-10-21T10:00:00Z", detail = detail)
+        }
+        override fun discarded() { givenBack++ }
+    }
+
+    @Test
+    fun lateDetectedIsKeptWithTimeoutLateAndIsNotGivenBack() {
+        val nanos = FakeNanos()
+        val rasp = SlowFinder("cap_rasp", nanos, 90, SignalState.NOT_DETECTED, mapOf("indicators" to "none"))
+        val finder = SlowFinder("native_instrumentation", nanos, 40, SignalState.DETECTED,
+            mapOf("indicators" to "frida_map,frida_port"))
+        val snapshot = collector(listOf(rasp, finder), nanos, 100).snapshot(dummyContext)
+
+        val (first, late) = snapshot.observations
+        assertEquals(SignalState.NOT_DETECTED, first.state)
+        assertEquals(SignalState.DETECTED, late.state)
+        assertEquals(mapOf("indicators" to "frida_map,frida_port", "timeout" to "late"), late.detail)
+        assertEquals("1.0.0", late.version)
+        assertEquals("client_observed", late.source)
+        assertEquals("the collection used the late positive: nothing is given back", 0, finder.givenBack)
+        assertEquals(130L, snapshot.durationMs)
+    }
+
+    @Test
+    fun lateCleanUnknownOrErrorIsOverrunAndGivenBack() {
+        for (state in listOf(SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.ERROR)) {
+            val nanos = FakeNanos()
+            val slow = SlowFinder("native_hook_indicated", nanos, 150, state, mapOf("indicators" to "none"))
+            val obs = collector(listOf(slow), nanos, 100).snapshot(dummyContext).observations.single()
+            assertEquals("$state", SignalState.UNKNOWN, obs.state)
+            assertEquals("$state", mapOf("timeout" to "overrun"), obs.detail)
+            assertEquals("$state", 1, slow.givenBack)
+        }
+    }
+
+    @Test
+    fun notStartedIsSkippedEvenAfterALatePositive() {
+        val nanos = FakeNanos()
+        val finder = SlowFinder("cap_found", nanos, 120, SignalState.DETECTED, mapOf("indicators" to "x"))
+        val after = SlowFinder("cap_after", nanos, 1, SignalState.DETECTED, mapOf("indicators" to "x"))
+        val (late, skipped) = collector(listOf(finder, after), nanos, 100).snapshot(dummyContext).observations
+        assertEquals("late", late.detail["timeout"])
+        assertEquals(SignalState.UNKNOWN, skipped.state)
+        assertEquals(mapOf("timeout" to "skipped"), skipped.detail)
+        assertEquals(0, after.runs)
+        assertEquals(0, after.givenBack)
     }
 
     @Test
@@ -115,7 +179,7 @@ class SignalsCollectorDeadlineTest {
         assertEquals(SignalsCatalog.DEFAULT_CAPABILITY_IDS + SignalsCatalog.RASP_CAPABILITY_IDS, snapshot.observations.map { it.capabilityId })
         assertTrue(snapshot.observations.none { "timeout" in it.detail })
         assertTrue(snapshot.durationMs < SignalsCollector.RASP_DEADLINE_MS)
-        assertEquals("1.24.0", snapshot.catalogVersion)
+        assertEquals("1.26.0", snapshot.catalogVersion)
     }
 
     private class ThrowingDetector(override val capabilityId: String, private val error: () -> Throwable) : SignalDetector {
@@ -201,7 +265,7 @@ class SignalsCollectorDeadlineTest {
         val nanos = FakeNanos()
         val allTimedOut = SignalsCollector(
             nanosClock,
-            listOf(CostlyDetector("debug_attached", nanos, 200)) +
+            listOf(CostlyDetector("debug_attached", nanos, 200, SignalState.NOT_DETECTED)) +
                 (SignalsCatalog.CAPABILITIES.take(12).drop(1).map { CostlyDetector(it.capabilityId, nanos, 1) }),
             SignalsCollector.RASP_DEADLINE_MS,
             nanos::read,

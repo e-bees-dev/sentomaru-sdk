@@ -161,6 +161,36 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(StubProtocol.requests.count, 1, "nothing sent to another host")
     }
 
+    /// w220-18: `reattest` forwards the answer as it is (status, body, bounded `Retry-After`), whatever the status, and only to
+    /// allowlisted hosts; the SDK, not the transport, decides what the answer means.
+    func testReattestForwardsTheAnswerWithItsBoundedRetryAfter() async throws {
+        StubProtocol.install { _, _ in .init(status: 429, headers: ["Retry-After": "90"], body: Data("{\"code\":\"rate-limited\"}".utf8)) }
+        let transport = SentomaruTransport(allowedHosts: ["consumer.example"], configuration: StubProtocol.configuration())
+        let signed = try signedEnrollment()
+        let answer = try await transport.reattest(signed)
+        XCTAssertEqual(answer.status, 429)
+        XCTAssertEqual(answer.retryAfterSeconds, 90)
+        XCTAssertEqual(String(data: answer.body, encoding: .utf8), "{\"code\":\"rate-limited\"}")
+        let (request, body) = try XCTUnwrap(StubProtocol.requests.first)
+        XCTAssertEqual(body, signed.body)
+        XCTAssertEqual(request.httpMethod, "POST")
+
+        for header in ["soon", "-1", "86401", "1.5"] {
+            StubProtocol.install { _, _ in .init(status: 503, headers: ["Retry-After": header], body: Data()) }
+            let odd = try await transport.reattest(signed)
+            XCTAssertEqual(odd.status, 503)
+            XCTAssertNil(odd.retryAfterSeconds, header)
+        }
+        StubProtocol.install { _, _ in .init(status: 200, headers: [:], body: Data("{}".utf8)) }
+        let ok = try await transport.reattest(signed)
+        XCTAssertEqual(ok.status, 200)
+        XCTAssertNil(ok.retryAfterSeconds)
+
+        let other = try signedEnrollment(host: "other.example")
+        await assertThrows(.hostNotAllowed) { try await transport.reattest(other) }
+        XCTAssertEqual(StubProtocol.requests.count, 1, "the stub was re-installed; nothing went to another host")
+    }
+
     /// Issue Sentomaru#401: the server's own refusal code travels on `.serverRejected`, same shape and purpose as
     /// Android/hybrid-core's `safeServerCode` — kept only when it is `[a-z][a-z0-9-]{2,63}`, nil for free text, an
     /// absent body or a status this SDK already gives its own reason for (SUSPENDED still gets one: the matching

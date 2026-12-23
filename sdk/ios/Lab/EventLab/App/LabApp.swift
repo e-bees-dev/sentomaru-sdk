@@ -70,7 +70,7 @@ final class LabViewController: UIViewController {
         refreshLog()
     }
 
-    /// N coletas com todos os opt-ins do iOS (rasp, instrumentation, binaryIntegrity, iosRasp) na mesma linha que o Android escreve;
+    /// N coletas com todos os opt-ins do iOS (rasp, instrumentation, binaryIntegrity, iosRasp, bundleIntegrity: os do laboratório, para a política de estudo v2) na mesma linha que o Android escreve;
     /// o resultado vai ao console e a `Documents/rasp-clean.txt`. Só códigos fixos saem (`RaspCleanRun.lines`). Sem depurador anexado:
     /// com ele, `tracer_attached` é esperado e a corrida deixa de ser "limpa".
     private func runRaspCleanRuns(_ runs: Int, docs: URL) {
@@ -81,7 +81,8 @@ final class LabViewController: UIViewController {
             var all: [String] = []
             for i in 1...runs {
                 let t0 = DispatchTime.now().uptimeNanoseconds
-                let snapshot = SignalsCollector().snapshot(rasp: true, instrumentation: true, binaryIntegrity: true, iosRasp: true)
+                let snapshot = SignalsCollector().snapshot(rasp: true, instrumentation: true, binaryIntegrity: true, iosRasp: true,
+                                                                   bundleIntegrity: SentomaruBundleIntegrity.Expected(bundleId: Bundle.main.bundleIdentifier))
                 let micros = Int((DispatchTime.now().uptimeNanoseconds - t0) / 1_000)
                 let observations = snapshot.observations.map { (id: $0.capabilityId, state: $0.state.rawValue, indicators: $0.detail["indicators"], partial: $0.detail["partial"]) }
                 all += RaspCleanRun.lines(run: i, observations: observations, micros: micros)

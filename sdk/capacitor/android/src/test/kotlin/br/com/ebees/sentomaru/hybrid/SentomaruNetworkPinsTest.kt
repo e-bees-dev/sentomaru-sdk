@@ -49,10 +49,10 @@ import kotlin.concurrent.thread
  */
 class SentomaruNetworkPinsTest {
     companion object {
-        private lateinit var dir: File
-        private lateinit var trust: X509TrustManager
-        private lateinit var clientTls: SSLContext
-        private val leaves = HashMap<String, Pair<SSLContext, String>>()
+        internal lateinit var dir: File
+        internal lateinit var trust: X509TrustManager
+        internal lateinit var clientTls: SSLContext
+        internal val leaves = HashMap<String, Pair<SSLContext, String>>()
 
         @BeforeClass @JvmStatic fun pki() {
             dir = kotlin.io.path.createTempDirectory("sentomaru-g14-").toFile()
@@ -100,7 +100,7 @@ class SentomaruNetworkPinsTest {
     }
 
     /** A loopback server (TLS or plain) that counts connections and application bytes and answers [response]. */
-    private class CountingServer(tls: SSLContext?, private val response: String = OK) : AutoCloseable {
+    internal class CountingServer(tls: SSLContext?, private val response: String = OK) : AutoCloseable {
         private val socket: ServerSocket = tls?.serverSocketFactory?.createServerSocket(0, 50, InetAddress.getLoopbackAddress())
             ?: ServerSocket(0, 50, InetAddress.getLoopbackAddress())
         val port get() = socket.localPort

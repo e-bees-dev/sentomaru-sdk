@@ -18,6 +18,13 @@ isso o `@_exported import SentomaruCore` só existe quando o módulo existe (`#i
 - `Sentomaru`: `SentomaruConfig`, `SentomaruClient`, chave no Secure Enclave, App Attest, Keychain, transporte
   `URLSession` e sinais (`SignalsCollector`). Reexporta o `SentomaruCore`.
 
+## Pacote binário (Swift Package com XCFramework)
+
+`tools/make-xcframework.sh <saída>` gera `Sentomaru.xcframework`, `SentomaruCore.xcframework` e o `Package.swift` que os usa (aparelho arm64; simulador arm64 e x86_64).
+`tools/check-xcframework-consumer.sh <saída>` compila um projeto limpo com ele. É o que o job `ios-build` do `sdk-release.yml` roda quando `with_ios` está ligado; o cliente
+recebe `sentomaru-ios-<versão>.zip` no conjunto assinado e o confere com `verify_sdk.py --with-ios`. **Nada foi publicado ainda.** Num `switch` sobre um enum público do pacote
+binário, o Swift 6 pede `@unknown default` (menos em `OperationSummary`, que é `@frozen`).
+
 ## Uso
 
 ```swift
@@ -146,6 +153,17 @@ falha com `unsupported(.APP_ATTEST)` e não envia nada. O app precisa da capacid
   é do App Attest; o servidor exige que ele suba.
 - Chave App Attest inválida numa asserção (`keyInvalidated`): o grant é apagado e a chamada lança
   `enrollmentRequired`; o app reinscreve (`reset` + `enroll`).
+
+- Reatestação (w220-18, contrato `reattestation-v1.md` 1.1, migração 0329 no servidor):
+  `client.reattest(challengeUrl:submitUrl:send:)` pede o desafio (`reattest_challenge`), gera uma asserção App Attest
+  sobre `clientData = "sentomaru-app-reattest-v1\n" ‖ challengeId ‖ "\n" ‖ base64url(desafio) ‖ "\n" ‖
+  base64url(SHA-256(SPKI))` e envia `{"challengeId":…,"appAssertion":…}` (`reattest`). Roda na mesma fila da renovação:
+  as duas usam o mesmo contador. Resultado `.completed` (com `passed`), `.notNow(.RATE_LIMITED | .UNAVAILABLE)` ou
+  `.refused(code, status)`; sem nova tentativa dentro da chamada. Desligada no escopo: `.refused("reattestation-disabled")`.
+  Prova só com `swift test` (servidor falso e vetores `app-attest-reattestation-v1.json`); a prova em iPhone contra o
+  HML é da coordenação. As pontes híbridas (Flutter, Cordova, React Native, Capacitor, KMP) chamam `reattest` desde a
+  w220-3a2 pelo `SentomaruTransport.reattest(_:)` (status, corpo limitado e `Retry-After` de 0 a 86400 s), só em teste
+  de host; o `iosMain` Kotlin do KMP ainda não.
 
 **Asserção na renovação:** vem do contrato v1.11 (com `authData` real). O servidor desta árvore exige a asserção na renovação
 de instalação iOS com chave App Attest gravada. Só provado contra os vetores e o servidor falso de `swift test`: o SDK
@@ -319,9 +337,95 @@ real só na evidência offline (acima). O job `sdk-ios` do CI roda no runner `io
 `verification/sdk/vectors/` ou `verification/attestation/vectors/` e em `workflow_dispatch` (nunca em push ou
 agendado), e ainda não rodou.
 
+## Política de estudo v2: o que o app iOS liga (w220-21)
+
+O modelo `contracts/policy/templates/study-v2.json` (o do `sentomaru policy study`) cita sinais opt-in do iOS:
+`jailbreak_artifacts`, `dyld_injection`, `native_instrumentation` e `bundle_integrity`. O SDK **não** os coleta sozinho (o
+padrão continua desligado: custo, tempo e falso positivo). Numa política **ativa** com `sensitiveOperations`, um iPhone que
+não os envia fica em `SIGNALS_MISSING`; na política de estudo (shadow, tudo em `observe`) é só contagem.
+
+Configuração recomendada para quem usa a política v2:
+
+1. `Info.plist`, `SentomaruDeviceSignals`: `["native_instrumentation", "jailbreak_artifacts", "dyld_injection"]`
+   (`binary_integrity` fica de fora: o v2 não o cita e todo build de desenvolvimento dá `DETECTED`).
+2. `SentomaruDeviceSignals.fromBundle()?.snapshot(bundleIntegrity: .init(bundleId: "<id do app>", teamId: "<team id>"))`: o
+   `bundle_integrity` precisa dos valores compilados no app (por isso nenhuma lista do `Info.plist` o nomeia). Sem eles o
+   sinal não sai e o iPhone fica sem ele.
+3. Ponha o resultado no cabeçalho `x-sentomaru-signals` (`headerValue()`), ou passe `signals:` ao `SentomaruURLSession`.
+
+O app de laboratório (`Lab/EventLab`) já coleta os quatro.
+
 ## Sinal `screen_shared` no iOS (opt-in, catálogo 1.12.0)
 
-`SignalsCollector().snapshot(screen: true)` acrescenta `screen_capture` (`UNSUPPORTED`: o iOS não dá callback de captura por tela) e `screen_shared`, lido de `UIScreen`: indicador `secondary_display` (mais de uma tela) e `screen_recording` (alguma tela com `isCaptured`: gravação, espelhamento ou AirPlay). **Só na thread principal** (UIKit): em outra thread, ou fora de iPhone/iPad (simulador, Mac), o estado é `UNKNOWN` (`partial`), nunca `NOT_DETECTED`. Só códigos fixos, sem nome de tela nem app. Consultivo: o SDK nunca bloqueia nada. O plugin Flutter repassa `screen:` (`collectSignalsSnapshot(screen: true)`, lido na thread principal, que fica presa até o prazo de 135 ms).
+`SignalsCollector().snapshot(screen: true)` acrescenta `screen_capture` e `screen_shared`. `screen_capture` (catálogo 1.25.0, w220-19) conta os prints feitos com uma tela marcada por `markScreen` à frente: o `ScreenCaptureMonitor` do `SentomaruScreenShield` ouve `UIApplication.userDidTakeScreenshotNotification` a partir do primeiro `markScreen`, e cada leitura zera a janela. `result=captured` (`DETECTED`, `captures` até 9), `none` (`NOT_DETECTED`: houve tela marcada e nenhum print) ou `no_screens` (`UNKNOWN`: nenhuma tela marcada na janela). Não vê print com o app em segundo plano, gravação contínua (é o `screen_shared`) nem foto com outra câmera. Escopo `ALL` (w221-6, catálogo 1.26.0, por opção: `client.screenCaptureScope = .all`): conta também o print sem tela marcada à frente, à parte, em `captures_other` (0 a 9); `none` passa a valer com o app à frente em algum momento da janela. Observa telas que a ficha aprovada não cobria: só ligar depois da revisão de privacidade da ficha do escopo `all` (ficha D20 do escopo `all`). `screen_shared` lido de `UIScreen`: indicador `secondary_display` (mais de uma tela) e `screen_recording` (alguma tela com `isCaptured`: gravação, espelhamento ou AirPlay). **Só na thread principal** (UIKit): em outra thread, ou fora de iPhone/iPad (simulador, Mac), o estado é `UNKNOWN` (`partial`), nunca `NOT_DETECTED`. Só códigos fixos, sem nome de tela nem app. Consultivo: o SDK nunca bloqueia nada. O plugin Flutter repassa `screen:` (`collectSignalsSnapshot(screen: true)`, lido na thread principal, que fica presa até o prazo de 135 ms).
+
+## Sinal `native_hook_indicated` no iOS (opt-in, observe, catálogo 1.26.0)
+
+`SignalsCollector().snapshot(nativeHook: true)` acrescenta `native_hook_indicated` com indicadores próprios do iOS (w220-19).
+`inline_trampoline`: os primeiros 16 bytes de `open`, `stat`, `access`, `sysctl`, `getenv`, `dlopen`, `_dyld_get_image_name` e `fopen`
+começam com desvio incondicional (`B`; `LDR X16/X17` literal + `BR`; `ADRP` + `ADD` + `BR`) para código fora da imagem da própria
+função e do sistema (`dyld shared cache` ou `dyld`). `symbol_rebound` (w221-6, as oito): cada entrada de import das oito na
+imagem do SDK e no executável principal, achada pela tabela de símbolos indiretos (`__got`, `__auth_got`, `__la_symbol_ptr`, como o
+fishhook acha, aqui só leitura), difere do `dlsym` e cai fora da imagem da função e do sistema (religação no estilo fishhook). O SDK
+importa seis delas de propósito. `open` (variádica, o Swift não a importa) e `stat` (referenciá-la é usar uma API de motivo
+obrigatório, ver "Manifesto de privacidade") só são conferidas onde uma imagem as importa (código C ou Objective-C do app). `objc_swizzle` (w221-6): a implementação de um de seis métodos da Foundation que os detectores usam
+(`-[NSFileManager fileExistsAtPath:]`, `fileExistsAtPath:isDirectory:`, `-[NSBundle bundlePath]`, `-[NSProcessInfo
+operatingSystemVersion]`, `isiOSAppOnMac`, `isMacCatalystApp`) cai fora da imagem da classe e do sistema (troca de método por um
+tweak). SDKs de analytics e de crash trocam outros métodos (delegate do app, `UIViewController`, `NSURLSession`); um que troque um
+desses seis acende (falso positivo não medido em app com SDKs comuns). Só API pública (`dlsym`, `dladdr`, `vm_read_overwrite`,
+`_dyld_shared_cache_contains_path`, os cabeçalhos Mach-O lidos no lugar e o runtime Objective-C). O SDK só lê a própria memória, e
+um endereço ruim vira erro, nunca falha do app. Fora de
+iPhone/iPad (simulador incluso, que roda a libsystem do Mac) o estado é `UNKNOWN` `partial=not_ios_device`. Um símbolo que não
+resolve ou uma leitura que falha dá `UNKNOWN` com `partial`. Só códigos fixos, nunca endereço nem nome de imagem ou de função.
+Não vê hook no próprio `dlsym`/`dladdr` ou no runtime Objective-C, trampolim depois dos 16 bytes, religação em outra imagem nem
+troca de método fora da lista. Um sanitizer ou perfilador que intercepta essas funções acende. Custo medido: 0,16 ms por varredura
+no host (a primeira, fria, perto de 1 ms: o `dladdr` de cada endereço do sistema é guardado depois); aparelho não medido.
+
+Dois limites da religação, sem como separar na memória do processo:
+
+- **Falso positivo com o SDK em framework dinâmico** (`use_frameworks!`, comum em React Native e Flutter): se o executável
+  principal do próprio app define um símbolo com o mesmo nome de um dos oito, e o framework do SDK liga a ele, o ponteiro fica
+  fora do sistema e da imagem da função, e `symbol_rebound` acende. É a mesma forma de uma troca feita por código embutido no app.
+- **Falso negativo com o hook na mesma imagem**: um ponteiro que aponta para a própria imagem que importa é tratado como stub
+  preguiçoso ainda não ligado e pulado, sem `partial`. Um hook compilado dentro dessa imagem não é visto.
+
+Nenhum dos dois foi medido em aparelho; o sinal continua consultivo (observe).
+
+## Manifesto de privacidade (`PrivacyInfo.xcprivacy`)
+
+O SDK usa uma API de motivo obrigatório da Apple: `UserDefaults`, com o motivo `CA92.1` (ler e gravar o que só o próprio app
+acessa): o marcador de instalação e o registro do principal. O manifesto está em `Sources/Sentomaru/PrivacyInfo.xcprivacy` e vai
+empacotado pelo SwiftPM, pelo CocoaPods (`Sentomaru_privacy`) e pelo pod do Flutter; `PrivacyManifestTests` falha se o código
+usar uma API da lista sem declaração. Quem passar um `UserDefaults` de app group ao SDK precisa declarar também `1C8F.1` no
+manifesto do app. Documentação da Apple:
+<https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api>.
+
+`stat` não é usada: nenhum motivo aprovado descreve guardar só o endereço dela como isca. No pacote da Unity (biblioteca
+estática) o manifesto **não** vai junto: a documentação da Unity não confirma que um manifesto ao lado de uma `.xcframework`
+estática seja incorporado; o app declara `UserDefaults` `CA92.1` no próprio manifesto, e isso falta medir.
+
+### Dados coletados
+
+"Coletar", para a Apple, é enviar para fora do aparelho de um modo que permita acesso por mais tempo que o necessário para
+atender a requisição na hora (<https://developer.apple.com/app-store/app-privacy-details/>, lido em 22/12/2026). Os tipos estão
+em <https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests>.
+
+| O que sai por iniciativa do SDK | Para onde | No manifesto |
+|---|---|---|
+| `deviceId` (UUID no Keychain), na inscrição e na rotação, por padrão | rota do app, depois o Sentomaru, que guarda um pseudônimo com chave enquanto a instalação existir | `DeviceID`, ligado, sem rastreamento, funcionalidade do app |
+| chave pública, `keyId` e objeto do App Attest | idem; ficam no registro da instalação | coberto por `DeviceID` (identificam a instalação no aparelho) |
+| coordenada (`location:`, só se o app ligar) | idem | não declarada: usada na avaliação e não guardada (`contracts/policy/geo-condition-v1.md`) |
+| sinais do aparelho (`signals:`, só se o app ligar) | idem; ficam na avaliação | **pendente de decisão** sobre o tipo (`OtherDiagnosticData` ou `OtherDataTypes`) |
+
+O SDK não envia id de usuário, conta, e-mail nem identificador de publicidade, e não rastreia. O que o próprio app envia ou
+guarda é declarado no manifesto do app. Quem liga `signals:` deve declará-los no app enquanto a linha acima estiver pendente.
+
+## Espera pedida pelo servidor na reatestação
+
+Um `429` ou `503` com `Retry-After` fica guardado na memória (no máximo 24 h): até o prazo, `reattest` responde o mesmo
+`.notNow` com os segundos que faltam, sem requisição. Se a resposta de um envio se perder depois de o servidor consumir o
+desafio, o app não fica sabendo do resultado (o servidor pode ter `passed`); a chamada seguinte recebe `429` e o SDK espera o
+prazo, sem laço de tentativas. O processo novo esquece a espera e pergunta ao servidor.
 
 ## Chave transacional com presença humana
 
@@ -336,6 +440,18 @@ RFC 9421 (o servidor recusa o cabeçalho não coberto). O alias vem de `Sentomar
   `keyInvalidated` (nova biometria cadastrada, com `biometryCurrentSet`) pede nova chave.
 - **Limite:** Secure Enclave userPresence protege a chave no aparelho, mas a Apple não atesta o controle de acesso; o servidor não consegue provar presença. A inscrição `transaction-keys` de uma instalação iOS aceita só a classe `advisory-ios` (sem cadeia de atestação, `attestationStatus: "unattested"`): a assinatura é verificada (formato, bytes, nonce), mas é evidência consultiva e **nunca satisfaz** `requiresUserPresenceSignature` (`403 tx-key-auth-not-hardware-enforced`). Não há promessa de presença para iOS. Não provado em aparelho (o prompt biométrico não foi exercitado).
 
+
+### Confirmação na tela do SDK e resumo exibido (tx v3; operações sem valor, #833)
+
+`TransactionSigner.confirmAndSign(operationId:body:summary:confirmation:)` mostra o resumo na tela do SDK
+(`ProtectedTransactionConfirmation`) e, só depois do "Confirmar", assina um cabeçalho v3 sobre o corpo e o hash do resumo exibido.
+Além do pagamento (`TransactionSummary`), a sobrecarga com `OperationSummary` assina duas operações sem valor (contrato
+`operation-summary-v1`): `.pixKeyChange(PixKeyChangeSummary)` (troca de chave PIX; `PixKeyType` no formato estrito do DICT, sem
+apelido nem normalização) e `.operationApproval(OperationApprovalSummary)` (aprovação genérica com código de ação). A tela mascara
+só o CPF e a chave aleatória e diz que parte da chave está oculta; uma ação sem rótulo em `ConfirmationTexts.actionLabels` aparece
+pelo código. `ConfirmationScreen.of(_:_:)` diz o que a tela desenha e é testável fora do UIKit. Textos padrão em português; o app
+passa os de inglês e espanhol. Chame só quando o `status` listar o perfil em `summaryKinds`. A cópia em `sdk/cordova/ios` acompanha
+(`scripts/vendor-ios.mjs`). Testes de unidade no vetor (`OperationSummaryTests`); nada em iPhone.
 
 ## Cadeia de prova offline
 

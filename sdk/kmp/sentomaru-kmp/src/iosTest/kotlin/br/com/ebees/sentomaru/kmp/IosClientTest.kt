@@ -30,4 +30,35 @@ class IosClientTest {
         val e = assertFailsWith<SentomaruException> { createSentomaruClient(config, PlatformContext()).enroll(challenge, requiresHardware = true) }
         assertEquals("InvalidRequest:PARAMS", e.code)
     }
+
+    // kmp-api-v1 1.1 (w221-4): reattestation and `nativeHook` through the Kotlin/Native client (no Keychain, no App Attest, no server here).
+
+    @Test fun everyIosClientIsReattestationCapableAndWithoutRoutesAnswersInvalidRequestParams() = runTest {
+        val client = createSentomaruClient(config, PlatformContext()) as ReattestationCapable
+        for (call in listOf<suspend () -> Unit>({ client.reattestationDue() }, { client.reattestIfDue() }, { client.reattest() })) {
+            assertEquals("InvalidRequest:PARAMS", assertFailsWith<SentomaruException> { call() }.code)
+        }
+    }
+
+    @Test fun reattestationRoutesAreCheckedByTheCore() = runTest {
+        val bad = IosReattestationConfig("http://consumer.example/c", "https://consumer.example/s")
+        val e = assertFailsWith<SentomaruException> { (createSentomaruClient(config, PlatformContext(), bad) as ReattestationCapable).reattestationDue() }
+        assertEquals("ConfigurationError", e.code)
+        val zero = IosReattestationConfig("https://consumer.example/c", "https://consumer.example/s", minIntervalSeconds = 0)
+        val z = assertFailsWith<SentomaruException> { createSentomaruClient(config, PlatformContext(), zero).sessionId() }
+        assertEquals("ConfigurationError", z.code)
+    }
+
+    @Test fun withRoutesReattestationIsDue() = runTest {
+        val routes = IosReattestationConfig("https://consumer.example/c", "https://consumer.example/s", minIntervalSeconds = 3600)
+        assertEquals(true, (createSentomaruClient(config, PlatformContext(), routes) as ReattestationCapable).reattestationDue())
+    }
+
+    @Test fun nativeHookIsOptIn() = runTest {
+        val client = createSentomaruClient(config, PlatformContext())
+        val without = client.collectSignalsSnapshot(SnapshotOptions()).observations.map { it.capabilityId }
+        val with = client.collectSignalsSnapshot(SnapshotOptions(nativeHook = true)).observations.map { it.capabilityId }
+        assertEquals(false, "native_hook_indicated" in without)
+        assertEquals(true, "native_hook_indicated" in with)
+    }
 }

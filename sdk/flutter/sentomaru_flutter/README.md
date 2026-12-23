@@ -213,7 +213,7 @@ que traz o `<queries>` dos gerenciadores de root), então o manifesto mesclado d
 
 ```kotlin
 // android/app/build.gradle.kts
-dependencies { implementation("br.com.ebees.sentomaru:signals-rasp:1.0.0-rc.4") }
+dependencies { implementation("br.com.ebees.sentomaru:signals-rasp:1.0.0-rc.5") }
 ```
 
 Sem ele a checagem não roda e `root_artifacts` nunca dá `NOT_DETECTED` (`UNKNOWN` com `partial=root_package`, ou
@@ -317,6 +317,9 @@ processo. Fora do Android, o SDK retorna `supported: false` sem chamar o fetcher
 // Sinais: a lista é do app (SHA-256 de cada certificado aceito; com Play App Signing, o do Google).
 final snapshot = await client.collectSignalsSnapshot(
     appIntegrity: AppIntegritySignals(expectedSignerDigests: [certificadoSha256]));
+// iOS (#816): sem referência, `bundle_integrity` não vê app reassinado com pacote coerente. Informe os valores do app:
+//   AppIntegritySignals(expectedSignerDigests: [...], expectedIosBundleId: 'br.com.exemplo.app', expectedIosTeamId: 'ABCDE12345')
+// Só com `rasp: true` e só no iOS; consultivo, declarado pelo app e evadível.
 
 // Reatestação: rotas públicas do consumidor que repassam para a API (the Sentomaru re-attestation API contract).
 await client.initialize(SentomaruConfig(/* ... */ reattestation: SentomaruReattestationConfig(
@@ -486,6 +489,23 @@ final header = await const SentomaruTransactionSigner().confirmAndSign(
   textos vindos do Dart, cancelar, toque encoberto, resumo inválido, sem chave e assinatura v3 verificada com PIN
   (registro com o fornecedor, plano 44 F4). O que a assinatura **não** prova: que a pessoa leu a
   tela; neste aparelho, biometria forte (só o caminho da credencial do aparelho foi medido).
+
+#### Operações sem valor (#833, contrato `operation-summary-v1`)
+
+`confirmAndSign` recebe também `SentomaruPixKeyChangeSummary` (troca de chave PIX; `SentomaruPixKeyType` no formato estrito do
+DICT) e `SentomaruOperationApprovalSummary` (aprovação genérica com código de ação), sob o mesmo cabeçalho v3. A tela nativa
+mascara só o CPF e a chave aleatória. Os textos padrão estão em português; o app passa os de inglês e espanhol em
+`SentomaruConfirmationTexts` (`pixKeyTitle`, `keyTypeLabels`, `approvalTitle`, `actionLabels` e os demais). Use só quando
+`SentomaruTransactionKeyStatus.summaryKinds` listar o perfil. Um `kind` que o plugin não conhece é `invalidSummary`, sem tela.
+
+```dart
+await const SentomaruTransactionSigner().confirmAndSign(
+  operationId: operationId,
+  body: body,
+  summary: const SentomaruOperationApprovalSummary(action: 'demand_completion', subject: 'Demanda 4821'),
+  texts: const SentomaruConfirmationTexts(approvalTitle: 'Confirm the request', actionLabels: {'demand_completion': 'Complete request'}),
+);
+```
 
 ## Play Integrity (C-04b, plugin 0.4.0)
 

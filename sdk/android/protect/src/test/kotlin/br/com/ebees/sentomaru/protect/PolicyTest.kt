@@ -83,11 +83,12 @@ class PolicyTest {
             "--sensitive-operations", "criar_demanda,concluir_demanda,aceitar_demanda,enviar_proposta",
             "--presence-operations", "concluir_demanda,enviar_proposta",
             "--location-sensitive-operations", "aceitar_demanda,concluir_demanda,enviar_proposta",
+            "--version", "1.5.0",
             "--description", "Estudo do ExampleApp prod: shadow, toda regra em observe; mede o que cada sinal e cada " +
                 "combinação recomendaria nas operações do ExampleBackend, sem efeito no app.")
         assertEquals(err, 0, code)
         val generated = JsonParser.parseString(out).asJsonObject
-        val publishedFile = java.io.File("../../../docs/api/examples/policy-exampleapp-prod-estudo-1.0.0.json")
+        val publishedFile = java.io.File("../../../docs/api/examples/policy-exampleapp-prod-estudo-1.5.0.json")
         assertTrue("published example not found at ${publishedFile.canonicalPath}", publishedFile.isFile)
         val published = JsonParser.parseString(publishedFile.readText()).asJsonObject
         assertEquals(published, generated)

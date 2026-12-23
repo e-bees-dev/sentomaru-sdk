@@ -5,10 +5,11 @@ import Foundation
 /// `DllImport("__Internal")` through the C exports at the bottom of this file) gets `{"value":…}` or `{"code","message"}`
 /// back, in the shape of `contracts/sdk/hybrid-bridge-v1.json`.
 ///
-/// Conversions, and nothing else: `argsJSON` into the `[String: Any]` map `handle` takes; `sign.body` arrives as canonical
-/// RFC 4648 section 4 Base64 text and becomes `Data` (a non-canonical text is `InvalidRequest:PARAMS`, as on Android); a
-/// `BridgeReply` becomes reply text. iOS values are never `Data` (no `sealedLoad` here), so no byte value goes out. A
-/// `notImplemented` reply (`reattest*`, `sealed*`, `scaffoldInfo`) is `Unimplemented`, the code `ResolveReject.swift` uses.
+/// Conversions, and nothing else: `argsJSON` into the `[String: Any]` map `handle` takes; the contract's `bytes` arguments
+/// (`body` of `sign`, `txSign` and `txConfirmAndSign`, `operationDigest` of `offlineSeal`) arrive as canonical RFC 4648 section 4
+/// Base64 text and become `Data` (a non-canonical text is `InvalidRequest:PARAMS`, as on Android); a `BridgeReply` becomes reply
+/// text, a `Data` value (the `txKeyCreate` and `offlineReconcileBody` replies, w221-4) as canonical Base64. A `notImplemented`
+/// reply (`scaffoldInfo`) is `Unimplemented`, the code `ResolveReject.swift` uses.
 ///
 /// `callBlocking` waits for the answer, bounded by `timeoutMs`: past it the reply is `{"code":"ChannelError","message":"timeout"}`
 /// and an answer that arrives later is dropped (the first settle wins). Callers must not use it from a thread that has to keep
@@ -45,13 +46,17 @@ public final class SentomaruTextBridge: @unchecked Sendable {
 
     struct ArgumentsError: Error {}
 
+    /// The arguments the contract types as `bytes` (no method uses one of these names for anything else).
+    static let bytesArguments = ["body", "operationDigest"]
+
     static func arguments(_ argsJSON: String) throws -> [String: Any] {
         guard let data = argsJSON.data(using: .utf8),
               let raw = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] else { throw ArgumentsError() }
         var out = raw
-        if let body = raw["body"], !(body is NSNull) {
-            guard let text = body as? String, let bytes = canonicalBase64(text) else { throw ArgumentsError() }
-            out["body"] = bytes
+        for key in bytesArguments {
+            guard let value = raw[key], !(value is NSNull) else { continue }
+            guard let text = value as? String, let bytes = canonicalBase64(text) else { throw ArgumentsError() }
+            out[key] = bytes
         }
         return out
     }
@@ -65,7 +70,8 @@ public final class SentomaruTextBridge: @unchecked Sendable {
     static func replyText(_ reply: BridgeReply) -> String {
         switch reply.kind {
         case .success:
-            let wrapped: [String: Any] = ["value": reply.value ?? NSNull()]
+            let value: Any = (reply.value as? Data).map { $0.base64EncodedString() } ?? reply.value ?? NSNull()
+            let wrapped: [String: Any] = ["value": value]
             guard JSONSerialization.isValidJSONObject(wrapped),
                   let data = try? JSONSerialization.data(withJSONObject: wrapped, options: [.sortedKeys]),
                   let text = String(data: data, encoding: .utf8) else {

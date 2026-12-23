@@ -130,7 +130,8 @@ final class LabSdk: LabPort, @unchecked Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type"); req.setValue(demoUser, forHTTPHeaderField: "X-Demo-User")
         if let id = r.operationId { req.setValue(id, forHTTPHeaderField: "x-sentomaru-operation-id") }
         // Com sinais: o snapshot RASP vai em x-sentomaru-signals (`signals:` do SDK monta o padrão; aqui pedimos o RASP) e é assinado junto.
-        if r.includeSignals { req.setValue(try SignalsCollector().snapshot(rasp: true).headerValue(), forHTTPHeaderField: "x-sentomaru-signals") }
+        if r.includeSignals { req.setValue(try SignalsCollector().snapshot(rasp: true, instrumentation: true, iosRasp: true,
+                                                             bundleIntegrity: SentomaruBundleIntegrity.Expected(bundleId: Bundle.main.bundleIdentifier)).headerValue(), forHTTPHeaderField: "x-sentomaru-signals") }
         return req
     }
 

@@ -57,4 +57,46 @@ void main() {
       expect(header['observations'], want, reason: name);
     }
   });
+
+  // w220-18: the iOS replies to `reattest` (what the native core sends for each answer of the submit route) are read by the
+  // same parser as Android's.
+  test('reattestationReplies: every iOS reply of the vectors parses into the outcome it names', () {
+    final replies = (vectors['reattestationReplies']! as List).cast<Map<String, Object?>>();
+    expect(replies.length, greaterThanOrEqualTo(11));
+    for (final vector in replies) {
+      final name = vector['name']! as String;
+      final reply = Map<String, Object?>.from(vector['reply']! as Map);
+      if (reply['result'] is Map) {
+        reply['result'] = {
+          for (final e in (reply['result']! as Map).entries)
+            e.key as String: switch (e.value) {
+              '{challengeId}' => '5f0c7a9e-3b2d-4e1f-8a6c-9d7e2b1f0a34',
+              '{installationId}' => '0b8f2a7e-6d1c-4f7a-9e3b-2c5d8a1f4e60',
+              final other => other,
+            },
+        };
+      }
+      final outcome = ReattestationOutcome.fromPlatform(reply);
+      switch (reply['outcome']) {
+        case 'completed':
+          final done = outcome as ReattestationCompleted;
+          final result = reply['result']! as Map;
+          expect(done.result.hardwareStatus, result['hardwareStatus'], reason: name);
+          expect(done.result.attestationStatus, result['attestationStatus'], reason: name);
+          expect(done.result.attestationReason, result['attestationReason'], reason: name);
+          expect(done.result.buildMatchReason, result['buildMatchReason'], reason: name);
+          expect(done.result.replayed, result['replayed'], reason: name);
+        case 'notNow':
+          final wait = outcome as ReattestationNotNow;
+          expect(wait.retryAfter, Duration(milliseconds: reply['retryAfterMs']! as int), reason: name);
+          expect(wait.reason, isNot(ReattestationWait.unknown), reason: name);
+        case 'refused':
+          final refused = outcome as ReattestationRefused;
+          expect(refused.code, reply['code'], reason: name);
+          expect(refused.status, reply['status'], reason: name);
+        default:
+          fail('$name: unknown outcome');
+      }
+    }
+  });
 }

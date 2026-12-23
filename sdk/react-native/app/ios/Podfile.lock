@@ -2501,15 +2501,15 @@ PODS:
     - React-perflogger (= 0.83.10)
     - React-utils (= 0.83.10)
     - SocketRocket
-  - Sentomaru (1.0.0-rc.4):
+  - Sentomaru (1.0.0-rc.5):
     - SentomaruCore
-  - SentomaruCore (1.0.0-rc.4)
-  - SentomaruHybridCore (1.0.0-rc.4):
+  - SentomaruCore (1.0.0-rc.5)
+  - SentomaruHybridCore (1.0.0-rc.5):
     - Sentomaru
-  - SentomaruLab (1.0.0-rc.4):
+  - SentomaruLab (1.0.0-rc.5):
     - React-Core
     - React-RCTLinking
-  - SentomaruReactNativeBridge (1.0.0-rc.4):
+  - SentomaruReactNativeBridge (1.0.0-rc.5):
     - React-Core
     - SentomaruHybridCore
   - SocketRocket (0.7.1)

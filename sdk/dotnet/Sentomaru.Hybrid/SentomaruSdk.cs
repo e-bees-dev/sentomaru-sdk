@@ -23,7 +23,7 @@ namespace Sentomaru.Hybrid
     }
 
     /// <summary>
-    /// One method per method of hybrid-bridge-v1 (name + "Async"), parameters named exactly as the contract's arguments, in its order. It adds
+    /// One method per method of hybrid-bridge-v1 and of its `androidExtensions`, 1.1 (name + "Async"), parameters named exactly as the contract's arguments, in its order. It adds
     /// no method, no default value and no retry: an omitted option goes as null. A native failure with a stable code keeps it; anything else is
     /// a <c>ChannelError</c>. ContractTests drives this class from the contract JSON.
     /// </summary>
@@ -77,13 +77,19 @@ namespace Sentomaru.Hybrid
         public Task<IReadOnlyDictionary<string, object?>> CollectSignalsSnapshotAsync(bool? rasp, IReadOnlyList<string>? expectedSignerDigests, CancellationToken cancellationToken)
             => CollectSignalsSnapshotAsync(rasp, expectedSignerDigests, null, null, null, cancellationToken);
 
+        /// <summary>The snapshot (the plano 44 signature, unchanged for binary callers; <c>nativeHook</c> goes as null).</summary>
+        public Task<IReadOnlyDictionary<string, object?>> CollectSignalsSnapshotAsync(bool? rasp, IReadOnlyList<string>? expectedSignerDigests,
+            bool? session, bool? screen, DeviceThreatSignals? deviceThreat, CancellationToken cancellationToken)
+            => CollectSignalsSnapshotAsync(rasp, expectedSignerDigests, session, screen, deviceThreat, null, cancellationToken);
+
         /// <summary>The snapshot. Plano 44: <paramref name="session"/> adds <c>location_mock</c> (Android) and <c>call_active</c>;
-        /// <paramref name="screen"/> adds <c>screen_capture</c> and <c>screen_shared</c> (on iOS <c>screen_capture</c> is UNSUPPORTED);
-        /// <paramref name="deviceThreat"/> adds the Android threat detectors (ignored on iOS). <c>null</c> = off.</summary>
+        /// <paramref name="screen"/> adds <c>screen_capture</c> and <c>screen_shared</c> (on iOS <c>screen_capture</c> is measured once a screen is marked, w220-19);
+        /// <paramref name="deviceThreat"/> adds the Android threat detectors (ignored on iOS); <paramref name="nativeHook"/> (w220-3a2, catalog 1.25.0)
+        /// adds <c>native_hook_indicated</c>, opt-in and observe only, collected on iOS (the Android core ignores it). <c>null</c> = off.</summary>
         public async Task<IReadOnlyDictionary<string, object?>> CollectSignalsSnapshotAsync(bool? rasp = null, IReadOnlyList<string>? expectedSignerDigests = null,
-            bool? session = null, bool? screen = null, DeviceThreatSignals? deviceThreat = null, CancellationToken cancellationToken = default)
+            bool? session = null, bool? screen = null, DeviceThreatSignals? deviceThreat = null, bool? nativeHook = null, CancellationToken cancellationToken = default)
             => As<IReadOnlyDictionary<string, object?>>(await Call("collectSignalsSnapshot", cancellationToken, (nameof(rasp), rasp), (nameof(expectedSignerDigests), expectedSignerDigests),
-                (nameof(session), session), (nameof(screen), screen), (nameof(deviceThreat), deviceThreat?.ToArgument())).ConfigureAwait(false), "collectSignalsSnapshot");
+                (nameof(session), session), (nameof(screen), screen), (nameof(deviceThreat), deviceThreat?.ToArgument()), (nameof(nativeHook), nativeHook)).ConfigureAwait(false), "collectSignalsSnapshot");
 
         public async Task<string?> SessionIdAsync(CancellationToken cancellationToken = default) => AsStringOrNull(await Call("sessionId", cancellationToken).ConfigureAwait(false), "sessionId");
         /// <summary>Renews the session (the previous signature, unchanged for source and binary callers).</summary>
@@ -107,6 +113,54 @@ namespace Sentomaru.Hybrid
 
         public async Task<byte[]> SealedLoadAsync(string key, CancellationToken cancellationToken = default) => As<byte[]>(await Call("sealedLoad", cancellationToken, (nameof(key), key)).ConfigureAwait(false), "sealedLoad");
         public async Task<string> SealedStringAsync(string key, CancellationToken cancellationToken = default) => As<string>(await Call("sealedString", cancellationToken, (nameof(key), key)).ConfigureAwait(false), "sealedString");
+
+        // ---- hybrid-bridge-v1 1.1 (w221-5, #833, #840): transaction signature and offline chain (`androidExtensions`) --------------------
+        // Answered by the Android core under the MAUI layer (the real transport is the hybrid-core AAR's SentomaruTextBridge). Same names,
+        // arguments and closed codes `Transaction:<CASE>` and `Offline:<CASE>` as the Flutter plugin; the code is forwarded as the
+        // SentomaruException.Code. `null` for an optional argument = absent (the core's own default). A signature proves a person who can
+        // unlock the device was present, not that the person read the screen.
+
+        /// <summary>Whether the device holds a transaction key.</summary>
+        public async Task<bool> TxIsEnrolledAsync(CancellationToken cancellationToken = default) => As<bool>(await Call("txIsEnrolled", cancellationToken).ConfigureAwait(false), "txIsEnrolled");
+
+        /// <summary>Drops the transaction key (and a pending one).</summary>
+        public async Task TxDiscardAsync(CancellationToken cancellationToken = default) => await Call("txDiscard", cancellationToken).ConfigureAwait(false);
+
+        /// <summary>Creates a pending transaction key from the backend's challenge and returns the enrollment request body (<c>byte[]</c>) the app
+        /// sends to the server; the key becomes the transaction key at <see cref="TxKeyCommitAsync"/>, and <see cref="TxKeyAbortAsync"/> drops it.
+        /// <paramref name="biometricOnly"/> <c>null</c> = true, <paramref name="strongBox"/> <c>null</c> = false.</summary>
+        public async Task<byte[]> TxKeyCreateAsync(EnrollmentChallenge challenge, bool? biometricOnly = null, bool? strongBox = null, CancellationToken cancellationToken = default)
+            => As<byte[]>(await Call("txKeyCreate", cancellationToken, (nameof(challenge), challenge.ToArgument()), (nameof(biometricOnly), biometricOnly), (nameof(strongBox), strongBox)).ConfigureAwait(false), "txKeyCreate");
+
+        public async Task TxKeyCommitAsync(CancellationToken cancellationToken = default) => await Call("txKeyCommit", cancellationToken).ConfigureAwait(false);
+        public async Task TxKeyAbortAsync(CancellationToken cancellationToken = default) => await Call("txKeyAbort", cancellationToken).ConfigureAwait(false);
+
+        /// <summary>Signs <paramref name="body"/> with the transaction key behind the system prompt on the foreground activity (an androidx
+        /// <c>FragmentActivity</c>, which a MAUI activity is) and returns the header value. <c>null</c> <paramref name="reason"/> and
+        /// <paramref name="cancelLabel"/> = the core's Portuguese captions; <paramref name="biometricOnly"/> <c>null</c> = true.</summary>
+        public async Task<string> TxSignAsync(string operationId, byte[] body, string? reason = null, string? cancelLabel = null, bool? biometricOnly = null, CancellationToken cancellationToken = default)
+            => As<string>(await Call("txSign", cancellationToken, (nameof(operationId), operationId), (nameof(body), body), (nameof(reason), reason),
+                (nameof(cancelLabel), cancelLabel), (nameof(biometricOnly), biometricOnly)).ConfigureAwait(false), "txSign");
+
+        /// <summary>Shows the protected confirmation screen for <paramref name="summary"/> and signs <paramref name="body"/> when the person
+        /// confirms. <paramref name="summary"/> is the map of strings of the contract: <see cref="OperationSummary.ToArgument"/> for the two
+        /// summaries without an amount, <see cref="TransactionSummaryArguments.Payment"/> for the payment. <paramref name="texts"/> (<c>null</c> =
+        /// the core's captions) replaces captions of the screen: a map of non-empty strings, plus the maps <c>keyTypeLabels</c> and
+        /// <c>actionLabels</c>. A summary outside its shape is <c>Transaction:INVALID_SUMMARY</c> before anything is shown.</summary>
+        public async Task<string> TxConfirmAndSignAsync(string operationId, byte[] body, IReadOnlyDictionary<string, string> summary, IReadOnlyDictionary<string, object?>? texts = null,
+            string? reason = null, string? cancelLabel = null, bool? biometricOnly = null, CancellationToken cancellationToken = default)
+            => As<string>(await Call("txConfirmAndSign", cancellationToken, (nameof(operationId), operationId), (nameof(body), body), (nameof(summary), summary),
+                (nameof(texts), texts), (nameof(reason), reason), (nameof(cancelLabel), cancelLabel), (nameof(biometricOnly), biometricOnly)).ConfigureAwait(false), "txConfirmAndSign");
+
+        /// <summary>Adds a seal over <paramref name="operationDigest"/> (32 bytes) to the offline chain of the permit (<paramref name="permit"/> is
+        /// the text of the <c>201</c> of <c>offline-permits</c> as received). Works with no network and no grant. The reply is the map the app
+        /// keeps and later hands to <see cref="OfflineReconcileBodyAsync"/>.</summary>
+        public async Task<IReadOnlyDictionary<string, object?>> OfflineSealAsync(string permit, byte[] operationDigest, CancellationToken cancellationToken = default)
+            => As<IReadOnlyDictionary<string, object?>>(await Call("offlineSeal", cancellationToken, (nameof(permit), permit), (nameof(operationDigest), operationDigest)).ConfigureAwait(false), "offlineSeal");
+
+        /// <summary>The body of the reconciliation (<c>byte[]</c>) for the seals <see cref="OfflineSealAsync"/> replied, in the order they were made.</summary>
+        public async Task<byte[]> OfflineReconcileBodyAsync(string permit, IReadOnlyList<IReadOnlyDictionary<string, object?>> seals, CancellationToken cancellationToken = default)
+            => As<byte[]>(await Call("offlineReconcileBody", cancellationToken, (nameof(permit), permit), (nameof(seals), seals)).ConfigureAwait(false), "offlineReconcileBody");
 
         /// <summary>Plano 44: marks the open screen (<paramref name="screen"/>: <c>[a-z_]{1,32}</c>). On Android its touches then feed
         /// <c>overlay</c>, <c>injected_touch</c> and the BehaviorMonitor, and <paramref name="secure"/> (<c>null</c> = true) adds FLAG_SECURE.

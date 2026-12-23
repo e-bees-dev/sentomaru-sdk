@@ -23,6 +23,10 @@ import java.util.concurrent.RejectedExecutionException
  * confirmed there, signs a v3 header over the body and the hash of the summary shown. The summary crosses the channel once,
  * as a map of strings, and is never stored or logged here. Two more closed codes: `Transaction:INVALID_SUMMARY` (a field out of
  * its format, nothing shown) and `Transaction:SCREEN_OBSCURED` (the confirm touch was covered, nothing signed, recoverable).
+ *
+ * #833: the summary map may carry `kind` (`pix_key_change` or `operation_approval`, the operation-summary contract); without it
+ * it is the payment summary. An unknown kind is `Transaction:INVALID_SUMMARY` before anything is shown. The captions may carry
+ * `keyTypeLabels` and `actionLabels`, maps of strings; every other caption is a string.
  */
 class SentomaruFlutterTransaction internal constructor(
     private val port: () -> Port?,
@@ -42,15 +46,31 @@ class SentomaruFlutterTransaction internal constructor(
         fun sign(operationId: String, body: ByteArray, reason: String, cancelLabel: String, biometricOnly: Boolean,
                  onSigned: (String) -> Unit, onError: (String) -> Unit)
         /** Plan 44 F4: the SDK's confirmation screen, then the prompt, then a v3 header. Exactly one callback. */
-        fun confirmAndSign(operationId: String, body: ByteArray, summary: Summary, texts: Map<String, String>, reason: String,
+        fun confirmAndSign(operationId: String, body: ByteArray, summary: Shown, texts: Map<String, Any>, reason: String,
                            cancelLabel: String, biometricOnly: Boolean, onSigned: (String) -> Unit, onError: (String) -> Unit)
     }
 
+    /** One summary as Dart sends it: the payment [Summary] or a profile without an amount (#833). */
+    internal sealed interface Shown
+
     /** The summary as Dart sends it; the SDK checks the formats (an invalid one is `Transaction:INVALID_SUMMARY`). */
     internal class Summary(val amount: String, val currency: String, val recipientName: String, val recipientKey: String,
-                           val recipientInstitution: String?) {
+                           val recipientInstitution: String?) : Shown {
         override fun toString(): String = "Summary(<redacted>)"
     }
+
+    /** #833 `pix_key_change`; [keyType] is the DICT name as sent (`CPF`, `CNPJ`, `PHONE`, `EMAIL`, `EVP`), checked by the SDK. */
+    internal class PixKeyChange(val keyType: String, val newKey: String, val holderName: String, val holderInstitution: String?) : Shown {
+        override fun toString(): String = "PixKeyChange(<redacted>)"
+    }
+
+    /** #833 `operation_approval`. */
+    internal class OperationApproval(val action: String, val subject: String, val reference: String?, val counterpartyName: String?) : Shown {
+        override fun toString(): String = "OperationApproval(<redacted>)"
+    }
+
+    /** A `kind` no profile of this plugin knows: refused as an invalid summary, nothing shown. */
+    internal object UnknownKind : Shown
 
     /** The server challenge as Dart sends it back (`challengeId`, `token`, `attestationChallenge`, `expiresAt`). */
     internal class Challenge(val id: String, val token: String, val attestationChallenge: ByteArray, val expiresAt: String)
@@ -83,6 +103,7 @@ class SentomaruFlutterTransaction internal constructor(
                         val reason = (args?.get("reason") as? String) ?: DEFAULT_REASON
                         val cancel = (args?.get("cancelLabel") as? String) ?: DEFAULT_CANCEL
                         if (operationId == null || body == null || biometricOnly == null || summary == null || texts == null) fail(result, INVALID_PARAMS)
+                        else if (summary === UnknownKind) fail(result, INVALID_SUMMARY)
                         else p.confirmAndSign(operationId, body, summary, texts, reason, cancel, biometricOnly, { ok(result, it) }, { fail(result, it) })
                     }
                     else -> {
@@ -124,7 +145,11 @@ class SentomaruFlutterTransaction internal constructor(
         const val CONFIRM_AND_SIGN = "txConfirmAndSign"
         val METHODS = setOf(KEY_CREATE, SIGN, IS_ENROLLED, DISCARD, KEY_COMMIT, KEY_ABORT, CONFIRM_AND_SIGN)
         /** The captions of the confirmation screen Dart may replace (`ConfirmationTexts`); any other key is invalid. */
-        val TEXT_KEYS = setOf("title", "amount", "recipient", "key", "institution", "confirm", "cancel")
+        val TEXT_KEYS = setOf("title", "amount", "recipient", "key", "institution", "confirm", "cancel",
+            "pixKeyTitle", "keyType", "newKey", "holder", "maskedKeyNote", "approvalTitle", "action", "subject", "reference", "counterparty")
+        /** #833: the captions that are maps (key type or action code to its label). */
+        val LABEL_KEYS = setOf("keyTypeLabels", "actionLabels")
+        const val INVALID_SUMMARY = "Transaction:INVALID_SUMMARY"
         const val NOT_INITIALIZED = "NotInitialized"
         const val CHANNEL_ERROR = "ChannelError"
         const val INVALID_PARAMS = "InvalidRequest:PARAMS"
@@ -138,24 +163,53 @@ class SentomaruFlutterTransaction internal constructor(
         }
 
         /** Required strings, optional institution; a present non-string is invalid (null). Formats are the SDK's to check. */
-        private fun summary(raw: Any?): Summary? {
+        private fun summary(raw: Any?): Shown? {
             val m = raw as? Map<*, *> ?: return null
-            val institution = m["recipientInstitution"]
-            if (institution != null && institution !is String) return null
-            return Summary(
-                m["amount"] as? String ?: return null, m["currency"] as? String ?: return null,
-                m["recipientName"] as? String ?: return null, m["recipientKey"] as? String ?: return null, institution as String?,
-            )
+            fun optional(key: String): String? = m[key]?.let { it as? String ?: return null }
+            for (key in listOf("recipientInstitution", "holderInstitution", "reference", "counterpartyName")) {
+                if (m[key] != null && m[key] !is String) return null
+            }
+            return when (val kind = m["kind"]) {
+                null -> Summary(
+                    m["amount"] as? String ?: return null, m["currency"] as? String ?: return null,
+                    m["recipientName"] as? String ?: return null, m["recipientKey"] as? String ?: return null,
+                    optional("recipientInstitution"),
+                )
+                "pix_key_change" -> PixKeyChange(
+                    m["keyType"] as? String ?: return null, m["newKey"] as? String ?: return null,
+                    m["holderName"] as? String ?: return null, optional("holderInstitution"),
+                )
+                "operation_approval" -> OperationApproval(
+                    m["action"] as? String ?: return null, m["subject"] as? String ?: return null,
+                    optional("reference"), optional("counterpartyName"),
+                )
+                is String -> UnknownKind
+                else -> null
+            }
         }
 
-        /** Absent = the SDK's Portuguese captions; present = a map of the [TEXT_KEYS] to non-empty strings. */
-        private fun texts(raw: Any?): Map<String, String>? {
+        /**
+         * Absent = the SDK's Portuguese captions; present = a map of the [TEXT_KEYS] to non-empty strings and of the [LABEL_KEYS]
+         * to maps of non-empty strings.
+         */
+        private fun texts(raw: Any?): Map<String, Any>? {
             if (raw == null) return emptyMap()
             val m = raw as? Map<*, *> ?: return null
-            val out = HashMap<String, String>()
+            val out = HashMap<String, Any>()
             for ((k, v) in m) {
-                if (k !is String || k !in TEXT_KEYS || v !is String || v.isBlank()) return null
-                out[k] = v
+                if (k !is String) return null
+                if (k in LABEL_KEYS) {
+                    val labels = v as? Map<*, *> ?: return null
+                    val copy = HashMap<String, String>()
+                    for ((code, label) in labels) {
+                        if (code !is String || label !is String || label.isBlank()) return null
+                        copy[code] = label
+                    }
+                    out[k] = copy
+                } else {
+                    if (k !in TEXT_KEYS || v !is String || v.isBlank()) return null
+                    out[k] = v
+                }
             }
             return out
         }

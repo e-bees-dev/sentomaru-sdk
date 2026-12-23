@@ -123,10 +123,13 @@ class LabSdk(private val context: Context) : LabPort {
         return SignalsCollector(detectors = detectors, deadlineMs = deadline)
     }
 
-    /** D-19: mesmas coletas do SDK com o detector de instrumentação nativa (opt-in); só códigos fixos saem. */
+    /**
+     * D-19: mesmas coletas do SDK com o detector de instrumentação nativa (opt-in); só códigos fixos saem. Com prazo, a
+     * instrumentação vai primeiro na lista (#849): o coletor roda na ordem dada e o que vem por último é o que estoura.
+     */
     override fun d19Probe(runs: Int): List<String> {
         val collector = SignalsCollector(
-            detectors = SignalsCollector.defaultDetectors() + SignalsCollector.instrumentationDetectors(),
+            detectors = SignalsCollector.instrumentationDetectors() + SignalsCollector.defaultDetectors(),
             deadlineMs = SignalsCollector.RASP_DEADLINE_MS + SignalsCollector.INSTRUMENTATION_BUDGET_MS)
         val tally = java.util.TreeMap<String, Int>()
         val millis = ArrayList<Long>()
