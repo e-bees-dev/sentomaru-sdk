@@ -94,7 +94,7 @@ def load_verifier():
 def private_copy(dist, names):
     """One copy into a fresh 0700 directory: a file swapped in --dist after the check never reaches the verifier."""
     work = Path(tempfile.mkdtemp(prefix="sentomaru-verify-sdk-"))
-    os.chmod(work, 0o700)
+    os.chmod(work, 0o700)  # nosemgrep: insecure-file-permissions -- 0o700 é a restrição: só o dono entra no diretório privado
     for name in names:
         source = dist / name
         if not source.is_file() or source.is_symlink():
@@ -173,7 +173,9 @@ def verify(args):
     plugin_name = plugin_prefix + ".tar.gz"
     sbom_name = f"sentomaru-sdk-sbom-{args.sdk_version}.cdx.json"
     kmp_names = (f"sentomaru-kmp-maven-{args.sdk_version}.zip", f"sentomaru-kmp-ios-{args.sdk_version}.zip") if args.with_kmp else ()
-    names = (maven_name, plugin_name, *kmp_names, sbom_name, "SHA256SUMS", "statement.json", "signature.sigstore.json")
+    ios_names = (f"sentomaru-ios-{args.sdk_version}.zip",) if args.with_ios else ()
+    extra_names = kmp_names + ios_names
+    names = (maven_name, plugin_name, *extra_names, sbom_name, "SHA256SUMS", "statement.json", "signature.sigstore.json")
     dest = Path(args.dest) if args.dest else Path(tempfile.mkdtemp(prefix="sentomaru-sdk-")) / "sdk"
     if dest.exists():
         raise Invalid("dest-exists")
@@ -189,7 +191,7 @@ def verify(args):
         argv = ["--statement", str(files["statement.json"]), "--signature", str(files["signature.sigstore.json"]),
                 "--key", args.key, "--key-sha256", args.key_sha256, "--cosign", args.cosign,
                 "--cosign-sha256", args.cosign_sha256, "--artifact", str(files[maven_name]),
-                "--artifact", str(files[plugin_name]), *[a for n in kmp_names for a in ("--artifact", str(files[n]))],
+                "--artifact", str(files[plugin_name]), *[a for n in extra_names for a in ("--artifact", str(files[n]))],
                 "--artifact", str(files[sbom_name]),
                 "--artifact", str(files["SHA256SUMS"]),
                 "--expect-repository", args.expect_repository, "--expect-ref", args.expect_ref,
@@ -209,12 +211,14 @@ def verify(args):
             raise Invalid("version-mismatch")
         maven_bytes, plugin_bytes = files[maven_name].read_bytes(), files[plugin_name].read_bytes()  # read once
         sbom_bytes = files[sbom_name].read_bytes()
-        kmp_bytes = {n: files[n].read_bytes() for n in kmp_names}
+        extra_bytes = {n: files[n].read_bytes() for n in extra_names}
         if bool(internal.get("kmpModules")) != bool(kmp_names):  # the signed statement and the requested set must agree
             raise Invalid("kmp-mismatch")
+        if bool(internal.get("iosModules")) != bool(ios_names):
+            raise Invalid("ios-mismatch")
         expected = f"{hashlib.sha256(maven_bytes).hexdigest()}  {maven_name}\n" \
                    f"{hashlib.sha256(plugin_bytes).hexdigest()}  {plugin_name}\n" \
-                   + "".join(f"{hashlib.sha256(kmp_bytes[n]).hexdigest()}  {n}\n" for n in kmp_names) + \
+                   + "".join(f"{hashlib.sha256(extra_bytes[n]).hexdigest()}  {n}\n" for n in extra_names) + \
                    f"{hashlib.sha256(sbom_bytes).hexdigest()}  {sbom_name}\n"
         if files["SHA256SUMS"].read_text() != expected:
             raise Invalid("sha256sums")
@@ -222,7 +226,7 @@ def verify(args):
         if signed.get(maven_name) != hashlib.sha256(maven_bytes).hexdigest() \
                 or signed.get(plugin_name) != hashlib.sha256(plugin_bytes).hexdigest() \
                 or signed.get(sbom_name) != hashlib.sha256(sbom_bytes).hexdigest() \
-                or any(signed.get(n) != hashlib.sha256(b).hexdigest() for n, b in kmp_bytes.items()):
+                or any(signed.get(n) != hashlib.sha256(b).hexdigest() for n, b in extra_bytes.items()):
             raise Invalid("archive-changed")
         try:
             bom = json.loads(sbom_bytes)
@@ -239,8 +243,10 @@ def verify(args):
             plugin = unpack_tar(plugin_bytes, dest / "plugin", plugin_prefix)
             (dest / "sbom.cdx.json").write_bytes(sbom_bytes)
             if kmp_names:
-                unpack_zip(kmp_bytes[kmp_names[0]], dest / "kmp-maven")
-                unpack_zip(kmp_bytes[kmp_names[1]], dest / "kmp-ios", maven=False)
+                unpack_zip(extra_bytes[kmp_names[0]], dest / "kmp-maven")
+                unpack_zip(extra_bytes[kmp_names[1]], dest / "kmp-ios", maven=False)
+            if ios_names:
+                unpack_zip(extra_bytes[ios_names[0]], dest / "ios", maven=False)
         except Exception:
             shutil.rmtree(dest, ignore_errors=True)
             raise
@@ -262,6 +268,8 @@ def main(argv=None):
     p.add_argument("--dest")
     p.add_argument("--with-kmp", action="store_true",
                    help="K4: the set also carries sentomaru-kmp-maven-<sdk>.zip and sentomaru-kmp-ios-<sdk>.zip (opt-in; default is the set without KMP)")
+    p.add_argument("--with-ios", action="store_true",
+                   help="the set also carries sentomaru-ios-<sdk>.zip, the binary Swift Package of the iOS SDK (opt-in)")
     p.add_argument("--require-runner", action="store_true",
                    help="refuse a statement that does not assert the runner class (item 36)")
     p.add_argument("--expect-runner-environment", choices=RUNNER_ENVIRONMENTS,
@@ -278,6 +286,8 @@ def main(argv=None):
         if args.with_kmp:
             print(f"kmp-maven={bom.parent / 'kmp-maven'}")
             print(f"kmp-ios={bom.parent / 'kmp-ios'}")
+        if args.with_ios:
+            print(f"ios={bom.parent / 'ios'}")
     except Invalid as e:
         print(f"sdk-invalid: {e}", file=sys.stderr)
         return 1
