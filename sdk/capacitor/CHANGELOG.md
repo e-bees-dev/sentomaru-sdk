@@ -1,9 +1,24 @@
 # Changelog
 
+## 1.0.0-rc.6 (pré-release, preparada em 27/12/2026; não publicada)
+
+Candidata: **não vai a cliente externo**. Sobe com o trem alinhado dos SDKs para `1.0.0-rc.6`.
+
+- README: a opção `rasp` precisa do artefato `signals-rasp` no app hospedeiro (trecho de Gradle e o efeito sem ele: `root_artifacts` parcial, nunca `NOT_DETECTED`). Só texto; a ponte continua sem depender do módulo.
+- Plano 44, F1-6 (aditivo, nada publicado): `collectSignalsSnapshot({ virtualized: true })` acrescenta `app_virtualized` no Android; no iOS o id volta `unsupported`,
+  nunca "limpo". Um valor que não seja booleano em `rasp`, `session`, `screen` ou `virtualized` é
+  `InvalidRequest:PARAMS` no Android, como no iOS. Nada em aparelho.
+
 ## 1.0.0-rc.5 (pré-release, preparada em 23/12/2026; não publicada)
 
 Candidata: **não vai a cliente externo**. Os itens abaixo mudaram desde a `1.0.0-rc.3` publicada no npm (16/12/2026); o que não diz o contrário não foi provado em aparelho físico. A `1.0.0-rc.4` deste pacote nunca foi publicada: a seção dela, abaixo, também entra nesta.
 
+- #914 (só Android, nada publicado; catálogo de sinais 1.27.0): **visibilidade herdada.** O manifesto da biblioteca `signals`
+  do SDK Android, que esta ponte embute, ganha no `<queries>` o intent `SENDTO` com `smsto`. Não é permissão nem
+  `QUERY_ALL_PACKAGES`, mas o manifesto mesclado do seu app herda a visibilidade de todo app que atende esse intent (os apps de
+  SMS e, às vezes, mensageiros), mesmo sem ligar o grupo de ameaça do aparelho. Confira a sua declaração de visibilidade de
+  pacotes ao Google Play antes de atualizar. Quem já pede o grupo de ameaça do aparelho (`deviceThreat`) passa a receber o sinal
+  `sms_app_untrusted` só por atualizar (peso 0, nenhuma regra padrão). Não provado em emulador nem em aparelho.
 - w226-25 (só iOS, nada publicado): `collectSignalsSnapshot` com `deviceThreat` responde os cinco detectores como `unsupported` (antes ficavam ausentes); valor que não é mapa é `ConfigurationError`, como no Android. Ausente continua significando não coletado, nunca limpo.
 
 - #840 (w225-9, aditivo, só iOS, nada publicado): `sealedConfigure`, `sealedLoad` e `sealedString` deixam de responder `NotImplemented`/`Unimplemented` no iOS e leem o que `sentomaru seal-ios` selou no bundle, com a semântica do Android (`sealedLoad` recebe o caminho canônico `assets/...`; códigos `InvalidArgument`, `not-sealed`, `integrity`, `format-unsupported`, `AssetNotFound`, `ChannelError`; fallback em claro só em build de depuração). É ofuscação de dados, não sigilo. Só teste de host; nada em simulador nem em aparelho.

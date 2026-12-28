@@ -30,10 +30,15 @@ import java.nio.file.Files
  * else: R8 drops the Maven metadata (`META-INF/maven/` is excluded by the Android Gradle Plugin) and most libraries
  * ship no marker. The SBOM says so in CycloneDX terms (`compositions[0].aggregate = incomplete`) and in a
  * `sentomaru:sbom-source` property, and the CLI prints a notice; a package with no marker is refused (`input-format`).
+ *
+ * `--platform ios --ipa FILE` (w246): the frameworks, dynamic libraries and nested bundles embedded in a finished `.ipa`,
+ * with the versions of their own `Info.plist`. Read only ([IpaInventory]). A component carries no purl: the package does not
+ * say where a framework came from, and a guessed purl would be evaluated as if it were known. What the package cannot show
+ * is written in the document itself ([IOS_NOT_VISIBLE]); an app with no embedded library is refused (`input-format`).
  */
 object Sbom {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
-    private val VALUED = setOf("--project", "--out", "--platform", "--gradle-bom", "--pub-deps", "--module", "--configuration", "--apk")
+    private val VALUED = setOf("--project", "--out", "--platform", "--gradle-bom", "--pub-deps", "--module", "--configuration", "--apk", "--ipa")
     private val MODULE = Regex("""\A(:[A-Za-z0-9_-]+)+\z""")
     private val CONFIGURATION = Regex("""\A[A-Za-z][A-Za-z0-9]{0,99}\z""")
     private val LOCK_PACKAGE = Regex("""\A {2}([A-Za-z0-9_]+):\z""")
@@ -49,13 +54,26 @@ object Sbom {
 
     const val USAGE = "usage: sentomaru sbom --project DIR --out FILE [--platform android|flutter] [--gradle-bom FILE] " +
         "[--pub-deps FILE] [--module :app] [--configuration releaseRuntimeClasspath]\n" +
-        "       sentomaru sbom --apk APK_OR_AAB --out FILE   (partial: only the libraries that ship META-INF/*.version)"
+        "       sentomaru sbom --apk APK_OR_AAB --out FILE   (partial: only the libraries that ship META-INF/*.version)\n" +
+        "       sentomaru sbom --platform ios --ipa IPA --out FILE   (partial: only what is embedded in the package; read only)"
 
     /** Printed to stderr for `--apk`: the SBOM of a finished package is a lower bound, never the dependency list. */
     const val APK_NOTICE = "sbom-notice: partial: the SBOM of a finished APK or AAB lists only the libraries that ship a " +
         "META-INF/<group>_<artifact>.version marker; every other dependency is absent from it, so a policy gate over it " +
         "can miss a vulnerable dependency. For the full list, generate the SBOM in the Gradle build (sentomaru sbom --project)."
     const val APK_SOURCE = "apk-version-markers"
+
+    /** Printed to stderr for `--ipa`, and written in the SBOM: the list is a lower bound, never the dependency list. */
+    const val IPA_NOTICE = "sbom-notice: partial: the SBOM of a finished .ipa lists only the frameworks, dynamic libraries and nested " +
+        "bundles embedded in the package; a statically linked dependency is absent from it, and no component is evaluated for " +
+        "vulnerabilities. For the full list, generate the SBOM from the lock files of the build (Package.resolved, Podfile.lock)."
+    const val IPA_SOURCE = "ipa-embedded-bundles"
+    val IOS_NOT_VISIBLE = listOf(
+        "statically linked dependencies (Swift packages, static pods and libraries compiled into an executable) are not in this list",
+        "resource bundles and the system frameworks of the device are not listed",
+        "versions are what each Info.plist says; they may differ from the version of the source package",
+        "no component has a package URL: the origin is not in the package, so none is evaluated for vulnerabilities",
+    )
     private val MARKER = Regex("""\A(?:base/root/)?META-INF/([a-z][a-z0-9]*(?:\.[a-z0-9]+)+)_([a-z0-9][a-z0-9._-]{0,99})\.version\z""")
     private val MARKER_VERSION = Regex("""\A[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}\z""")
     private const val MAX_MARKER_BYTES = 256
@@ -101,10 +119,11 @@ object Sbom {
         return try {
             val o = parse(args)
             if ("--apk" in o) return fromApk(o, out, err)
+            if ("--ipa" in o) return fromIpa(o, out, err)
             val project = File(o.getValue("--project")).absoluteFile
             if (!project.isDirectory) throw ProtectException(ErrorCode.USAGE, "--project is not a directory")
             val platform = o["--platform"] ?: if (File(project, "pubspec.yaml").isFile) "flutter" else "android"
-            if (platform !in setOf("android", "flutter")) throw ProtectException(ErrorCode.USAGE, "--platform must be android or flutter")
+            if (platform !in setOf("android", "flutter")) throw ProtectException(ErrorCode.USAGE, "--platform must be android, flutter or ios")
             val module = o["--module"] ?: ":app"
             if (!MODULE.matches(module)) throw ProtectException(ErrorCode.USAGE, "--module must be a Gradle path like :app")
             val configuration = o["--configuration"] ?: "releaseRuntimeClasspath"
@@ -148,8 +167,12 @@ object Sbom {
             if (a in values || v == null || v.isEmpty() || v.startsWith("--")) throw ProtectException(ErrorCode.USAGE, "$a needs one value")
             values[a] = v; i += 2
         }
-        for (required in if ("--apk" in values) listOf("--out") else listOf("--project", "--out"))
+        val ios = values["--platform"] == "ios"
+        if ("--ipa" in values && !ios) throw ProtectException(ErrorCode.USAGE, "--ipa goes with --platform ios")
+        for (required in if (ios) listOf("--ipa", "--out") else if ("--apk" in values) listOf("--out") else listOf("--project", "--out"))
             if (required !in values) throw ProtectException(ErrorCode.USAGE, "$required is required")
+        if (ios) (values.keys - setOf("--platform", "--ipa", "--out")).firstOrNull()?.let {
+            throw ProtectException(ErrorCode.USAGE, "--platform ios takes only --ipa and --out (not $it)") }
         val extra = values.keys - setOf("--apk", "--out")
         if ("--apk" in values && extra.isNotEmpty()) throw ProtectException(ErrorCode.USAGE, "--apk takes only --out (not ${extra.first()})")
         return values
@@ -220,6 +243,61 @@ object Sbom {
             add("compositions", JsonArray().apply { add(JsonObject().apply { addProperty("aggregate", "incomplete") }) })
         }
         return ApkScan(sbom, found.size, skipped)
+    }
+
+    /** `--platform ios`: the partial SBOM of a finished `.ipa` (see the class comment). */
+    private fun fromIpa(o: Map<String, String>, out: (String) -> Unit, err: (String) -> Unit): Int {
+        val ipa = File(o.getValue("--ipa"))
+        if (!ipa.isFile) throw ProtectException(ErrorCode.USAGE, "--ipa is not a file")
+        val target = File(o.getValue("--out"))
+        if (target.canonicalFile == ipa.canonicalFile) throw ProtectException(ErrorCode.USAGE, "--out is the input")
+        val contents = IpaInventory.read(ipa)
+        if (contents.components.none { it.isLibrary }) throw ProtectException(ErrorCode.INPUT_FORMAT, "no embedded framework or dynamic " +
+            "library in --ipa: every dependency is linked statically and the package does not name them; generate the SBOM from the " +
+            "lock files of the build (Package.resolved, Podfile.lock)")
+        err(IPA_NOTICE)
+        val bytes = (gson.toJson(iosSbom(contents)) + "\n").toByteArray()
+        if (bytes.size > MAX_BYTES) throw ProtectException(ErrorCode.INPUT_TOO_LARGE, "${bytes.size} bytes, above the 2 MiB of POST /shield/sboms")
+        target.absoluteFile.parentFile?.mkdirs()
+        target.writeBytes(bytes)
+        out(gson.toJson(linkedMapOf("sbom" to target.path, "sha256" to Declare.sha256(bytes), "platform" to "ios",
+            "source" to IPA_SOURCE, "complete" to false, "components" to contents.components.size,
+            "withoutVersion" to contents.components.count { it.version == null })))
+        return 0
+    }
+
+    private fun iosSbom(contents: IpaContents): JsonObject {
+        fun property(name: String, value: String) = JsonObject().apply { addProperty("name", name); addProperty("value", value) }
+        val components = JsonArray()
+        for (c in contents.components) components.add(JsonObject().apply {
+            addProperty("type", if (c.isLibrary) "library" else "application")
+            addProperty("bom-ref", c.path); addProperty("name", c.name)
+            c.version?.let { addProperty("version", it) }
+            add("properties", JsonArray().apply {
+                add(property("sentomaru:ios-kind", c.kind))
+                add(property("sentomaru:ios-path", c.path))
+                c.bundleId?.let { add(property("sentomaru:ios-bundle-id", it)) }
+                c.build?.let { add(property("sentomaru:ios-bundle-version", it)) }
+                if (c.version == null) add(property("sentomaru:version", "not in the package"))
+            })
+        })
+        return JsonObject().apply {
+            addProperty("bomFormat", "CycloneDX"); addProperty("specVersion", "1.6"); addProperty("version", 1)
+            add("metadata", JsonObject().apply {
+                add("component", JsonObject().apply {
+                    addProperty("type", "application"); addProperty("bom-ref", "app"); addProperty("name", contents.facts.bundleId)
+                    IpaInventory.version(contents.facts.shortVersion)?.let { addProperty("version", it) }
+                })
+                add("properties", JsonArray().apply {
+                    add(property("sentomaru:sbom-source", IPA_SOURCE))
+                    add(property("sentomaru:artifact-sha256", contents.facts.sha256))
+                    add(property("sentomaru:complete", "false"))
+                    IOS_NOT_VISIBLE.forEach { add(property("sentomaru:not-visible", it)) }
+                })
+            })
+            add("components", components)
+            add("compositions", JsonArray().apply { add(JsonObject().apply { addProperty("aggregate", "incomplete") }) })
+        }
     }
 
     private fun readJson(file: File, name: String): JsonObject = try {

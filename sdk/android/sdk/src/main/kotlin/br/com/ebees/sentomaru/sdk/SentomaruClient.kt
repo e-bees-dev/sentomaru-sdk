@@ -681,7 +681,7 @@ internal object EnrollmentBody {
  */
 internal object SdkModesJson {
     const val SDK = "sentomaru_android"
-    const val SDK_VERSION = "1.0.0-rc.5"
+    const val SDK_VERSION = "1.0.0-rc.6"
 
     /** Plano 43, lacuna 8: `sentomaru_android`, or `sentomaru_android+<wrapper>` when a wrapper built the config. */
     fun sdk(config: SentomaruConfig): String = config.wrapper?.let { "$SDK+$it" } ?: SDK

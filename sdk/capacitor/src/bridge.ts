@@ -58,7 +58,7 @@ export function createSentomaru(native: NativeSentomaru, sdkWrapper?: 'react_nat
     reset: () => call<void>('reset'),
     collectSignals: () => call<SignalObservation[]>('collectSignals'),
     collectSignalsSnapshot: (o: SnapshotOptions = {}) => call<SignalsSnapshot>('collectSignalsSnapshot', {
-      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests, session: o.session, screen: o.screen, deviceThreat: o.deviceThreat, nativeHook: o.nativeHook,
+      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests, session: o.session, screen: o.screen, deviceThreat: o.deviceThreat, nativeHook: o.nativeHook, virtualized: o.virtualized,
     }),
     sessionId: () => call<string | null>('sessionId'),
     renewSession: (expectedSessionId?: string) => call<string>('renewSession', { expectedSessionId }),

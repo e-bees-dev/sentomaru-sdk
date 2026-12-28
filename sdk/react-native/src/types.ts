@@ -83,6 +83,8 @@ export interface SnapshotOptions {
   deviceThreat?: DeviceThreatOptions;
   /** iOS only (w220-19, catalog 1.25.0): adds `native_hook_indicated` (`inline_trampoline`, `symbol_rebound`); opt-in, observe only, never a verdict. Android ignores it. */
   nativeHook?: boolean;
+  /** Adds `app_virtualized` (Android); iOS answers it `unsupported`. */
+  virtualized?: boolean;
 }
 
 /** The app's own package lists for the threat detectors; package names stay in the app, never in a `detail`. */

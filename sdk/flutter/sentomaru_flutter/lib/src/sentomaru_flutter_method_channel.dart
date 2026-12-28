@@ -161,7 +161,7 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform implements 
   /// same as before) and, natively, `appIntegrityDetectors` (with [rasp], 35 ms more deadline; without it, still no deadline). On iOS its three ids come back
   /// UNSUPPORTED. The digests are checked first on every platform.
   @override
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat, bool nativeHook = false}) async {
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat, bool nativeHook = false, bool virtualized = false}) async {
     appIntegrity?.validate();
     deviceThreat?.validate();
     if (kIsWeb || (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS)) {
@@ -177,6 +177,8 @@ class MethodChannelSentomaruFlutter extends SentomaruFlutterPlatform implements 
         'expectedTeamId': appIntegrity!.expectedIosTeamId,
       if (screen) 'screen': true,
       if (session) 'session': true,
+      // `app_virtualized` (Android); iOS answers it `unsupported`.
+      if (virtualized) 'virtualized': true,
       // iOS only (w220-19, catalog 1.25.0): `native_hook_indicated`, opt-in and observe only. Android collects it natively but
       // not through this plugin yet, so the key is not sent there.
       if (nativeHook && defaultTargetPlatform == TargetPlatform.iOS) 'nativeHook': true,

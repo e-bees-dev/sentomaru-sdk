@@ -2,13 +2,24 @@
 
 ## Não lançado
 
+- **CLI 0.6.9 (preparada em 25/12/2026, ainda não publicada; notas e roteiro em `docs/devsecops/RELEASE_CLI_0_6_9.md`):** `declare --source web|backend --no-dependencies` declara, entre o build e o SBOM, que o SBOM vazio é de propósito (POST `/shield/source-builds/no-dependencies`, migração 0379); a Action `declare` ganha `no-dependencies`; `sbom` e `declare` com `--platform ios` leem um `.ipa` sem alterá-lo. Controles, runtime e verificadores são os da 0.6.8. Precisa sair antes de a regra do servidor (SBOM vazio sozinho é Parcial) chegar à produção.
+
 CLI (versão própria, fora do conjunto de SDKs):
 
 - **CLI 0.6.8 (publicada em 22/12/2026, run 51107876057, zip `45485e73e0160af93f4c37f2345e8b5f06b233265ff7245d583ab37e218f69fd`; notas em `docs/devsecops/RELEASE_CLI_0_6_8.md`):** o que muda desde a `cli-v0.6.7` são as entradas w224-7 e w220-21 abaixo, mais duas. w229: `api-inventory --enumeration ARQUIVO` manda as pistas de enumeração de objetos (contrato do inventário 1.1, migração 0346); uma pista cuja rota o servidor recusaria fica fora e conta em `enumerationSkipped`. D2 (w228): `sbom` recusa com `input-format` um `pub deps` sem `directDependencies` no pacote raiz, que antes saía com zero pacote Dart. Controles e runtime são os da 0.6.7; os verificadores mudaram só em comentário (#845) e têm pinos próprios na linha 0.6.8.
 - w224-7 (CLI 0.6.8, publicada em 22/12/2026, `cli-v0.6.8`): `sentomaru api-inventory` envia ao escopo o inventário de API do backend (W-B13): o `*-observed.json` do `SentomaruApiDiscovery` e, da OpenAPI local (YAML ou JSON), só método e rota; `--dry-run` mostra o corpo sem enviar; credencial `shield-builder` (a do `declare`, ou `--token-stdin`), nunca em argumento. Saídas próprias 9 (`upload-forbidden`) e 10 (`upload-refused`). Contrato: `contracts/devsecops/cli-v1.md`.
 - w220-21 (CLI `sentomaru policy study`, nada publicado): passa a ler o modelo `study-v2.json` (50 regras: as 45 do v1 mais os gêmeos iOS `tamper_jailbreak_artifacts`, `tamper_hook_dyld`, `tamper_hook_instrumentation` (só iOS), `tamper_bundle` e `combo_jailbreak_hook`; `fraud_call` lê `cellular,active` e `ctx_installer_class` lê as classes do iOS). Tudo em `observe`, nenhum peso muda. O exemplo publicado de comparação passa a ser `docs/api/examples/policy-exampleapp-prod-estudo-1.5.0.json`. O `study-v1.json` fica no repositório. Uma política v2 cita ids opt-in do iOS: o app iOS liga `iosRasp`, `bundleIntegrity` e `instrumentation` no snapshot, ou fica em `SIGNALS_MISSING` na operação sensível quando a política é ativa.
 
-## 1.0.0-rc.5 (pré-release, preparada em 23/12/2026; não publicada)
+## 1.0.0-rc.6 (pré-release, preparada em 27/12/2026; não publicada)
+
+Candidata: **não vai a cliente externo**. Os itens abaixo mudaram desde a `1.0.0-rc.5` publicada (23/12/2026); o que não diz o contrário não foi provado em aparelho físico.
+
+- **#945 (`sentomaru-tx-v3` em `MessageRules`):** `MessageRules.kt` passa a aceitar `x-sentomaru-tx-signature` no formato `sentomaru-tx-v3.<nonce:22>.<issuedAt:10>.<summaryHash:43>.<sig:86>` (antes recusava localmente com `InvalidRequest:HEADER_VALUE`). Validado ponta a ponta em aparelho Android físico (API 35) contra ambiente de homologação nos casos C1–C5 de `#833` (27/12/2026).
+- **w249-E (`humanTouchAbsent`):** `BehaviorMonitor.beginOperation()` e `BehaviorReport.humanTouchAbsent` (desligado por padrão, só emite `true`, testes JVM).
+- **#914 (catálogo de sinais 1.27.0):** sinal consultivo `sms_app_untrusted` no grupo `deviceThreatDetectors(...)` (por opção, peso 0, nenhuma regra padrão), provado em emulador (`rasp-emulator.yml`, job `sms-app`, corrida `52083210428`, 27/12/2026). `DEVICE_THREAT_BUDGET_MS` passa de 22 para 25 ms. **Visibilidade herdada:** o manifesto da biblioteca `signals` inclui no `<queries>` o intent `SENDTO` com `smsto`. Confira a declaração de visibilidade de pacotes do seu app antes de atualizar.
+- **`signals-rasp` no conjunto Maven:** o módulo `signals-rasp` passa a integrar o conjunto Maven assinado.
+
+## 1.0.0-rc.5 (pré-release, 23/12/2026)
 
 Candidata: **não vai a cliente externo**. Os itens abaixo mudaram desde a `1.0.0-rc.4` publicada (20/12/2026); o que não diz o contrário não foi provado em aparelho físico.
 

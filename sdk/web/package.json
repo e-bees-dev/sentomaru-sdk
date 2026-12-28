@@ -1,6 +1,6 @@
 {
   "name": "@ebees/sentomaru-web",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Sentomaru web channel, browser side: signs one HTTP request with a non-extractable WebCrypto P-256 key (strict profile of RFC 9421). Advisory signal only; see contracts/web/web-request-signature-v1.md.",
   "type": "module",
   "license": "UNLICENSED",
@@ -20,6 +20,9 @@
       ],
       "dom-guard": [
         "types/sentomaru-dom-guard.d.ts"
+      ],
+      "shield": [
+        "types/sentomaru-web-shield.d.ts"
       ]
     }
   },
@@ -44,6 +47,13 @@
       "types": "./types/sentomaru-dom-guard.d.ts",
       "default": "./dist/sentomaru-dom-guard.mjs"
     },
+    "./shield": {
+      "types": "./types/sentomaru-web-shield.d.ts",
+      "default": "./dist/sentomaru-web-shield.mjs"
+    },
+    "./work-worker": {
+      "default": "./dist/sentomaru-web-work-worker.mjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -52,13 +62,18 @@
     "dist/sentomaru-web-adapters.mjs",
     "dist/sentomaru-web-presence.mjs",
     "dist/sentomaru-dom-guard.mjs",
+    "dist/sentomaru-web-shield.mjs",
+    "dist/sentomaru-web-shield-messages.mjs",
+    "dist/sentomaru-web-work.mjs",
+    "dist/sentomaru-web-work-worker.mjs",
     "SRI.json",
     "README.md",
     "types/sentomaru-web-signer.d.ts",
     "types/sentomaru-web-session.d.ts",
     "types/sentomaru-web-adapters.d.ts",
     "types/sentomaru-web-presence.d.ts",
-    "types/sentomaru-dom-guard.d.ts"
+    "types/sentomaru-dom-guard.d.ts",
+    "types/sentomaru-web-shield.d.ts"
   ],
   "engines": {
     "node": ">=20"
@@ -70,7 +85,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check:sri": "node scripts/build.mjs --check",
-    "test": "node --test sentomaru-web-signer.test.mjs sentomaru-web-session.test.mjs sentomaru-web-adapters.test.mjs sentomaru-web-presence.test.mjs sentomaru-dom-guard.test.mjs scripts/sri.test.mjs",
+    "test": "node --test sentomaru-web-signer.test.mjs sentomaru-web-session.test.mjs sentomaru-web-adapters.test.mjs sentomaru-web-presence.test.mjs sentomaru-dom-guard.test.mjs sentomaru-web-shield.test.mjs scripts/sri.test.mjs",
     "check:types": "node ../../node_modules/typescript/bin/tsc -p types-check/tsconfig.json"
   }
 }

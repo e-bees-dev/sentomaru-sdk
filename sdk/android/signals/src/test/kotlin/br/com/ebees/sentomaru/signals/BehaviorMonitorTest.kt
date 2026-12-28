@@ -190,4 +190,106 @@ class BehaviorMonitorTest {
         for (forbidden in listOf("java.io.File", "SharedPreferences", "android.util.Log", "HttpURLConnection", "okhttp3", "openFileOutput"))
             assertFalse(forbidden, src.contains("import $forbidden") || src.contains("$forbidden("))
     }
+
+    // ---- F3-7 (plano 44): human touch absent during an operation (design docs/design/humantouch-pix-w246/) ----
+
+    private class Clock(var now: Long = 0)
+
+    private fun monitor(clock: Clock, enabled: Boolean = true) = BehaviorMonitor.withClock(enabled = false, clock = { clock.now }).also { if (enabled) it.enable() }
+
+    /** The shared vector (contracts/sdk/human-touch-vectors-v1.json): one monitor per case, one expectation per report(). */
+    @Test fun humanTouchVectorsGiveTheSameReports() {
+        val text = java.io.File(System.getProperty("sentomaru.humanTouchVectors")!!).readText()
+        val lines = text.lines().filter { it.trimStart().startsWith("{\"name\"") }
+        assertEquals(14, lines.size)
+        val step = Regex("\\{\"op\":\"(\\w+)\"(?:,\"kind\":\"(\\w+)\")?(?:,\"tMs\":(\\d+))?\\}")
+        for (line in lines) {
+            val name = Regex("\"name\":\"([^\"]+)\"").find(line)!!.groupValues[1]
+            val clock = Clock()
+            val m = monitor(clock, enabled = line.contains("\"enabled\":true"))
+            val got = ArrayList<String>()
+            for (s in step.findAll(line.substringAfter("\"steps\":").substringBefore("\"expected\":"))) {
+                val (op, kind, t) = s.destructured
+                val ms = t.ifEmpty { "0" }.toLong()
+                when (op) {
+                    "begin" -> { clock.now = ms; m.beginOperation() }
+                    "down", "move" -> m.record(op == "down", ms, 0.4, injected = kind != "human")
+                    "report" -> { clock.now = ms; val r = m.report(); got.add(if (r == null) "null" else if (r.humanTouchAbsent) "true" else "absent") }
+                    "disable" -> m.disable()
+                    "enable" -> m.enable()
+                    else -> throw AssertionError("$name: unknown step $op")
+                }
+            }
+            val want = Regex("null|\\{\"humanTouchAbsent\":true\\}|\\{\\}").findAll(line.substringAfter("\"expected\":"))
+                .map { when (it.value) { "null" -> "null"; "{}" -> "absent"; else -> "true" } }.toList()
+            assertEquals(name, want.size, got.size)
+            // {} = the member is left out (a null report leaves it out too); null = report() itself must be null; true = present.
+            for ((w, g) in want.zip(got)) {
+                if (w == "null") assertEquals(name, "null", g) else assertEquals(name, w == "true", g == "true")
+            }
+        }
+    }
+
+    @Test fun humanTouchAbsentIsSentOnlyAsTrueAndLast() {
+        val clock = Clock()
+        val m = monitor(clock)
+        m.beginOperation(); m.record(true, 100, 0.4, injected = true)
+        clock.now = 1000
+        val r = m.report()!!
+        assertTrue(r.humanTouchAbsent)
+        assertEquals("{\"injectedInputDetected\":true,\"humanTouchAbsent\":true}", r.toJson())
+        val human = monitor(clock)
+        human.beginOperation(); human.record(true, 100, 0.4, injected = true); human.record(true, 200, 0.4)
+        val json = human.report()!!.toJson()
+        assertFalse(json.contains("humanTouchAbsent")); assertFalse(json.contains("false"))
+    }
+
+    @Test fun beginOperationWhileOffKeepsNothing() {
+        val clock = Clock()
+        val m = monitor(clock, enabled = false)
+        m.beginOperation(); m.enable(); m.record(true, 100, 0.4, injected = true)
+        clock.now = 1000
+        assertFalse("the begin happened while off", m.report()!!.humanTouchAbsent)
+    }
+
+    @Test fun aClockGoingBackwardsIsNotAFreshOperation() {
+        val clock = Clock(5000)
+        val m = monitor(clock)
+        m.beginOperation(); m.record(true, 100, 0.4, injected = true)
+        clock.now = 4000
+        assertFalse(m.report()!!.humanTouchAbsent)
+    }
+
+    @Test fun theThreeParameterConstructorStillExistsAndDefaultsToNoClaim() {
+        val r = BehaviorReport(null, true, false)
+        assertFalse(r.humanTouchAbsent)
+        assertEquals("{\"injectedInputDetected\":true}", r.toJson())
+        val ctor = BehaviorReport::class.java.constructors.map { it.parameterTypes.size }.toSet()
+        assertTrue("binary compatibility: the 3-argument constructor", 3 in ctor)
+    }
+
+    @Test fun beginOperationIsOffTheSharedPathByDefault() {
+        // the shared monitor is off: beginOperation on it keeps nothing and report() stays null
+        BehaviorMonitor.shared.beginOperation()
+        assertNull(BehaviorMonitor.shared.report())
+    }
+
+    @Test fun aDisableDuringBeginOperationLeavesNoOperation() {
+        // the clock runs inside beginOperation(): a disable() there is a disable() between the check and the write
+        var m: BehaviorMonitor? = null
+        var calls = 0
+        m = BehaviorMonitor.withClock(enabled = false, clock = { if (calls++ == 0) m!!.disable(); 0L })
+        m.enable()
+        m.beginOperation()
+        m.enable(); m.record(true, 100, 0.4, injected = true)
+        assertFalse("the operation must not survive the disable", m.report()!!.humanTouchAbsent)
+    }
+
+    @Test fun thePublicConstructorsAreTheOldOnesAndTheClockIsNotPublic() {
+        // synthetic constructors (Kotlin's DefaultConstructorMarker bridges) cannot be called from Java source
+        val public = BehaviorMonitor::class.java.constructors.filter { !it.isSynthetic }.map { it.parameterTypes.toList() }.toSet()
+        assertEquals(setOf(emptyList<Class<*>>(), listOf(java.lang.Boolean.TYPE)), public)
+        assertNotNull(BehaviorMonitor::class.java.getConstructor())
+        assertNotNull(BehaviorMonitor::class.java.getConstructor(java.lang.Boolean.TYPE))
+    }
 }

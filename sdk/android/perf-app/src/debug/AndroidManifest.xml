@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PinningEmulatorInstrumentedTest runs android.net.http.HttpEngine in this app, and the platform refuses to build the engine without
+     ACCESS_NETWORK_STATE (normal protection, no dialog). Debug only: the APKs that are measured (perfRelease, d05dRelease) do not change. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+</manifest>

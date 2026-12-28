@@ -117,12 +117,12 @@ final class SentomaruReactNativeModuleTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let vector = try XCTUnwrap(json["deviceThreatIos"] as? [String: Any])
         let ids = try XCTUnwrap(vector["observations"] as? [[String: Any]]).compactMap { $0["capabilityId"] as? String }
-        XCTAssertEqual(ids.count, 5)
+        XCTAssertEqual(ids.count, 6) // #914 (catalog 1.27.0): sms_app_untrusted
         let module = SentomaruReactNativeModule()
         for request in try XCTUnwrap(vector["requests"] as? [[String: Any]]) {
             let name = request["name"] as? String ?? "?", expect = try XCTUnwrap(request["expect"] as? String, name)
             let args = try XCTUnwrap(request["args"] as? [String: Any], name)
-            // "|"-joined states of the five ids, or the refusal code.
+            // "|"-joined states of the six ids, or the refusal code.
             let answer: String = await withCheckedContinuation { continuation in
                 module.call("collectSignalsSnapshot", args: args as NSDictionary, resolver: { value in
                     let observations = (value as? [String: Any])?["observations"] as? [[String: Any]]

@@ -74,6 +74,7 @@ internal static partial class MessageRules
     [GeneratedRegex(@"\A[A-Za-z0-9-]{16,64}\z")] private static partial Regex OperationId();
     [GeneratedRegex(@"\Asentomaru-tx-v1\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{86}\z")] private static partial Regex TxSignature();
     [GeneratedRegex(@"\Asentomaru-tx-v2\.[A-Za-z0-9_-]{22}\.[0-9]{10}\.[A-Za-z0-9_-]{86}\z")] private static partial Regex TxSignatureV2();
+    [GeneratedRegex(@"\Asentomaru-tx-v3\.[A-Za-z0-9_-]{22}\.[0-9]{10}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{86}\z")] private static partial Regex TxSignatureV3();
     [GeneratedRegex(@"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z")] private static partial Regex Uuid();
 
     internal static SentomaruException Invalid(string reason) => new("InvalidRequest:" + reason);
@@ -142,7 +143,7 @@ internal static partial class MessageRules
                 "x-sentomaru-session" => IsUuid(value),
                 "x-sentomaru-operation" => value.Length <= 64,
                 "x-sentomaru-operation-id" => OperationId().IsMatch(value),
-                "x-sentomaru-tx-signature" => TxSignature().IsMatch(value) || TxSignatureV2().IsMatch(value),
+                "x-sentomaru-tx-signature" => TxSignature().IsMatch(value) || TxSignatureV2().IsMatch(value) || TxSignatureV3().IsMatch(value),
                 _ => true,
             };
             if (!ok) throw Invalid("HEADER_VALUE");

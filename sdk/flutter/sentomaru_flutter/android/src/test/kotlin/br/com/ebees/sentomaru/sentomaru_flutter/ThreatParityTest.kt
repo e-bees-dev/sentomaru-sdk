@@ -4,6 +4,8 @@ import android.app.Activity
 import android.view.MotionEvent
 import br.com.ebees.sentomaru.hybrid.DeviceThreatOptions
 import br.com.ebees.sentomaru.hybrid.ScreenMarks
+import br.com.ebees.sentomaru.signals.BehaviorAggregate
+import br.com.ebees.sentomaru.signals.BehaviorReport
 import br.com.ebees.sentomaru.signals.MalwareListStore
 import br.com.ebees.sentomaru.signals.SignalsCatalog
 import br.com.ebees.sentomaru.signals.SignalsCollector
@@ -36,6 +38,28 @@ class ThreatParityTest {
     @Test fun withoutTheNewOptionsNothingChanges() {
         val plain = SentomaruFlutterPlugin.signalsCollector(rasp = false)
         assertEquals(SignalsCatalog.DEFAULT_CAPABILITY_IDS, plain.detectors.map { it.capabilityId })
+    }
+
+    @Test fun virtualizedAddsTheContainerDetectorAndItsBudgetOnlyWithRasp() {
+        val only = SentomaruFlutterPlugin.signalsCollector(rasp = false, virtualized = true)
+        assertEquals(SignalsCatalog.DEFAULT_CAPABILITY_IDS + "app_virtualized", only.detectors.map { it.capabilityId })
+        assertNull(only.deadlineMs)
+        val rasp = SentomaruFlutterPlugin.signalsCollector(rasp = true, virtualized = true)
+        assertEquals(SignalsCollector.RASP_DEADLINE_MS + SignalsCollector.VIRTUAL_BUDGET_MS, rasp.deadlineMs)
+    }
+
+    @Test fun aMarkThatCannotBeAnsweredIsAbsentNeverFalse() {
+        val touches = BehaviorAggregate(10, 5, 500.0, 100.0, 0.0)
+        assertEquals(mapOf("injectedInputDetected" to false, "accessibilityAutomationActive" to true),
+            SentomaruFlutterPlugin.behaviorMarks(true, { BehaviorReport(touches, false, true) }, { true }))
+        assertEquals(mapOf("injectedInputDetected" to true),
+            SentomaruFlutterPlugin.behaviorMarks(true, { BehaviorReport(null, true, false) }, { null }))
+        // Automation alone: no touch was observed, so nothing is said about injection.
+        assertEquals(mapOf("accessibilityAutomationActive" to true),
+            SentomaruFlutterPlugin.behaviorMarks(true, { BehaviorReport(null, false, true) }, { true }))
+        assertEquals(emptyMap<String, Boolean>(), SentomaruFlutterPlugin.behaviorMarks(false, { BehaviorReport(touches, true, true) }, { null }))
+        assertEquals(emptyMap<String, Boolean>(), SentomaruFlutterPlugin.behaviorMarks(true, { null }, { null })) // no report
+        assertEquals(emptyMap<String, Boolean>(), SentomaruFlutterPlugin.behaviorMarks(true, { error("x") }, { error("y") }))
     }
 
     @Test fun theDeviceThreatMapIsReadStrictly() {

@@ -42,7 +42,11 @@ object Cli {
     //   lead whose route the server would refuse (`enumerationSkipped`); `sbom` refuses `pub deps` without `directDependencies` (D2, w228);
     //   the study policy template is study-v2 (w220-21). Controls and runtime of 0.6.7; the verifiers changed only in comments (#845), with their own 0.6.8 pins.
     //   Notes: docs/devsecops/RELEASE_CLI_0_6_8.md.
-    const val BUILD = "0.6.8"
+    // 0.6.9 (prepared, not published; w246, 25/12/2026): `sbom --platform ios` and `declare --platform ios` read an .ipa without changing it (the iOS
+    //   post-build declaration, K); `declare --source web|backend --no-dependencies` declares, between the build and the SBOM, that an empty SBOM is on purpose
+    //   (POST /shield/source-builds/no-dependencies, server migration 0379); the Action `declare` gains `no-dependencies`. It must be published before the
+    //   server's rule (an empty SBOM alone is Partial) reaches production. Controls, runtime and verifiers of 0.6.8. Notes: docs/devsecops/RELEASE_CLI_0_6_9.md.
+    const val BUILD = "0.6.9"
     /** D-16-lab-gate: the stable `detail` of the `usage` refusal of SENTOMARU_LAB=1 in a registered run (cli-v1.md). */
     const val LAB_GATE_REGISTERED = "lab-gate-registered: SENTOMARU_LAB=1 needs --lab-unregistered"
     /**

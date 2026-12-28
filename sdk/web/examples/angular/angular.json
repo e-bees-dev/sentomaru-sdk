@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "cli": {
+    "analytics": false,
+    "cache": {
+      "enabled": false
+    }
+  },
+  "projects": {
+    "shield-example": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "index": "src/index.html",
+            "tsConfig": "tsconfig.json",
+            "outputPath": {
+              "base": "dist",
+              "browser": ""
+            },
+            "optimization": true,
+            "outputHashing": "none"
+          },
+          "configurations": {
+            "http-client": {
+              "browser": "src/main-http-client.ts",
+              "outputPath": {
+                "base": "dist-http-client",
+                "browser": ""
+              },
+              "fileReplacements": [
+                {
+                  "replace": "src/shield.ts",
+                  "with": "src/shield-http-client.ts"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

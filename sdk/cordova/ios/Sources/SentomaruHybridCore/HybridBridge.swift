@@ -376,6 +376,8 @@ public final class SentomaruHybridBridge: @unchecked Sendable {
             // w220-19 (catalog 1.25.0): optional `nativeHook` (absent = false) adds `native_hook_indicated`, an opt-in observe
             // signal; the Android layers do not collect it yet and ignore the argument.
             guard let nativeHook = Self.flag(args["nativeHook"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
+            // Plan 44 (F1-6): `virtualized` asks for `app_virtualized`, which iOS has no API for: "not available", never silence.
+            guard let virtualized = Self.flag(args["virtualized"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
             // Plano 44 (w226-25): asking for the Android device-threat group (`deviceThreat`, a map) is answered "not
             // available", never with silence or "clean". Its content is not read; a non-map is refused, as on Android.
             let deviceThreat: Bool
@@ -388,10 +390,10 @@ public final class SentomaruHybridBridge: @unchecked Sendable {
                 // As the Flutter bridge (D-27): `UIScreen` is read on the main thread only (off it the two screen ids are
                 // UNKNOWN/partial). The collection has a 135 ms deadline, so the main thread is held that long at most.
                 Task { @MainActor in
-                    send(.success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, screen: true, session: session, nativeHook: nativeHook), deviceThreat: deviceThreat)))
+                    send(.success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, screen: true, session: session, nativeHook: nativeHook), deviceThreat: deviceThreat, virtualized: virtualized)))
                 }
             } else {
-                collect(send) { .success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, session: session, nativeHook: nativeHook), deviceThreat: deviceThreat)) }
+                collect(send) { .success(Self.snapshotReply(signals.snapshot(rasp: rasp, appIntegrity: appIntegrity, session: session, nativeHook: nativeHook), deviceThreat: deviceThreat, virtualized: virtualized)) }
             }
         case "txKeyCreate", "txKeyCommit", "txKeyAbort", "txSign", "txConfirmAndSign", "txIsEnrolled", "txDiscard":
             transaction(method, args, send)
@@ -962,17 +964,24 @@ public final class SentomaruHybridBridge: @unchecked Sendable {
     }
 
     /// The snapshot as the Android bridge sends it (`collectedAt`, `durationMs`, `observations`).
-    public static func snapshotReply(_ snapshot: SignalsSnapshot, deviceThreat: Bool = false) -> [String: Any] {
+    public static func snapshotReply(_ snapshot: SignalsSnapshot, deviceThreat: Bool = false, virtualized: Bool = false) -> [String: Any] {
         let at = Self.instant(snapshot.collectedAt)
         return ["collectedAt": at, "durationMs": snapshot.durationMs,
-                "observations": observationsReply(snapshot.observations) + (deviceThreat ? deviceThreatUnavailable(at: at) : [])]
+                "observations": observationsReply(snapshot.observations) + (deviceThreat ? deviceThreatUnavailable(at: at) : [])
+                    + (virtualized ? [virtualizedUnavailable(at: at)] : [])]
+    }
+
+    /// `app_virtualized` is Android-only: `unsupported` (vector `virtualizedIos`; the version is the catalog's).
+    static func virtualizedUnavailable(at observedAt: String) -> [String: Any] {
+        ["capabilityId": "app_virtualized", "version": "1.0.0", "state": "unsupported", "source": "client_observed",
+         "observedAt": observedAt, "data": [String: String]()]
     }
 
     /// The D-24 device-threat capabilities: iOS gives an app no API for any of them, so each is `unsupported` (vector
     /// `deviceThreatIos`; versions are the catalog's).
     static func deviceThreatUnavailable(at observedAt: String) -> [[String: Any]] {
         [("a11y_risk", "1.0.0"), ("overlay", "1.0.0"), ("ime_untrusted", "1.0.0"), ("synthetic_input", "1.1.0"),
-         ("known_malware", "1.0.0")].map { id, version in
+         ("known_malware", "1.0.0"), ("sms_app_untrusted", "1.0.0")].map { id, version in
             ["capabilityId": id, "version": version, "state": "unsupported", "source": "client_observed",
              "observedAt": observedAt, "data": [String: String]()]
         }

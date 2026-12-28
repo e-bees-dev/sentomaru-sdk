@@ -11,6 +11,8 @@ import br.com.ebees.sentomaru.hybrid.SentomaruBridge
 import br.com.ebees.sentomaru.sdk.ReattestationOutcome
 import br.com.ebees.sentomaru.sdk.SentomaruClient
 import br.com.ebees.sentomaru.signals.AndroidPlatformEnvironment
+import br.com.ebees.sentomaru.signals.BehaviorMonitor
+import br.com.ebees.sentomaru.signals.BehaviorReport
 import br.com.ebees.sentomaru.signals.CodeDigestCache
 import br.com.ebees.sentomaru.signals.MalwareListStore
 import br.com.ebees.sentomaru.signals.PlatformEnvironment
@@ -124,6 +126,10 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         transaction?.takeIf { it.handles(call.method) }?.let { return it.onMethodCall(call, result) }
         operationIntegrity?.takeIf { it.handles(call.method) }?.let { return it.onMethodCall(call, result) }
         if (call.method == "scaffoldInfo") return result.success("sentomaru_flutter:0.0.1")
+        if (call.method == "behaviorMarks") {
+            return result.success(behaviorMarks(BehaviorMonitor.shared.enabled, { BehaviorMonitor.shared.report() },
+                { core.context?.let { BehaviorMonitor.accessibilityProbe(it)() } }))
+        }
         screenCall(screens, call.method, { call.argument<Any>(it) })?.let { reply ->
             return reply.fold({ result.success(it) }, { result.error("ConfigurationError", it.message, null) })
         }
@@ -155,6 +161,21 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
             store: MalwareListStore = MalwareListStore.shared,
         ): kotlin.Result<Any?>? = ScreenMarks.screenCall(screens, method, arg, store)
 
+        /**
+         * F3-6: the two marks of the native `BehaviorMonitor` for the Dart behavior report. A key that is absent is "not available",
+         * never "clean": `injectedInputDetected` while the native monitor is off (no screen was ever marked) or observed too
+         * little to say "not seen" (no mark and no cadence aggregate), and
+         * `accessibilityAutomationActive` where the probe cannot answer (below API 34). A probe or report that throws answers nothing.
+         */
+        fun behaviorMarks(enabled: Boolean, report: () -> BehaviorReport?, accessibility: () -> Boolean?): Map<String, Boolean> = buildMap {
+            // "Not seen" needs observed touches, which only a report with its cadence aggregate shows: a report made of
+            // accessibility automation alone says nothing about injection.
+            if (enabled) runCatching(report).getOrNull()?.let {
+                if (it.injectedInputDetected || it.aggregate != null) put("injectedInputDetected", it.injectedInputDetected)
+            }
+            runCatching(accessibility).getOrNull()?.let { put("accessibilityAutomationActive", it) }
+        }
+
         /** D-15c: the EventChannel of [SentomaruSignalEvent]s and [SentomaruServerResponseEvent]s. */
         const val EVENT_CHANNEL = "sentomaru_flutter/signal_events"
         const val NOT_CONFIGURED = SentomaruBridge.NOT_CONFIGURED
@@ -170,7 +191,8 @@ class SentomaruFlutterPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
             session: Boolean = false,
             deviceThreat: DeviceThreatOptions? = null,
             screen: Boolean = false,
-        ) = SentomaruBridge.signalsCollector(rasp, expectedSignerDigests, env, codeDigests, session, deviceThreat, screen)
+            virtualized: Boolean = false,
+        ) = SentomaruBridge.signalsCollector(rasp, expectedSignerDigests, env, codeDigests, session, deviceThreat, screen, virtualized)
         fun deviceThreatOptions(raw: Any?) = SentomaruBridge.deviceThreatOptions(raw)
         fun expectedSignerDigests(raw: Any?) = SentomaruBridge.expectedSignerDigests(raw)
         fun reattestationReplyOrError(run: () -> ReattestationOutcome) = SentomaruBridge.reattestationReplyOrError(run)

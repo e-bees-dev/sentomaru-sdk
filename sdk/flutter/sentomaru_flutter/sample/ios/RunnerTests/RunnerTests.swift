@@ -240,7 +240,7 @@ final class SentomaruFlutterBridgeTests: XCTestCase {
 
     func testDeviceThreatIsAnsweredUnsupportedNeverClean() async throws {
         let b = SentomaruFlutterBridge()
-        let ids = ["a11y_risk", "overlay", "ime_untrusted", "synthetic_input", "known_malware"]
+        let ids = ["a11y_risk", "overlay", "ime_untrusted", "synthetic_input", "known_malware", "sms_app_untrusted"]
         let catalogFile = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../../../../contracts/sdk/signals-catalog-v1.json").standardized
         let catalog = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: catalogFile)) as? [String: Any])
@@ -258,11 +258,32 @@ final class SentomaruFlutterBridgeTests: XCTestCase {
             }
             XCTAssertEqual(Set(observations.compactMap { $0["capabilityId"] as? String }).count, observations.count)
         }
-        // Not asked: none of the five.
+        // Not asked: none of the six.
         let reply = await call(b, "collectSignalsSnapshot", [:])
         let map = try XCTUnwrap(reply.value as? [String: Any])
         let observed = try XCTUnwrap(map["observations"] as? [[String: Any]]).compactMap { $0["capabilityId"] as? String }
         XCTAssertTrue(Set(observed).isDisjoint(with: ids))
+    }
+
+    // Plan 44 (F1-6): the shared vector `virtualizedIos`. Asked for, `app_virtualized` is `unsupported`; not asked, absent.
+    func testVirtualizedFollowsTheSharedVectors() async throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../../contracts/sdk/hybrid-bridge-v1-vectors.json").standardized
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let vector = try XCTUnwrap(json["virtualizedIos"] as? [String: Any])
+        let b = SentomaruFlutterBridge()
+        for request in try XCTUnwrap(vector["requests"] as? [[String: Any]]) {
+            let name = request["name"] as? String ?? "?", expect = try XCTUnwrap(request["expect"] as? String, name)
+            let reply = await call(b, "collectSignalsSnapshot", try XCTUnwrap(request["args"] as? [String: Any], name))
+            if expect == "InvalidRequest:PARAMS" {
+                XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"), name)
+                continue
+            }
+            let map = try XCTUnwrap(reply.value as? [String: Any], name)
+            let states = try XCTUnwrap(map["observations"] as? [[String: Any]], name)
+                .filter { $0["capabilityId"] as? String == "app_virtualized" }.map { $0["state"] as? String }
+            XCTAssertEqual(states, expect == "unsupported" ? ["unsupported"] : [], name)
+        }
     }
 
     // w226-25: the shared vector `deviceThreatIos`, read by the other three iOS layers too.
@@ -272,7 +293,7 @@ final class SentomaruFlutterBridgeTests: XCTestCase {
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         let vector = try XCTUnwrap(json["deviceThreatIos"] as? [String: Any])
         let ids = try XCTUnwrap(vector["observations"] as? [[String: Any]]).compactMap { $0["capabilityId"] as? String }
-        XCTAssertEqual(ids.count, 5)
+        XCTAssertEqual(ids.count, 6) // #914 (catalog 1.27.0): sms_app_untrusted
         let b = SentomaruFlutterBridge()
         for request in try XCTUnwrap(vector["requests"] as? [[String: Any]]) {
             let name = request["name"] as? String ?? "?", expect = try XCTUnwrap(request["expect"] as? String, name)

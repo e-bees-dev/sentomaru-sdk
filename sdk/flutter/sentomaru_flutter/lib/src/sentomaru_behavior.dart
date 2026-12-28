@@ -63,7 +63,8 @@ class SentomaruBehaviorAggregate {
 /// * **Window:** at most [windowMs]; a gap above [gapResetMs] starts a new window (a pause is not cadence).
 /// * **Small samples:** fewer than [minSamples] intervals give null, never a statistic (the server ignores < 10 too).
 /// * **Pressure:** only when the pointer reports a range (`pressureMax > pressureMin`); otherwise the member is left out.
-/// * **Not collected:** injected input and accessibility automation (assistive technology produces the same marks).
+/// * **Injected input and accessibility automation:** `report()` (sentomaru_behavior_report.dart) reads them from the Android `BehaviorMonitor`, fed by the screens
+///   marked with `SentomaruClient.markScreen` (not by [SentomaruBehaviorRegion]). On iOS both are unavailable.
 class SentomaruBehaviorMonitor {
   SentomaruBehaviorMonitor({bool enabled = false}) : _enabled = enabled;
 

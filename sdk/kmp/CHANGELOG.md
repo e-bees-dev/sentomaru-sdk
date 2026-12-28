@@ -1,9 +1,22 @@
 # Changelog
 
-## 1.0.0-rc.5 (pré-release, preparada em 23/12/2026; não publicada)
+## 1.0.0-rc.6 (pré-release, preparada em 27/12/2026; não publicada)
+
+Candidata: **não vai a cliente externo**. Sobe com o trem alinhado dos SDKs para `1.0.0-rc.6`.
+
+- Plano 44, F1-6 (aditivo, nada publicado): `SnapshotOptions(virtualized = true)` acrescenta `app_virtualized` no Android; no iOS o id volta `unsupported`,
+  nunca "limpo". `SnapshotOptions` ganhou um campo no fim: o construtor e o `copy` mudam no binário, **recompile** quem depende do artefato. Nada em aparelho.
+
+## 1.0.0-rc.5 (pré-release, 23/12/2026)
 
 Candidata: **não vai a cliente externo**. Os itens abaixo mudaram desde a `1.0.0-rc.4` publicada (20/12/2026); o que não diz o contrário não foi provado em aparelho físico.
 
+- #914 (só Android, nada publicado; catálogo de sinais 1.27.0): **visibilidade herdada.** O manifesto da biblioteca `signals`
+  do SDK Android, que esta ponte embute, ganha no `<queries>` o intent `SENDTO` com `smsto`. Não é permissão nem
+  `QUERY_ALL_PACKAGES`, mas o manifesto mesclado do seu app herda a visibilidade de todo app que atende esse intent (os apps de
+  SMS e, às vezes, mensageiros), mesmo sem ligar o grupo de ameaça do aparelho. Confira a sua declaração de visibilidade de
+  pacotes ao Google Play antes de atualizar. Quem já pede o grupo de ameaça do aparelho (`deviceThreat`) passa a receber o sinal
+  `sms_app_untrusted` só por atualizar (peso 0, nenhuma regra padrão). Não provado em emulador nem em aparelho.
 - w221-4 (`kmp-api-v1` 1.1, aditivo, nada publicado): `ReattestationCapable` e `ReattestationOutcome` vão para `commonMain` (mesmo pacote, mesma forma). No iOS, `createSentomaruClient(config, context, IosReattestationConfig(challengeUrl, submitUrl, minIntervalSeconds))` liga a reatestação do App Attest pela fachada; todo cliente iOS é `ReattestationCapable` (sem rotas, `InvalidRequest:PARAMS`). `strongBox` é ignorado no iOS e `reattestationDue()` é verdadeiro sempre que há rotas (sem espera local). `SnapshotOptions` ganha `nativeHook` (último campo, padrão `false`): no iOS soma `native_hook_indicated`; no Android é ignorado. Provado no simulador iOS 27.1 (binário de teste Kotlin/Native, 14 testes) e nos testes de host Android; nada com servidor nem em aparelho.
 - w220-3a2 (aditivo, só a fachada Swift do iOS, nada publicado): `SentomaruKmpBridge` ganha `initialize(…reattestationChallengeUrl:reattestationSubmitUrl:reattestationMinIntervalSeconds:)`, `reattestationDue`, `reattestIfDue`, `reattest` (tipo `SentomaruKmpReattestation`) e `collectSignalsSnapshot(…nativeHook:)`. O `iosMain` Kotlin passou a chamá-los na w221-4 (abaixo).
 

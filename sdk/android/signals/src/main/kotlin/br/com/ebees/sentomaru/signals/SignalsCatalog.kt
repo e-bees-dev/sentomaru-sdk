@@ -20,7 +20,7 @@ data class CapabilityDefinition(
  * capabilities are set by the API, never by the SDK). `SignalsCatalogContractTest` compares it with the JSON.
  */
 object SignalsCatalog {
-    const val VERSION = "1.26.0"
+    const val VERSION = "1.28.0"
 
     /** Catalog 1.0.0 capabilities, frozen until the J-04 report: `SignalsCollector.defaultDetectors()`. */
     val DEFAULT_CAPABILITY_IDS: List<String> = listOf(
@@ -36,8 +36,12 @@ object SignalsCatalog {
     /** D-12c (catalog 1.5.0) capabilities, opt-in: `SignalsCollector.appIntegrityDetectors(...)`. */
     val APP_INTEGRITY_CAPABILITY_IDS: List<String> = listOf("app_signer_mismatch", "installer_class", "code_integrity")
 
-    /** D-24 (catalog 1.8.0) consultive device threat capabilities, opt-in: `SignalsCollector.deviceThreatDetectors(...)`. */
-    val DEVICE_THREAT_CAPABILITY_IDS: List<String> = listOf("a11y_risk", "overlay", "ime_untrusted", "synthetic_input", "known_malware")
+    /**
+     * D-24 (catalog 1.8.0) consultive device threat capabilities, opt-in: `SignalsCollector.deviceThreatDetectors(...)`.
+     * `sms_app_untrusted` joined the group in catalog 1.27.0 (#914).
+     */
+    val DEVICE_THREAT_CAPABILITY_IDS: List<String> =
+        listOf("a11y_risk", "overlay", "ime_untrusted", "synthetic_input", "known_malware", "sms_app_untrusted")
 
     /** D-20 (catalog 1.10.0) consultive screen capabilities, opt-in: `SignalsCollector.screenDetectors(...)`. */
     val SCREEN_CAPABILITY_IDS: List<String> = listOf("screen_capture", "screen_shared")
@@ -80,6 +84,7 @@ object SignalsCatalog {
         "ime_untrusted" to "ime_untrusted",
         "synthetic_input" to "synthetic_input",
         "known_malware" to "known_malware",
+        "sms_app_untrusted" to "sms_app_untrusted",
         "screen_capture" to "screen_capture",
         "screen_shared" to "screen_shared",
         "location_mock" to "location_mock",
@@ -125,6 +130,7 @@ object SignalsCatalog {
         "ime_untrusted" to setOf("known", "unknown", "no_reference", "partial", "timeout"),
         "synthetic_input" to setOf("virtual_pointer", "injected_touch", "partial", "timeout"),
         "known_malware" to setOf("matched", "clear", "no_reference", "partial", "timeout"),
+        "sms_app_untrusted" to setOf("no_telephony", "no_default", "system", "listed", "third_party", "partial", "timeout"),
         "screen_capture" to setOf("captured", "none", "no_screens", "timeout"),
         "screen_shared" to setOf("presentation_display", "secondary_display", "screen_recording", "partial", "timeout"),
         "location_mock" to setOf("mock_flagged", "clean", "no_permission", "no_fix", "partial", "timeout"),
@@ -376,6 +382,17 @@ object SignalsCatalog {
             supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
             budgetMs = 8L,
             limitations = "Declared by the app, not verified by the server: a hook on PackageManager, or an app that never loads the list, hides a match, and the installation key signs the answer. Visibility is partial by design: the SDK manifest declares a launcher-intent queries entry only (no QUERY_ALL_PACKAGES), so an installed app that is not visible to the host app is not compared; result=clear (NOT_DETECTED) means no visible app matched, never that the device is clean. A match needs the package name and the signing-certificate digest of the same sample, so a repackaged or re-signed sample is not seen, and the list only holds samples already reported to its source. result=matched (DETECTED, detail matches = number of visible apps that matched, capped at 9, and listVersion) = at least one visible app is on the list; result=clear (NOT_DETECTED, matches=0, listVersion) = none matched; result=no_reference (UNKNOWN) = no valid list is loaded (none given, signature invalid, older than the one loaded, or no unexpired entry), never reported as clear; partial=packages or partial=certificates (UNKNOWN) = the installed apps or a candidate's signing certificates could not be read and nothing matched. Detail carries fixed codes, one count and the list version only, never a package, app or certificate name or hash. The SDK reports UNKNOWN when a known measurement fails, ERROR only for an unexpected exception in the detector, and UNSUPPORTED only where the check does not exist (iOS; no Android detector at minSdk 28). The SDK is specified to send fixed codes only in detail (no service, keyboard, package or app name, path, device property or identifier). Server side: the API reads a state outside supportedStates or another major version as UNKNOWN. Opt-in: never in defaultDetectors(), raspDetectors() nor appIntegrityDetectors(): SignalsCollector.deviceThreatDetectors(...) with a MalwareListStore. budgetMs is provisional (not measured on a device yet). Advisory: no default rule uses it; weight as evidence only, never as a deny reason on its own.",
+        ),
+        CapabilityDefinition(
+            capabilityId = "sms_app_untrusted",
+            version = "1.0.0",
+            description = "#914 (consultive, declared): the default SMS app (Telephony.Sms.getDefaultSmsPackage, no permission), the role a banking trojan takes to read and hide the codes sent by SMS, reduced on the device to a fixed result; never the package name.",
+            source = "client_observed",
+            supportedPlatforms = listOf("android"),
+            minSdk = 28,
+            supportedStates = listOf(SignalState.DETECTED, SignalState.NOT_DETECTED, SignalState.UNKNOWN, SignalState.UNSUPPORTED, SignalState.ERROR),
+            budgetMs = 3L,
+            limitations = "Declared by the app, not verified by the server: a hook on Telephony or PackageManager returns a system app, and the installation key signs the answer. result=no_telephony (UNSUPPORTED) = the device has no SMS messaging: it declares neither FEATURE_TELEPHONY_MESSAGING (API 33, declared by the vendor partition, which an updated device may lack) nor FEATURE_TELEPHONY; result=no_default (UNKNOWN) = no default SMS app visible to this app: Telephony.Sms.getDefaultSmsPackage answers null when no app holds the role, but also when the holder is not visible to the app (Android 11+), when the app runs in a profile without the SMS role (work, restricted or clone profile) and when the holder lost a component the role requires, so it is never read as no risk; result=listed (DETECTED, detail listVersion) = the default SMS app is on the signed list of known Android malware the app loads into the SDK (the known_malware list) and one of its signing certificates matches the same entry: a package name alone never gives listed, so a repackaged or re-signed sample is not seen; result=system (NOT_DETECTED, the only NOT_DETECTED result) = a system app (FLAG_SYSTEM or FLAG_UPDATED_SYSTEM_APP) that is not listed; result=third_party (UNKNOWN, detail installer = play, none, other or unknown, and reference=none when no valid list is loaded) = any other app: many people choose another SMS app, so it is never DETECTED, and the installer is context only (a trojan can come from a store and a legitimate app from an APK); partial=package (UNKNOWN) = the name was read but the package could not be read (rare: on Android 11+ a holder that is not visible usually gives no_default); partial=certificates (UNKNOWN) = the package is on the list and its certificates could not be read or the read gave none. Visibility: the SDK manifest declares a queries entry for the SENDTO smsto intent, which every app that can be the default SMS app must handle (no permission, no QUERY_ALL_PACKAGES); it also makes visible any other app that handles that intent, such as a messenger that cannot be the default SMS app. The host app inherits that visibility, so known_malware also sees those apps. No state is kept on the device: a change of the default SMS app is seen by the server across evaluations of the same device. A notification listener, the other way to read a code, is not covered. The SDK reports UNKNOWN when a known measurement fails, ERROR only for an unexpected exception in the detector (the telephony feature or the default SMS app could not be read), and UNSUPPORTED only where the check does not exist (no SMS messaging; iOS, where no app can read the default SMS app). The SDK is specified to send fixed codes only in detail (no service, keyboard, package or app name, path, device property or identifier). Server side: the API reads a state outside supportedStates or another major version as UNKNOWN. Opt-in: never in defaultDetectors(), raspDetectors() nor appIntegrityDetectors(): SignalsCollector.deviceThreatDetectors(...), which reads the same MalwareListStore as known_malware. budgetMs is provisional (not measured on a device yet). Advisory: weight 0, no default rule uses it; weight as evidence only, never as a deny reason on its own. It does not replace moving the SMS code to a key bound to the device.",
         ),
         CapabilityDefinition(
             capabilityId = "screen_capture",

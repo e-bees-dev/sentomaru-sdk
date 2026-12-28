@@ -179,7 +179,7 @@ class SignalsCollectorDeadlineTest {
         assertEquals(SignalsCatalog.DEFAULT_CAPABILITY_IDS + SignalsCatalog.RASP_CAPABILITY_IDS, snapshot.observations.map { it.capabilityId })
         assertTrue(snapshot.observations.none { "timeout" in it.detail })
         assertTrue(snapshot.durationMs < SignalsCollector.RASP_DEADLINE_MS)
-        assertEquals("1.26.0", snapshot.catalogVersion)
+        assertEquals("1.28.0", snapshot.catalogVersion)
     }
 
     private class ThrowingDetector(override val capabilityId: String, private val error: () -> Throwable) : SignalDetector {

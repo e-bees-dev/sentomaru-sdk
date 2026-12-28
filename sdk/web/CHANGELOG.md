@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.2.0
+
+Entrada nova `./shield` (w241). As entradas atuais não mudam, e os cinco arquivos delas repetem o hash da 1.1.0. Precisa do adaptador 4.57.0 no backend.
+
+- `createSentomaruShield({ use: [...] })` liga, para uma origem de API: chave de sessão e assinatura (`signing`), desafio de login (`loginChallenge`), confirmação por passkey e presença com recibo (`stepUp`), indício de automação (`automationHint`) e DOM-guard com relatório (`domGuard`). Serve a `fetch`, Angular e axios 1.x.
+- Contratos: `contracts/web/web-login-challenge-v1.md` (do adaptador, com vetores) e `contracts/web/web-shield-routes-v1.md`. As rotas do segundo entram no `Sentomaru.AspNetCore` 4.57.0 (`MapSentomaruWebShield`); com um adaptador anterior, elas respondem 404.
+- Falha de assinatura retém o pedido por padrão; `failClosed: false` e `timeoutMs` valem para todas as rotas ou por rota. O README diz quando usar.
+- Chave de sessão: registrada a cada login aceito e a cada `session.start()`. Longe de um login, o backend recusa, e a página recebe o evento `session-key-login-required`.
+- API que autentica por cabeçalho: opção `headers`, pedida a cada chamada do próprio escudo, só para `apiOrigin`. `fetchImpl` documentado, com exemplo em Angular sobre `HttpClient`.
+- Endereço relativo resolvido como o navegador faz, por `document.baseURI`.
+- `./work-worker`: worker opcional da prova de trabalho. Sem ele, o trabalho roda em fatias de até 8 ms, sem mudar a CSP.
+- `sentomaru-web-work.mjs` traz um SHA-256 próprio, só para dado público do desafio: o WebCrypto do WebKit faz cerca de 40 mil contas por segundo, contra 440 mil no Chromium.
+- Mensagens prontas `ptBR`, `en` e `es`.
+- **Configuração errada lança** `SentomaruShieldError` com o código `config-invalid` ao criar o escudo, em `angular()` e em `axios()`. A mensagem diz a opção, nunca o valor.
+- **Rota protegida não segue redirecionamento:** erro e evento `redirect-refused`. Em `XMLHttpRequest` o navegador segue sozinho; o escudo recusa a resposta, mas o pedido assinado já chegou ao outro endereço.
+- `session.end()` limpa só o estado da página. Quem apaga a chave de sessão é o backend, ao encerrar a sessão: uma rota para isso no navegador deixaria quem roubou o cookie desligar a prova.
+- **Cadastrar ou trocar passkey não depende só do cookie.** `presence.register()` assina as duas chamadas quando `signing` está ligado, confirma com uma passkey que a conta já tem e, para a primeira passkey da conta, chama `stepUp({ reauthenticate })`: sem essa função, ninguém cria a primeira. O valor digitado vai só no corpo daquela chamada. Outro fator não substitui a passkey existente.
+- Dois escudos, ou duas abas, que assinam pela primeira vez ao mesmo tempo usam a mesma chave (Web Locks). Um escudo com chave antiga em memória passa a usar a que ficou gravada. `./session` não mudou: `loadOrCreateSessionKey` sozinha continua sem essa trava.
+- Conexão perdida no Angular com `XMLHttpRequest` e `params` chega à página como o erro do próprio transporte, e não mais como `redirect-refused`.
+- O README traz a lista de cabeçalhos a liberar no CORS, provada em navegador com exatamente essa lista.
+- Degrau sem resumo no servidor (`step-up-summary-missing`): evento `step-up-unavailable`, sem passkey e sem outro fator.
+- O corpo da resposta só é lido antes da página quando uma proteção espera aquele status e o tipo é JSON.
+- Tamanho no pacote final do cliente (esbuild, minificado / gzip -9): só o núcleo, 11.331 / 4.872 bytes; `signing`, 17.384 / 7.202; `loginChallenge`, 17.619 / 7.811; `stepUp`, 22.088 / 8.333; `domGuard`, 17.199 / 6.915; as quatro do README com `ptBR`, 35.319 / 13.568; tudo, 40.831 / 15.377. O módulo de uma proteção não importada fica fora.
+- Provado em Chromium e WebKit do Playwright, com exemplo sem framework e em Angular 22 compilado, sob CSP só com nonce e Trusted Types (`verification/web_shield_browser`). **Não provado:** adaptador real, Safari e celular reais, axios real, passkey no WebKit (cerimônia simulada).
+
 ## 1.1.0
 
 Upload assinado (W-B01, #631). Sem publicação: publicar é ato do dono.

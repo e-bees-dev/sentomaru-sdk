@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.Window
 import android.view.WindowManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -142,14 +143,14 @@ class UiSignalsEmulatorInstrumentedTest {
     @Test
     fun screenshotShowsTheProbeWithoutTheShield() {
         startProbe()
-        assertEquals(MarkedProbeActivity.PROBE_COLOR, centerPixel())
+        assertEquals(MarkedProbeActivity.PROBE_COLOR, awaitPixel(MarkedProbeActivity.PROBE_COLOR, ::centerPixel))
     }
 
     @Test
     fun uiShieldKeepsTheProbeOutOfAScreenshot() {
         assertTrue(UiShieldLab.install(context.applicationContext as Application, MarkedProbeActivity::class.java.name, true))
-        startProbe()
-        assertNotEquals("the secure window is not in the screenshot", MarkedProbeActivity.PROBE_COLOR, centerPixel())
+        val probe = startProbe()
+        assertShieldKeepsOutOfAScreenshot(probe.window, MarkedProbeActivity.PROBE_COLOR, ::centerPixel)
     }
 
     // ---- a11y_risk ----
@@ -203,13 +204,13 @@ class UiSignalsEmulatorInstrumentedTest {
     @Test
     fun dialogOfTheMarkedScreenIsInAScreenshotWithoutTheShield() {
         showDialog(startProbe(), bottomSheet = false)
-        assertEquals(DIALOG_COLOR, centerPixel())
+        assertEquals(DIALOG_COLOR, awaitPixel(DIALOG_COLOR, ::centerPixel))
     }
 
     @Test
     fun bottomSheetOfTheMarkedScreenIsInAScreenshotWithoutTheShield() {
         showDialog(startProbe(), bottomSheet = true)
-        assertEquals(DIALOG_COLOR, bottomPixel())
+        assertEquals(DIALOG_COLOR, awaitPixel(DIALOG_COLOR, ::bottomPixel))
     }
 
     @Test
@@ -228,16 +229,14 @@ class UiSignalsEmulatorInstrumentedTest {
     fun uiShieldKeepsADialogOfTheMarkedScreenOutOfAScreenshot() {
         assertTrue(UiShieldLab.install(context.applicationContext as Application, MarkedProbeActivity::class.java.name, true))
         val dialog = showDialog(startProbe(), bottomSheet = false)
-        assertTrue(poll { onMain { secure(dialog) }.takeIf { it } } == true)
-        assertNotEquals("the secure dialog is not in the screenshot", DIALOG_COLOR, centerPixel())
+        assertShieldKeepsOutOfAScreenshot(dialog.window!!, DIALOG_COLOR, ::centerPixel)
     }
 
     @Test
     fun uiShieldKeepsABottomSheetOfTheMarkedScreenOutOfAScreenshot() {
         assertTrue(UiShieldLab.install(context.applicationContext as Application, MarkedProbeActivity::class.java.name, true))
         val sheet = showDialog(startProbe(), bottomSheet = true)
-        assertTrue(poll { onMain { secure(sheet) }.takeIf { it } } == true)
-        assertNotEquals("the secure bottom sheet is not in the screenshot", DIALOG_COLOR, bottomPixel())
+        assertShieldKeepsOutOfAScreenshot(sheet.window!!, DIALOG_COLOR, ::bottomPixel)
     }
 
     // ---- helpers ----
@@ -315,6 +314,62 @@ class UiSignalsEmulatorInstrumentedTest {
         val shot = ui.takeScreenshot() ?: throw AssertionError("no screenshot")
         return shot.getPixel(shot.width / 2, shot.height / 2) or Color.BLACK // opaque
     }
+
+    /**
+     * A positive screenshot control waits for the exact colour: on 25/12/2026 (run 51758928487) one shot of the probe read
+     * 0xFFFC0000 instead of 0xFFFF0000. The hypothesis, not proven, is a frame not yet fully drawn. Returns the last pixel read,
+     * which the caller asserts.
+     */
+    private fun awaitPixel(expected: Int, read: () -> Int): Int {
+        var last = read()
+        val end = SystemClock.uptimeMillis() + 10_000
+        while (last != expected && SystemClock.uptimeMillis() < end) last = read()
+        return last
+    }
+
+    /**
+     * The shield's effect on the screenshot, with its control on the same window. "Not the exact colour" alone would accept an
+     * off-colour frame such as the 0xFFFC0000 of run 51758928487, and one shot alone could come before the window is drawn, so:
+     * the shield set FLAG_SECURE; no shade of [color] in any shot for 2 s as the shield left it; without the flag the same window
+     * is captured in the exact [color]; with the flag back, the shade goes away and stays away for 2 s. A shield that does not
+     * set the flag fails on the first assertion.
+     */
+    private fun assertShieldKeepsOutOfAScreenshot(window: Window, color: Int, read: () -> Int) {
+        val secureSet = { window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
+        assertTrue("the shield set FLAG_SECURE", poll { onMain { secureSet() }.takeIf { it } } == true)
+        assertNoShadeFor2s(color, read, "as the shield left it, the window is in the screenshot: ")
+        onMain { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        val open = awaitPixel(color, read)
+        assertEquals("control: without the flag the same window is captured", hex(color), hex(open))
+        onMain { window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        var secured = read()
+        val end = SystemClock.uptimeMillis() + 10_000
+        while (isShadeOf(secured, color) && SystemClock.uptimeMillis() < end) secured = read()
+        assertNoShadeFor2s(color, read, "with the flag back, the window is still in the screenshot: ")
+    }
+
+    /** Every shot taken during 2 s (each [read] waits 500 ms before it) is free of [color]. */
+    private fun assertNoShadeFor2s(color: Int, read: () -> Int, message: String) {
+        val end = SystemClock.uptimeMillis() + 2_000
+        do {
+            val pixel = read()
+            assertFalse(message + hex(pixel), isShadeOf(pixel, color))
+        } while (SystemClock.uptimeMillis() < end)
+    }
+
+    /**
+     * Whether [color]'s channel (an opaque primary) is at least 32 in [pixel] and at least twice each of the other two. It is not a
+     * test of visibility: a fainter frame, or one blended with a light or another colour, answers false.
+     */
+    private fun isShadeOf(pixel: Int, color: Int): Boolean {
+        val channels = { c: Int -> listOf(Color.red(c), Color.green(c), Color.blue(c)) }
+        val main = channels(color).indexOf(255)
+        require(main >= 0) { "a primary colour" }
+        val p = channels(pixel)
+        return p[main] >= 32 && p.filterIndexed { i, _ -> i != main }.all { p[main] >= 2 * it }
+    }
+
+    private fun hex(color: Int) = "#%08X".format(color)
 
     private fun indicators(o: SignalObservation) = o.detail["indicators"].orEmpty().split(",")
 

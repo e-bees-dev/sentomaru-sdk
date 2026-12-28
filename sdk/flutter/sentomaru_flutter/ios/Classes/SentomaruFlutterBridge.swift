@@ -284,6 +284,8 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
             guard let session = Self.flag(args["session"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
             // w220-19 (catalog 1.25.0): optional `nativeHook` (absent = false) adds `native_hook_indicated`, opt-in and observe only.
             guard let nativeHook = Self.flag(args["nativeHook"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
+            // Plan 44 (F1-6): `app_virtualized` is Android-only; asked for, it is answered "not available".
+            guard let virtualized = Self.flag(args["virtualized"]) else { return send(.failure(SentomaruError.invalidRequest(.PARAMS).code)) }
             // Plan 44, F1.6: asking for the device-threat group is answered "not available", never with silence or "clean".
             // Only the presence of the map is read (Dart sends it empty: no package name crosses to iOS).
             let deviceThreat: Bool
@@ -299,14 +301,14 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
                     send(.success(Self.snapshotReply(signals.snapshot(
                         rasp: rasp, appIntegrity: appIntegrity, screen: true, session: session,
                         instrumentation: rasp, binaryIntegrity: rasp, iosRasp: rasp,
-                        bundleIntegrity: rasp ? expected : nil, nativeHook: nativeHook), deviceThreat: deviceThreat)))
+                        bundleIntegrity: rasp ? expected : nil, nativeHook: nativeHook), deviceThreat: deviceThreat, virtualized: virtualized)))
                 }
             } else {
                 collect(send) {
                     .success(Self.snapshotReply(signals.snapshot(
                         rasp: rasp, appIntegrity: appIntegrity, session: session,
                         instrumentation: rasp, binaryIntegrity: rasp, iosRasp: rasp,
-                        bundleIntegrity: rasp ? expected : nil, nativeHook: nativeHook), deviceThreat: deviceThreat))
+                        bundleIntegrity: rasp ? expected : nil, nativeHook: nativeHook), deviceThreat: deviceThreat, virtualized: virtualized))
                 }
             }
         case "txKeyCreate", "txKeyCommit", "txKeyAbort", "txSign", "txConfirmAndSign", "txIsEnrolled", "txDiscard":
@@ -903,16 +905,19 @@ final class SentomaruFlutterBridge: @unchecked Sendable {
     }
 
     /// D-10e: the snapshot as the Android plugin sends it (`snapshotReply`).
-    static func snapshotReply(_ snapshot: SignalsSnapshot, deviceThreat: Bool = false) -> [String: Any] {
+    static func snapshotReply(_ snapshot: SignalsSnapshot, deviceThreat: Bool = false, virtualized: Bool = false) -> [String: Any] {
         let at = SignalsSnapshot.instant(snapshot.collectedAt)
         return ["collectedAt": at, "durationMs": snapshot.durationMs,
-                "observations": observationsReply(snapshot.observations) + (deviceThreat ? deviceThreatUnavailable(at: at) : [])]
+                "observations": observationsReply(snapshot.observations) + (deviceThreat ? deviceThreatUnavailable(at: at) : [])
+                    + (virtualized ? [["capabilityId": "app_virtualized", "version": "1.0.0", "state": "unsupported",
+                                       "source": "client_observed", "observedAt": at, "data": [String: String]()]] : [])]
     }
 
-    /// The D-24 device-threat capabilities (`a11y_risk`, `overlay`, `ime_untrusted`, `synthetic_input`, `known_malware`):
+    /// The D-24 device-threat capabilities (`a11y_risk`, `overlay`, `ime_untrusted`, `synthetic_input`, `known_malware`,
+    /// `sms_app_untrusted` since catalog 1.27.0):
     /// iOS gives an app no API for any of them, so each is `unsupported`. Versions are the catalog's (tested against it).
     static let deviceThreatVersions = [("a11y_risk", "1.0.0"), ("overlay", "1.0.0"), ("ime_untrusted", "1.0.0"),
-                                       ("synthetic_input", "1.1.0"), ("known_malware", "1.0.0")]
+                                       ("synthetic_input", "1.1.0"), ("known_malware", "1.0.0"), ("sms_app_untrusted", "1.0.0")]
 
     static func deviceThreatUnavailable(at observedAt: String) -> [[String: Any]] {
         deviceThreatVersions.map { id, version in

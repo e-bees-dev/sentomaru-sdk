@@ -82,14 +82,21 @@ namespace Sentomaru.Hybrid
             bool? session, bool? screen, DeviceThreatSignals? deviceThreat, CancellationToken cancellationToken)
             => CollectSignalsSnapshotAsync(rasp, expectedSignerDigests, session, screen, deviceThreat, null, cancellationToken);
 
+        /// <summary>The snapshot (the w220-3a2 signature, unchanged for binary callers; <c>virtualized</c> goes as null).</summary>
+        public Task<IReadOnlyDictionary<string, object?>> CollectSignalsSnapshotAsync(bool? rasp, IReadOnlyList<string>? expectedSignerDigests,
+            bool? session, bool? screen, DeviceThreatSignals? deviceThreat, bool? nativeHook, CancellationToken cancellationToken)
+            => CollectSignalsSnapshotAsync(rasp, expectedSignerDigests, session, screen, deviceThreat, nativeHook, null, cancellationToken);
+
         /// <summary>The snapshot. Plano 44: <paramref name="session"/> adds <c>location_mock</c> (Android) and <c>call_active</c>;
         /// <paramref name="screen"/> adds <c>screen_capture</c> and <c>screen_shared</c> (on iOS <c>screen_capture</c> is measured once a screen is marked, w220-19);
         /// <paramref name="deviceThreat"/> adds the Android threat detectors (ignored on iOS); <paramref name="nativeHook"/> (w220-3a2, catalog 1.25.0)
-        /// adds <c>native_hook_indicated</c>, opt-in and observe only, collected on iOS (the Android core ignores it). <c>null</c> = off.</summary>
+        /// adds <c>native_hook_indicated</c>, opt-in and observe only, collected on iOS (the Android core ignores it). <paramref name="virtualized"/> adds
+        /// <c>app_virtualized</c> (Android; <c>unsupported</c> on iOS). <c>null</c> = off.</summary>
         public async Task<IReadOnlyDictionary<string, object?>> CollectSignalsSnapshotAsync(bool? rasp = null, IReadOnlyList<string>? expectedSignerDigests = null,
-            bool? session = null, bool? screen = null, DeviceThreatSignals? deviceThreat = null, bool? nativeHook = null, CancellationToken cancellationToken = default)
+            bool? session = null, bool? screen = null, DeviceThreatSignals? deviceThreat = null, bool? nativeHook = null, bool? virtualized = null, CancellationToken cancellationToken = default)
             => As<IReadOnlyDictionary<string, object?>>(await Call("collectSignalsSnapshot", cancellationToken, (nameof(rasp), rasp), (nameof(expectedSignerDigests), expectedSignerDigests),
-                (nameof(session), session), (nameof(screen), screen), (nameof(deviceThreat), deviceThreat?.ToArgument()), (nameof(nativeHook), nativeHook)).ConfigureAwait(false), "collectSignalsSnapshot");
+                (nameof(session), session), (nameof(screen), screen), (nameof(deviceThreat), deviceThreat?.ToArgument()), (nameof(nativeHook), nativeHook),
+                (nameof(virtualized), virtualized)).ConfigureAwait(false), "collectSignalsSnapshot");
 
         public async Task<string?> SessionIdAsync(CancellationToken cancellationToken = default) => AsStringOrNull(await Call("sessionId", cancellationToken).ConfigureAwait(false), "sessionId");
         /// <summary>Renews the session (the previous signature, unchanged for source and binary callers).</summary>

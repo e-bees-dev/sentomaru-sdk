@@ -11,7 +11,7 @@ const { SentomaruError } = require('./bridge');
 const SIGNALS_HEADER_NAME = 'x-sentomaru-signals';
 const SIGNALS_HEADER_MAX = 4096;
 /** contracts/sdk/signals-catalog-v1.json "version" (a test keeps them equal). */
-const SIGNALS_CATALOG_VERSION = '1.26.0';
+const SIGNALS_CATALOG_VERSION = '1.28.0';
 
 const WIRE_STATE = { detected: 'DETECTED', not_detected: 'NOT_DETECTED', unknown: 'UNKNOWN', unsupported: 'UNSUPPORTED', error: 'ERROR' };
 
@@ -66,11 +66,12 @@ function mergeSignalsOptional(optional, headerValue) {
   return map;
 }
 
-/** Collects a snapshot and returns the value of `x-sentomaru-signals`. `options`: `{rasp, expectedSignerDigests, session, screen, deviceThreat}`, the options of `collectSignalsSnapshot`. */
+/** Collects a snapshot and returns the value of `x-sentomaru-signals`. `options`: `{rasp, expectedSignerDigests, session, screen, deviceThreat, virtualized}`, the options of `collectSignalsSnapshot`. */
 async function signalsHeader(sdk, options = {}) {
   return buildSignalsHeader(await sdk.collectSignalsSnapshot({
     rasp: options.rasp, expectedSignerDigests: options.expectedSignerDigests,
     session: options.session, screen: options.screen, deviceThreat: options.deviceThreat,
+    virtualized: options.virtualized,
   }));
 }
 

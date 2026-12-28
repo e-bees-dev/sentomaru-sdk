@@ -83,6 +83,8 @@ data class SnapshotOptions(
      * Android, whose hybrid core does not collect it yet (the same as the React Native, Capacitor and Cordova layers).
      */
     val nativeHook: Boolean = false,
+    /** Plan 44 (F1-6): adds `app_virtualized` (Android); iOS answers it `unsupported`. */
+    val virtualized: Boolean = false,
 )
 
 /** Plano 44: the app's own package lists for the Android threat detectors. Package names stay in the app, never in a `detail`. */

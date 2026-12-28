@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Scoped to the lab target package only, the Loja Aurora lab app (sentomaru-lab-ecommerce): the service never sees nor
-     touches any other app. Not an accessibility tool (isAccessibilityTool is false), which is the shape of an automation
+<!-- Scoped to the two lab target packages only: the Loja Aurora lab app (sentomaru-lab-ecommerce) and, since w249 (plano 44
+     F4-1, cases A01 to A04), the perf lab app, whose ConfirmacaoLabActivity opens the SDK's confirmation screen. The service never
+     sees nor touches any other app. Not an accessibility tool (isAccessibilityTool is false), which is the shape of an automation
      trojan and what the SDK probe looks for. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:packageNames="br.com.ebees.sentomaru.sentomaru_flutter_sample"
+    android:packageNames="br.com.ebees.sentomaru.sentomaru_flutter_sample,br.com.ebees.sentomaru.perf"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="true"

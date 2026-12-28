@@ -180,7 +180,7 @@ internal class IosSentomaruClient(
     override suspend fun collectSignalsSnapshot(options: SnapshotOptions): SignalsSnapshot {
         ready()
         val snap: br.com.ebees.sentomaru.kmp.bridge.SentomaruKmpSnapshot = call { done ->
-            bridge.collectSignalsSnapshotWithRasp(options.rasp, options.expectedSignerDigests, options.session, options.screen, options.nativeHook) { v, e ->
+            bridge.collectSignalsSnapshotWithRasp(options.rasp, options.expectedSignerDigests, options.session, options.screen, options.nativeHook, options.virtualized) { v, e ->
                 done(v, e)
             }
         } ?: throw SentomaruException("ChannelError")

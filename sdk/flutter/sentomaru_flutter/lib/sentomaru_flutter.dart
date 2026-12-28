@@ -2,6 +2,7 @@ import 'src/sentomaru_flutter_platform_interface.dart';
 
 export 'src/enrollment_assurance.dart';
 export 'src/sentomaru_behavior.dart';
+export 'src/sentomaru_behavior_report.dart';
 export 'src/exceptions.dart';
 export 'src/models.dart';
 export 'src/malware_list_status.dart';

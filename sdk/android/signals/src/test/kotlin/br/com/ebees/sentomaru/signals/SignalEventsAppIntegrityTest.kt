@@ -99,6 +99,7 @@ class SignalEventsAppIntegrityTest {
             "ime_untrusted" to "known,no_reference,partial,timeout,unknown",
             "synthetic_input" to "injected_touch,partial,timeout,virtual_pointer",
             "known_malware" to "clear,matched,no_reference,partial,timeout",
+            "sms_app_untrusted" to "listed,no_default,no_telephony,partial,system,third_party,timeout",
             "screen_capture" to "captured,no_screens,none,timeout",
             "screen_shared" to "partial,presentation_display,screen_recording,secondary_display,timeout",
             "location_mock" to "clean,mock_flagged,no_fix,no_permission,partial,timeout",

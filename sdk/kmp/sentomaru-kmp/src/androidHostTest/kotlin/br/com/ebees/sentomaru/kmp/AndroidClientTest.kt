@@ -140,7 +140,7 @@ class AndroidClientTest {
         val base = signalsCollector(false, null).detectors.size
         assertEquals(base + 2, signalsCollector(false, null, session = true).detectors.size)
         assertEquals(base + 2, signalsCollector(false, null, screen = true).detectors.size)
-        assertEquals(base + 5, signalsCollector(false, null, deviceThreat = threat).detectors.size)
+        assertEquals(base + 6, signalsCollector(false, null, deviceThreat = threat).detectors.size)  // catalog 1.27.0: sms_app_untrusted (#914)
         assertNull(signalsCollector(false, null, session = true, deviceThreat = threat, screen = true).deadlineMs)
         val c = br.com.ebees.sentomaru.signals.SignalsCollector
         assertEquals(c.RASP_DEADLINE_MS + c.SESSION_BUDGET_MS + c.DEVICE_THREAT_BUDGET_MS + c.SCREEN_BUDGET_MS,
@@ -189,5 +189,15 @@ class AndroidClientTest {
         val base = signalsCollector(false, null).detectors.size
         assertTrue(signalsCollector(true, null).detectors.size > base)
         assertEquals(base + 3, signalsCollector(false, listOf("a".repeat(64))).detectors.size)
+    }
+
+    @Test fun everyBooleanOfSnapshotOptionsReachesTheCollector() {
+        fun ids(o: SnapshotOptions) = o.collector().detectors.map { it.capabilityId }.toSet()
+        val base = ids(SnapshotOptions())
+        assert("app_virtualized" !in base) { "off by default: $base" }
+        assertEquals(base + "app_virtualized", ids(SnapshotOptions(virtualized = true)))
+        for (on in listOf(SnapshotOptions(rasp = true), SnapshotOptions(session = true), SnapshotOptions(screen = true))) {
+            assert(ids(on).size > base.size) { "$on" }
+        }
     }
 }

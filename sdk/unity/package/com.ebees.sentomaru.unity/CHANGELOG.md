@@ -1,9 +1,17 @@
 # Changelog
 
+## 1.0.0-rc.6
+
+Release candidate, prepared on 27 December 2026 and not published; not for external customers. Not proven on a physical device.
+
+- `compat.json`, `package.json` and the Android wrapper dependency point to `1.0.0-rc.6` (carries the Android `#945` `sentomaru-tx-v3` fix).
+
 ## 1.0.0-rc.5
 
 Release candidate, prepared on 23 December 2026 and not published; not for external customers. Not proven on a physical device. The Unity package has never been published, so the 1.0.0-rc.4 section below ships with it.
 
+- Plan 44, F1-6 (additive, nothing published): the facade takes `CollectSignalsSnapshotAsync(virtualized: true)`, which adds
+  `app_virtualized` on Android (`unsupported` on iOS, never "clean"). Nothing on a device.
 - `compat.json`, `package.json` and the Android wrapper dependency point to `1.0.0-rc.5`.
 - The Android module now declares what the shared hybrid core needs for transaction and offline signing (#840): `androidx.biometric` is `compileOnly`, and `collectUnityLibs` no longer copies what appcompat 1.6.1 of Unity 6.3 already resolves.
 - The signed `.tgz` goes to the private S3 bucket (`unity-release.yml`), not to CodeArtifact.

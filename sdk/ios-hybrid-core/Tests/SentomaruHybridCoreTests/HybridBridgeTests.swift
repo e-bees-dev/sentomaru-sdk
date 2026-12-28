@@ -743,15 +743,15 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"))
 
         // Plano 44 + #816: optional `screen` adds screen_capture (UNKNOWN with no marked screen, w220-19) and screen_shared before `session`'s
-        // location_mock and call_active; `deviceThreat` adds the five Android-only ids, last, as `unsupported` (w226-25); a `screen` that is
+        // location_mock and call_active; `deviceThreat` adds the six Android-only ids, last, as `unsupported` (w226-25; sms_app_untrusted since #914); a `screen` that is
         // not a bool is refused.
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": true, "session": true,
                                                          "deviceThreat": ["riskyAccessibilityPackages": ["com.example.tool"]]])
         map = try XCTUnwrap(reply.value as? [String: Any])
         let withScreen = try XCTUnwrap(map["observations"] as? [[String: Any]])
-        XCTAssertEqual(withScreen.count, 15)
-        XCTAssertEqual(withScreen.suffix(5).map { $0["state"] as? String }, Array(repeating: "unsupported", count: 5))
-        XCTAssertEqual(withScreen.dropLast(5).suffix(4).map { $0["capabilityId"] as? String }, ["screen_capture", "screen_shared", "location_mock", "call_active"])
+        XCTAssertEqual(withScreen.count, 16)
+        XCTAssertEqual(withScreen.suffix(6).map { $0["state"] as? String }, Array(repeating: "unsupported", count: 6))
+        XCTAssertEqual(withScreen.dropLast(6).suffix(4).map { $0["capabilityId"] as? String }, ["screen_capture", "screen_shared", "location_mock", "call_active"])
         XCTAssertEqual(withScreen[6]["state"] as? String, "unknown")
         reply = await call(b, "collectSignalsSnapshot", ["rasp": false, "screen": NSNull()])
         XCTAssertEqual(((reply.value as? [String: Any])?["observations"] as? [Any])?.count, 6)
@@ -968,7 +968,7 @@ final class SentomaruHybridBridgeTests: XCTestCase {
         let vector = try XCTUnwrap(json["deviceThreatIos"] as? [String: Any])
         let expected = try XCTUnwrap(vector["observations"] as? [[String: Any]])
         let ids = expected.compactMap { $0["capabilityId"] as? String }
-        XCTAssertEqual(ids.count, 5)
+        XCTAssertEqual(ids.count, 6) // #914 (catalog 1.27.0): sms_app_untrusted
         let b = bridge()
         for request in try XCTUnwrap(vector["requests"] as? [[String: Any]]) {
             let name = request["name"] as? String ?? "?", expect = request["expect"] as? String
@@ -987,6 +987,30 @@ final class SentomaruHybridBridgeTests: XCTestCase {
             // Everything but the clock is the vector's.
             XCTAssertEqual(group.map { $0.filter { $0.key != "observedAt" } as NSDictionary },
                            expected.map { $0.filter { $0.key != "observedAt" } as NSDictionary }, name)
+        }
+    }
+
+    // Plan 44 (F1-6): `virtualizedIos` of the shared vectors. Asked for, `app_virtualized` is `unsupported`; not asked, absent.
+    func testVirtualizedFollowsTheSharedVectors() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent("contracts/sdk/hybrid-bridge-v1-vectors.json")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let vector = try XCTUnwrap(json["virtualizedIos"] as? [String: Any])
+        let expected = try XCTUnwrap(vector["observations"] as? [[String: Any]])
+        let b = bridge()
+        for request in try XCTUnwrap(vector["requests"] as? [[String: Any]]) {
+            let name = request["name"] as? String ?? "?", expect = request["expect"] as? String
+            let reply = await call(b, "collectSignalsSnapshot", try XCTUnwrap(request["args"] as? [String: Any], name))
+            if expect == "InvalidRequest:PARAMS" {
+                XCTAssertEqual(reply, .failure("InvalidRequest:PARAMS"), name)
+                continue
+            }
+            let map = try XCTUnwrap(reply.value as? [String: Any], name)
+            let found = try XCTUnwrap(map["observations"] as? [[String: Any]], name)
+                .filter { $0["capabilityId"] as? String == "app_virtualized" }
+            XCTAssertEqual(found.map { $0.filter { $0.key != "observedAt" } as NSDictionary },
+                           expect == "unsupported" ? expected.map { $0.filter { $0.key != "observedAt" } as NSDictionary } : [], name)
         }
     }
 

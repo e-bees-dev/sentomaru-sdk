@@ -138,10 +138,10 @@ test('collectSignalsSnapshot forwards session, screen and deviceThreat unchanged
   await sdk.collectSignalsSnapshot({ rasp: true, session: true, screen: true, deviceThreat });
   assert.deepEqual(calls[0], {
     method: 'collectSignalsSnapshot',
-    args: { rasp: true, expectedSignerDigests: undefined, session: true, screen: true, deviceThreat, nativeHook: undefined },
+    args: { rasp: true, expectedSignerDigests: undefined, session: true, screen: true, deviceThreat, nativeHook: undefined, virtualized: undefined },
   });
   await sdk.collectSignalsSnapshot();
-  assert.deepEqual(calls[1]!.args, { rasp: undefined, expectedSignerDigests: undefined, session: undefined, screen: undefined, deviceThreat: undefined, nativeHook: undefined });
+  assert.deepEqual(calls[1]!.args, { rasp: undefined, expectedSignerDigests: undefined, session: undefined, screen: undefined, deviceThreat: undefined, nativeHook: undefined, virtualized: undefined });
 });
 
 // w220-19: `nativeHook` (iOS, catalog 1.25.0) is forwarded as given; the facade adds no default.
@@ -149,6 +149,12 @@ test('collectSignalsSnapshot forwards nativeHook unchanged', async () => {
   const { calls, sdk } = fake({ collectedAt: '2026-12-21T00:00:00.000Z', durationMs: 1, observations: [] });
   await sdk.collectSignalsSnapshot({ nativeHook: true });
   assert.equal(calls[0]!.args.nativeHook, true);
+});
+
+test('collectSignalsSnapshot virtualized is forwarded as given', async () => {
+  const { calls, sdk } = fake({ collectedAt: '2026-12-21T00:00:00.000Z', durationMs: 1, observations: [] });
+  await sdk.collectSignalsSnapshot({ virtualized: true });
+  assert.equal(calls[0]!.args.virtualized, true);
 });
 
 // Plano 44: screen marks and the signed malware list, as the native core decodes them (the key crosses as canonical Base64).

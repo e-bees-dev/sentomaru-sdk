@@ -51,7 +51,7 @@ public class ContractTests
         ["summary"] = new Dictionary<string, string> { ["kind"] = "operation_approval", ["action"] = "approve", ["subject"] = "x" },
         ["texts"] = new Dictionary<string, object?> { ["title"] = "T" }, ["permit"] = "{}", ["operationDigest"] = new byte[32],
         ["seals"] = new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["seq"] = 0L } },
-        ["session"] = true, ["screen"] = true, ["nativeHook"] = true, ["deviceThreat"] = new DeviceThreatSignals(new[] { "com.example.tool" }, new[] { "com.example.ime" }),
+        ["session"] = true, ["screen"] = true, ["nativeHook"] = true, ["virtualized"] = true, ["deviceThreat"] = new DeviceThreatSignals(new[] { "com.example.tool" }, new[] { "com.example.ime" }),
     };
 
     // `screen` is a bool for collectSignalsSnapshot and the screen id for markScreen/unmarkScreen (plano 44).
@@ -160,6 +160,9 @@ public class ContractTests
         Assert.Null(fake.Calls[1].Args["session"]);
         Assert.Null(fake.Calls[1].Args["screen"]);
         Assert.Null(fake.Calls[1].Args["deviceThreat"]);
+        Assert.Null(fake.Calls[1].Args["virtualized"]);
+        await sdk.CollectSignalsSnapshotAsync(virtualized: true);
+        Assert.Equal(true, fake.Calls[2].Args["virtualized"]);
         Assert.Throws<ArgumentNullException>(() => new DeviceThreatSignals(null!, Array.Empty<string>()));
     }
 

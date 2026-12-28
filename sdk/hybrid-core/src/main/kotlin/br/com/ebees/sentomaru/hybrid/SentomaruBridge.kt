@@ -463,16 +463,16 @@ class SentomaruBridge(
      * plugin executor like every other call. `collectSignals` above stays the frozen path (six capabilities, no deadline).
      */
     private fun handleCollectSignalsSnapshot(call: BridgeCall, result: BridgeResult) {
+        val flags = snapshotFlags(call) ?: run {
+            replyError(result, "InvalidRequest:PARAMS", "Invalid request", null) // as on iOS
+            return
+        }
         val ctx = context ?: run {
             replyError(result, "NoActivity", "Plugin context is detached", null)
             return
         }
-        val rasp = call.argument<Boolean>("rasp") ?: false
         val raw = call.argument<Any>("expectedSignerDigests")
-        // F-08 parity in the hybrids: optional `session` (absent = false), sent today only by the Flutter layer.
-        val session = call.argument<Boolean>("session") ?: false
-        // Plan 44 (Flutter parity): optional `screen` (absent = false) and `deviceThreat` (absent = not collected).
-        val screen = call.argument<Boolean>("screen") ?: false
+        // Plan 44: optional `deviceThreat` (absent = not collected).
         val deviceThreat = try {
             deviceThreatOptions(call.argument<Any>("deviceThreat"))
         } catch (_: IllegalArgumentException) {
@@ -481,7 +481,7 @@ class SentomaruBridge(
         }
         executor.execute {
             val collector = try {
-                signalsCollector(rasp, expectedSignerDigests(raw), session = session, deviceThreat = deviceThreat, screen = screen)
+                signalsCollector(flags, expectedSignerDigests(raw), deviceThreat)
             } catch (_: IllegalArgumentException) {
                 // D-12e: a signer list the SDK refuses (not a SHA-256) is the app's configuration, never a signal state.
                 replyError(result, PluginConfig.ERROR_CODE, "Invalid expectedSignerDigests", null)
@@ -588,7 +588,26 @@ class SentomaruBridge(
         mainHandler.post { result.error(code, message, details) }
     }
 
+    /** The four `bool` options of `collectSignalsSnapshot`: `rasp`, `session` (F-08), `screen` (plan 44), `virtualized` (F1-6). */
+    internal data class SnapshotFlags(val rasp: Boolean, val session: Boolean, val screen: Boolean, val virtualized: Boolean)
+
     internal companion object {
+        /** Absent or null = false; anything that is not a boolean = null (`InvalidRequest:PARAMS`, as on iOS). */
+        fun snapshotFlags(call: BridgeCall): SnapshotFlags? {
+            val values = listOf("rasp", "session", "screen", "virtualized").map { key ->
+                when (val raw = call.argument<Any>(key)) {
+                    null -> false
+                    is Boolean -> raw
+                    else -> return null
+                }
+            }
+            return SnapshotFlags(values[0], values[1], values[2], values[3])
+        }
+
+        fun signalsCollector(flags: SnapshotFlags, expectedSignerDigests: List<String>?, deviceThreat: DeviceThreatOptions?) =
+            signalsCollector(flags.rasp, expectedSignerDigests, session = flags.session, deviceThreat = deviceThreat,
+                screen = flags.screen, virtualized = flags.virtualized)
+
         /**
          * The message of a bridge error: the stable code, plus ` server-code=<code>` when Sentomaru's own refusal code is known (issue
          * Sentomaru#401) and, before it, ` attestation-reason=<reason>` when the 422 hardware-not-proven body carried one (underscored
@@ -665,8 +684,9 @@ class SentomaruBridge(
             session: Boolean = false,
             deviceThreat: DeviceThreatOptions? = null,
             screen: Boolean = false,
+            virtualized: Boolean = false,
         ): SignalsCollector {
-            if (!rasp && expectedSignerDigests == null && !session && deviceThreat == null && !screen &&
+            if (!rasp && expectedSignerDigests == null && !session && deviceThreat == null && !screen && !virtualized &&
                 env === AndroidPlatformEnvironment
             ) return SignalsCollector()
             val detectors = SignalsCollector.defaultDetectors(env = env) +
@@ -677,7 +697,8 @@ class SentomaruBridge(
                 (deviceThreat?.let {
                     SignalsCollector.deviceThreatDetectors(it.riskyAccessibilityPackages, it.knownInputMethodPackages, env = env)
                 } ?: emptyList()) +
-                (if (screen) SignalsCollector.screenDetectors(env = env) else emptyList())
+                (if (screen) SignalsCollector.screenDetectors(env = env) else emptyList()) +
+                (if (virtualized) SignalsCollector.virtualDetectors() else emptyList())
             // Review R of the D-12e: no deadline without rasp, so opting in to the app integrity signals never turns the
             // six frozen ones into UNKNOWN timeout; the three bound themselves (code_integrity waits at most 15 ms).
             val deadline = when {
@@ -687,6 +708,7 @@ class SentomaruBridge(
             }?.let { if (session) it + SignalsCollector.SESSION_BUDGET_MS else it }
                 ?.let { if (deviceThreat != null) it + SignalsCollector.DEVICE_THREAT_BUDGET_MS else it }
                 ?.let { if (screen) it + SignalsCollector.SCREEN_BUDGET_MS else it }
+                ?.let { if (virtualized) it + SignalsCollector.VIRTUAL_BUDGET_MS else it }
             return SignalsCollector(detectors = detectors, deadlineMs = deadline)
         }
 

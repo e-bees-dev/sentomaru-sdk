@@ -1,9 +1,23 @@
 # Changelog
 
+## 1.0.0-rc.6 (pré-release, preparada em 27/12/2026; não publicada)
+
+Candidata: **não vai a cliente externo**. Sobe com o trem alinhado dos SDKs para `1.0.0-rc.6`.
+
+- **#945 (`sentomaru-tx-v3` em `Sentomaru.Desktop`):** `Profile.cs` passa a aceitar `x-sentomaru-tx-signature` no formato `sentomaru-tx-v3`.
+- Plano 44, F1-6 (aditivo, nada publicado): `CollectSignalsSnapshotAsync(virtualized: true)` acrescenta `app_virtualized` no Android; no iOS o id volta `unsupported`,
+  nunca "limpo". A assinatura anterior continua: o binário compilado contra ela não precisa mudar. Nada em aparelho.
+
 ## 1.0.0-rc.5 (pré-release, preparada em 23/12/2026; não publicada)
 
 Candidata: **não vai a cliente externo**. Os itens abaixo mudaram desde a árvore em `1.0.0-rc.1`: o .NET nunca foi publicado; o que não diz o contrário não foi provado em aparelho físico.
 
+- #914 (só Android, nada publicado; catálogo de sinais 1.27.0): **visibilidade herdada.** O manifesto da biblioteca `signals`
+  do SDK Android, que esta ponte embute, ganha no `<queries>` o intent `SENDTO` com `smsto`. Não é permissão nem
+  `QUERY_ALL_PACKAGES`, mas o manifesto mesclado do seu app herda a visibilidade de todo app que atende esse intent (os apps de
+  SMS e, às vezes, mensageiros), mesmo sem ligar o grupo de ameaça do aparelho. Confira a sua declaração de visibilidade de
+  pacotes ao Google Play antes de atualizar. Quem já pede o grupo de ameaça do aparelho (`deviceThreat`) passa a receber o sinal
+  `sms_app_untrusted` só por atualizar (peso 0, nenhuma regra padrão). Não provado em emulador nem em aparelho.
 - w230 (dono, 22/12/2026, linha 21): `Sentomaru.Hybrid` e `Sentomaru.Hybrid.Maui` passam a `1.0.0-rc.4`, a versão do conjunto assinado; o `check-version` passa a exigir essa igualdade. Os dois nomes estão aprovados só para o feed privado (CodeArtifact, repositório `nuget`). Nada publicado.
 - w221-5 (#833/#840, aditivo, nada publicado; `hybrid-bridge-v1` 1.1.0, só no MAUI): `SentomaruSdk` ganhou os nove métodos de `androidExtensions` (`TxIsEnrolledAsync`, `TxDiscardAsync`, `TxKeyCreateAsync`, `TxKeyCommitAsync`, `TxKeyAbortAsync`, `TxSignAsync`, `TxConfirmAndSignAsync`, `OfflineSealAsync`, `OfflineReconcileBodyAsync`), que o núcleo Android responde (assinatura de transação com tela de confirmação protegida e cadeia de prova offline), com os mesmos códigos fechados `Transaction:<CASO>` e `Offline:<CASO>`. `BridgeEnvelope` devolve `byte[]` também para `txKeyCreate` e `offlineReconcileBody` (`BytesReplies`). `OperationSummary.ToArgument()` e `TransactionSummaryArguments.Payment` montam o `summary`; resumo inválido é `Transaction:INVALID_SUMMARY` antes de sair do app. Geografia: `SentomaruLocationHeader` (`Encode`, `HeaderForAsync`, `MergeOptional`) e `LocationFix`/`LocationSource`, o cabeçalho `x-sentomaru-location` em `optional` do `sign`, sem permissão de localização nesta camada. A nota do `OperationSummary` que dizia "sem `confirmAndSign`" deixa de valer. Teste de host (`dotnet test`: contrato, envelope e transporte falso); nada em aparelho, HML ou produção. O Unity copia as fontes mas não declara nada sobre elas; KMP fora.
 - w220-3a2 (aditivo, nada publicado): `CollectSignalsSnapshotAsync` ganhou `nativeHook` (`bool?`), o argumento novo do `hybrid-bridge-v1` que liga `native_hook_indicated` (catálogo 1.25.0, opt-in, só observa). O iOS coleta; o núcleo Android ignora. A assinatura do plano 44 continua para quem já compilou contra ela. Teste de host.

@@ -19,8 +19,10 @@ internal object MessageRules {
     private const val MAX_HEADER_VALUE = 4096
     private val OPERATION_ID = Regex("""\A[A-Za-z0-9-]{16,64}\z""")
     // v1: version, nonce, signature. v2 (F1): version, nonce, issuedAt (10 decimal digits, Unix seconds), signature.
+    // v3 (plan 44 F4): version, nonce, issuedAt, summaryHash (SHA-256 base64url, 43 chars), signature.
     private val TX_SIGNATURE = Regex("""\Asentomaru-tx-v1\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{86}\z""")
     private val TX_SIGNATURE_V2 = Regex("""\Asentomaru-tx-v2\.[A-Za-z0-9_-]{22}\.[0-9]{10}\.[A-Za-z0-9_-]{86}\z""")
+    private val TX_SIGNATURE_V3 = Regex("""\Asentomaru-tx-v3\.[A-Za-z0-9_-]{22}\.[0-9]{10}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{86}\z""")
     private const val HTTPS = "https://"
     private const val HEX_UPPER = "0123456789ABCDEF"
 
@@ -114,8 +116,9 @@ internal object MessageRules {
                 Profile.SIGNALS_HEADER -> true
                 // J-01f: business operation id, the same on every retry of one operation.
                 Profile.OPERATION_ID_HEADER -> OPERATION_ID.matches(value)
-                // D-25: version, a 16-byte nonce and a 64-byte P1363 signature, all base64url without padding.
-                Profile.TX_SIGNATURE_HEADER -> TX_SIGNATURE.matches(value) || TX_SIGNATURE_V2.matches(value)
+                // D-25 / F4: v1 (nonce + sig), v2 (+ issuedAt), v3 (+ summaryHash), all base64url without padding.
+                Profile.TX_SIGNATURE_HEADER ->
+                    TX_SIGNATURE.matches(value) || TX_SIGNATURE_V2.matches(value) || TX_SIGNATURE_V3.matches(value)
                 // Geo: printable ASCII (checked above); an out-of-range position is for the server to read as not declared.
                 Profile.LOCATION_HEADER -> true
                 else -> false

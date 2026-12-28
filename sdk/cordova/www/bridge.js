@@ -49,7 +49,7 @@ function createSentomaru(native, sdkWrapper) {
     reset: () => call('reset'),
     collectSignals: () => call('collectSignals'),
     collectSignalsSnapshot: (o = {}) => call('collectSignalsSnapshot', {
-      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests, session: o.session, screen: o.screen, deviceThreat: o.deviceThreat, nativeHook: o.nativeHook,
+      rasp: o.rasp, expectedSignerDigests: o.expectedSignerDigests, session: o.session, screen: o.screen, deviceThreat: o.deviceThreat, nativeHook: o.nativeHook, virtualized: o.virtualized,
     }),
     sessionId: () => call('sessionId'),
     renewSession: (expectedSessionId) => call('renewSession', { expectedSessionId }),

@@ -210,7 +210,15 @@ public final class SentomaruKmpBridge: NSObject, @unchecked Sendable {
     /// w220-19 (catalog 1.25.0): the same with `nativeHook` (`native_hook_indicated`; opt-in, observe only, never a verdict).
     @objc public func collectSignalsSnapshot(rasp: Bool, expectedSignerDigests: [String]?, session: Bool, screen: Bool, nativeHook: Bool,
                                              completion: @escaping @Sendable (SentomaruKmpSnapshot?, NSError?) -> Void) {
+        collectSignalsSnapshot(rasp: rasp, expectedSignerDigests: expectedSignerDigests, session: session, screen: screen,
+                               nativeHook: nativeHook, virtualized: false, completion: completion)
+    }
+
+    /// Plan 44 (F1-6): the same with `virtualized`; iOS answers `app_virtualized` as `unsupported`.
+    @objc public func collectSignalsSnapshot(rasp: Bool, expectedSignerDigests: [String]?, session: Bool, screen: Bool, nativeHook: Bool,
+                                             virtualized: Bool, completion: @escaping @Sendable (SentomaruKmpSnapshot?, NSError?) -> Void) {
         var args: [String: Any] = ["rasp": rasp, "session": session, "screen": screen]
+        if virtualized { args["virtualized"] = true }
         if nativeHook { args["nativeHook"] = true }
         if let expectedSignerDigests { args["expectedSignerDigests"] = expectedSignerDigests }
         call("collectSignalsSnapshot", args) { reply in

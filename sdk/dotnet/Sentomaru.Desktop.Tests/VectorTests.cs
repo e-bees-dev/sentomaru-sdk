@@ -70,4 +70,39 @@ public sealed class VectorTests
         var signature = Convert.FromBase64String(value["sig1=:".Length..^1]);
         Assert.True(key.VerifyData(signed.SignatureBase, signature, HashAlgorithmName.SHA256));
     }
+
+    [Fact]
+    public void Tx_signature_v3_is_accepted_and_malformed_v3_is_refused()
+    {
+        var baseHeaders = new Dictionary<string, string>
+        {
+            ["content-type"] = "application/json",
+            ["x-sentomaru-profile"] = P0Profile.Tag,
+            ["x-sentomaru-org"] = "ebees",
+            ["x-sentomaru-app"] = "demo",
+            ["x-sentomaru-environment"] = "hml",
+            ["x-sentomaru-session"] = "00000000-0000-4000-8000-000000000001",
+            ["x-sentomaru-operation"] = "pix_key_change",
+            ["x-sentomaru-operation-id"] = "op-0123456789abcdef",
+        };
+        var goodV3 = $"sentomaru-tx-v3.{new string('A', 22)}.1793000000.{new string('C', 43)}.{new string('B', 86)}";
+        var withV3 = new Dictionary<string, string>(baseHeaders) { ["x-sentomaru-tx-signature"] = goodV3 };
+        var signed = P0Profile.Sign("POST", "https://api.example.invalid/pix", withV3, "{}"u8.ToArray(),
+            1793000000, 1793000060, "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", _ => new byte[64]);
+        Assert.Contains($"\"x-sentomaru-tx-signature\": {goodV3}\n", Encoding.ASCII.GetString(signed.SignatureBase));
+
+        foreach (var bad in new[]
+        {
+            $"sentomaru-tx-v3.{new string('A', 22)}.1793000000.{new string('B', 86)}",
+            $"sentomaru-tx-v3.{new string('A', 22)}.1793000000.{new string('C', 42)}.{new string('B', 86)}",
+            $"sentomaru-tx-v3.{new string('A', 22)}.1793000000.{new string('C', 44)}.{new string('B', 86)}",
+            $"sentomaru-tx-v4.{new string('A', 22)}.1793000000.{new string('C', 43)}.{new string('B', 86)}",
+        })
+        {
+            var invalid = new Dictionary<string, string>(baseHeaders) { ["x-sentomaru-tx-signature"] = bad };
+            var error = Assert.Throws<SentomaruException>(() => P0Profile.Sign("POST", "https://api.example.invalid/pix", invalid,
+                "{}"u8.ToArray(), 1793000000, 1793000060, "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", _ => new byte[64]));
+            Assert.Equal("InvalidRequest:HEADER_VALUE", error.Code);
+        }
+    }
 }

@@ -54,7 +54,7 @@ final class ReplyShapingTests: XCTestCase {
 
     func testDeviceThreatFollowsTheSharedVectors() async throws {
         let (ids, requests) = try deviceThreatVector()
-        XCTAssertEqual(ids.count, 5)
+        XCTAssertEqual(ids.count, 6) // #914 (catalog 1.27.0): sms_app_untrusted
         let bridge = SentomaruHybridBridge()
         for request in requests {
             let name = request["name"] as? String ?? "?", expect = try XCTUnwrap(request["expect"] as? String, name)

@@ -9,6 +9,9 @@ import { loadConfig, makeFiles, makeHttp } from './lab-adapters.ts';
 
 const CONFIG = JSON.parse(readFileSync(new URL('./lab-config.example.json', import.meta.url), 'utf8'));
 
+// A versao vem do contrato: um aumento do catalogo nao pede edicao aqui.
+const CATALOG_VERSION = JSON.parse(readFileSync(new URL('../../../contracts/sdk/signals-catalog-v1.json', import.meta.url), 'utf8')).version;
+
 // Valores que NUNCA podem aparecer no log (o fake os devolve de proposito).
 const SECRETS = {
   sessionId: 'sess-0123456789abcdef0123456789abcdef',
@@ -407,7 +410,7 @@ test('o laboratorio nao monta o cabecalho: o facade monta e o valor vai em optio
   await core.createLab({ sdk: t.sdk, http: fakeHttp().http, config: CONFIG, sink: () => {} }).press('policy');
   const withSignals = t.calls.filter((c) => c.name === 'sign' && c.arg.optional && c.arg.optional['x-sentomaru-signals']);
   assert.ok(withSignals.length > 0);
-  for (const c of withSignals) assert.match(c.arg.optional['x-sentomaru-signals'], /^\{"catalogVersion":"1\.26\.0","collectedAt":"/);
+  for (const c of withSignals) assert.ok(c.arg.optional['x-sentomaru-signals'].startsWith(`{"catalogVersion":"${CATALOG_VERSION}","collectedAt":"`));
   const bare = fakeSdk();
   delete bare.sdk.signalsHeader;
   const lines = [];
@@ -670,7 +673,7 @@ test('iOS do plugin: package.json aponta ios-bridge, o podspec tem o nome que o 
   }
 });
 
-// -------- versao: o lab anda junto com os plugins (1.0.0-rc.5) ------------------------------------------------------------------------
+// -------- versao: o lab anda junto com os plugins (1.0.0-rc.6) ------------------------------------------------------------------------
 test('os labs e os plugins hibridos tem a mesma versao; o que so aceita numero usa a base sem o sufixo rc', () => {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const version = JSON.parse(read('../package.json')).version;

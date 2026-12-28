@@ -7,6 +7,7 @@ declare module 'rxjs' {
   export interface Observer<T> { next: (value: T) => void; error: (err: unknown) => void; complete: () => void }
   export interface OperatorFunction<T, R> { (source: Observable<T>): Observable<R> }
   export class Observable<T> {
+    constructor(subscribe?: (subscriber: Observer<T>) => (() => void) | void);
     subscribe(observer?: Partial<Observer<T>> | ((value: T) => void)): Subscription;
     pipe(): Observable<T>;
     pipe<A>(op1: OperatorFunction<T, A>): Observable<A>;

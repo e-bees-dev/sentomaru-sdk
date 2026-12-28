@@ -1,7 +1,20 @@
-## 1.0.0-rc.5 (pré-release, preparada em 23/12/2026; não publicada)
+## 1.0.0-rc.6 (pré-release, preparada em 27/12/2026; não publicada)
+
+Candidata: **não vai a cliente externo**. Sobe com o trem alinhado dos SDKs para `1.0.0-rc.6` (inclui fix `#945` de `sentomaru-tx-v3` no SDK Android, `app_virtualized` e toque injetado/automação em `SentomaruBehaviorMonitor.report()`).
+
+- Plano 44 F1-6 e F3-6 (aditivo, nada publicado): `collectSignalsSnapshot(virtualized: true)` acrescenta `app_virtualized`
+  (Android; `unsupported` no iOS). `SentomaruBehaviorMonitor.report()` devolve a cadência e o que o `BehaviorMonitor` do
+  Android viu de toque injetado e automação de acessibilidade (`seen`, `notSeen` ou `unavailable`; no iOS, sempre
+  `unavailable`; `notSeen` não prova aparelho limpo). No Android, `behaviorMarks` chama o `report()` nativo: encerra a
+  operação aberta por `beginOperation()` e descarta o `humanTouchAbsent`. Quem implementa `SentomaruFlutterPlatform` acrescenta o parâmetro
+  `virtualized`. Nada em aparelho.
+- #914 (só Android; catálogo de sinais 1.27.0): **visibilidade herdada.** O manifesto da biblioteca `signals`
+  do SDK Android, que esta ponte embute, ganha no `<queries>` o intent `SENDTO` com `smsto`. Confira a sua declaração de visibilidade de
+  pacotes ao Google Play antes de atualizar. `sms_app_untrusted` provado em emulador (`rasp-emulator.yml`, corrida `52083210428`, 27/12/2026).
+
+## 1.0.0-rc.5 (pré-release, 23/12/2026)
 
 Candidata: **não vai a cliente externo**. Os itens abaixo mudaram desde a `1.0.0-rc.4` publicada (20/12/2026); o que não diz o contrário não foi provado em aparelho físico.
-
 - w228 (só Android, nada publicado, versão sem mudança): `refreshMalwareList` num app inicializado com o ambiente `prd` passa a usar os pinos embutidos de `prod`. Antes respondia `configuration` e o `known_malware` nunca tinha lista. Uma tentativa gravada no futuro (relógio adiantado) não trava mais a busca. A mudança está no `MalwareListRefresh` do SDK Android.
 - w226-25 (iOS): `deviceThreat` que não é mapa é `ConfigurationError`, como no Android; mesmo vetor das pontes iOS. Nada publicado.
 - w225-3 (iOS): o manifesto de privacidade do pod declara `UserDefaults` (`CA92.1`), a única API de motivo obrigatório que o SDK usa; `reattest` respeita o `Retry-After` do servidor sem nova requisição. Nada publicado.

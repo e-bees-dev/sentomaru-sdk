@@ -60,7 +60,7 @@ public struct SignalsSnapshot: Sendable, Equatable {
     /// `native_hook_indicated`, and took it off `synthetic_input` (no iOS detector: outside a jailbreak no other app injects
     /// touches on iOS); 1.26.0 (w221-6): `native_hook_indicated` gains `objc_swizzle` and reads the import tables for
     /// `symbol_rebound`; `screen_capture` gains scope `ALL` (`captures_other`) on iOS.
-    public static let catalogVersion = "1.26.0"
+    public static let catalogVersion = "1.28.0"
     /// The server refuses the whole forwarded message for a longer header value (`message-format`).
     public static let maxHeaderLength = 4096
 

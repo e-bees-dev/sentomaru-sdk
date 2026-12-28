@@ -57,6 +57,7 @@ internal fun signalsCollector(
     session: Boolean = false,
     deviceThreat: DeviceThreatSignals? = null,
     screen: Boolean = false,
+    virtualized: Boolean = false,
 ): SignalsCollector {
     // Plano 44: then session, the app's threat lists and screen, in the bridge's order, each with its budget when there is a deadline.
     val detectors = SignalsCollector.defaultDetectors() +
@@ -64,7 +65,8 @@ internal fun signalsCollector(
         (expectedSignerDigests?.let { SignalsCollector.appIntegrityDetectors(it) } ?: emptyList()) +
         (if (session) SignalsCollector.sessionDetectors() else emptyList()) +
         (deviceThreat?.let { SignalsCollector.deviceThreatDetectors(it.riskyAccessibilityPackages, it.knownInputMethodPackages) } ?: emptyList()) +
-        (if (screen) SignalsCollector.screenDetectors() else emptyList())
+        (if (screen) SignalsCollector.screenDetectors() else emptyList()) +
+        (if (virtualized) SignalsCollector.virtualDetectors() else emptyList())
     val deadline = when {
         !rasp -> null
         expectedSignerDigests != null -> SignalsCollector.RASP_DEADLINE_MS + SignalsCollector.APP_INTEGRITY_BUDGET_MS
@@ -72,10 +74,11 @@ internal fun signalsCollector(
     }?.let { if (session) it + SignalsCollector.SESSION_BUDGET_MS else it }
         ?.let { if (deviceThreat != null) it + SignalsCollector.DEVICE_THREAT_BUDGET_MS else it }
         ?.let { if (screen) it + SignalsCollector.SCREEN_BUDGET_MS else it }
+        ?.let { if (virtualized) it + SignalsCollector.VIRTUAL_BUDGET_MS else it }
     return SignalsCollector(detectors = detectors, deadlineMs = deadline)
 }
 
-private fun SnapshotOptions.collector() = signalsCollector(rasp, expectedSignerDigests, session, deviceThreat, screen)
+internal fun SnapshotOptions.collector() = signalsCollector(rasp, expectedSignerDigests, session, deviceThreat, screen, virtualized)
 
 internal fun SentomaruConfig.toNative() = try {
     NativeConfig(organization, app, environment, allowedHosts, enrollmentUrl, Duration.ofDays(rotationGracePeriodDays.toLong()),

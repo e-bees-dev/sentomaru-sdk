@@ -52,7 +52,7 @@ final class SignalsTests: XCTestCase {
             "debug_attached": .notDetected, "emulator_detected": .notDetected, "root_indicated": .notDetected,
             "app_signing_digest": .unsupported, "installer_source": .unknown, "os_version": .detected,
         ])
-        XCTAssertEqual(snapshot.catalogVersion, "1.26.0")
+        XCTAssertEqual(snapshot.catalogVersion, "1.28.0")
         XCTAssertTrue(snapshot.observations.allSatisfy { $0.version == "1.0.0" && $0.source == "client_observed" })
         XCTAssertEqual(try observation(snapshot, "debug_attached").detail, ["debugger_connected": "false"])
         XCTAssertEqual(try observation(snapshot, "emulator_detected").detail, ["matched_indicators": "none"])

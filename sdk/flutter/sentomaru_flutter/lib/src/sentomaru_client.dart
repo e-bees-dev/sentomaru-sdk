@@ -209,8 +209,9 @@ class SentomaruClient {
   /// w220-19 (catalog 1.25.0, iOS): [screen] returns a measured `screen_capture` once [markScreen] marked a screen (the count
   /// is the screenshots taken with a marked screen in front); [nativeHook] adds `native_hook_indicated` (`inline_trampoline`,
   /// `symbol_rebound`), opt-in, observe only, evadable, never a verdict. Ignored on Android (the plugin does not collect it there yet).
-  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat, bool nativeHook = false}) async {
-    return _platform.collectSignalsSnapshot(rasp: rasp, appIntegrity: appIntegrity, screen: screen, session: session, deviceThreat: deviceThreat, nativeHook: nativeHook);
+  /// [virtualized] adds `app_virtualized` (Android; `unsupported` on iOS).
+  Future<SignalsSnapshot> collectSignalsSnapshot({bool rasp = false, AppIntegritySignals? appIntegrity, bool screen = false, bool session = false, DeviceThreatSignals? deviceThreat, bool nativeHook = false, bool virtualized = false}) async {
+    return _platform.collectSignalsSnapshot(rasp: rasp, appIntegrity: appIntegrity, screen: screen, session: session, deviceThreat: deviceThreat, nativeHook: nativeHook, virtualized: virtualized);
   }
 
   /// Plan 44 / #710 (Android and iOS): marks the screen [screen] (`[a-z_]{1,32}`, e.g. `checkout`) while its route is

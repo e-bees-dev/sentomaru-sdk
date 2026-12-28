@@ -14,5 +14,13 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- #914 (sms_app_untrusted, catalog 1.27.0): apps that can be the default SMS app must handle SENDTO smsto, so
+             this entry makes the default SMS app visible even when it hides its launcher icon (a banking trojan
+             usually does). Not a permission and not QUERY_ALL_PACKAGES, but the host app inherits the visibility:
+             known_malware also compares these apps. Coordinator decision, 23/12/2026. -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
     </queries>
 </manifest>

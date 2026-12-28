@@ -36,6 +36,17 @@ void main() {
     expect(calls[1].arguments['screen'], isTrue);
   });
 
+  test('plan 44: virtualized goes to Android and iOS through the client, and only when asked', () async {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      debugDefaultTargetPlatformOverride = platform;
+      calls.clear();
+      await SentomaruClient().collectSignalsSnapshot();
+      await SentomaruClient().collectSignalsSnapshot(virtualized: true);
+      expect(calls[0].arguments.containsKey('virtualized'), isFalse, reason: '$platform');
+      expect(calls[1].arguments['virtualized'], isTrue, reason: '$platform');
+    }
+  });
+
   test('w220-19: nativeHook goes to iOS only when asked, and never to Android', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     await MethodChannelSentomaruFlutter().collectSignalsSnapshot();

@@ -37,7 +37,7 @@ class SignalsCatalogTest {
         assertEquals(rasp, SignalsCatalog.RASP_CAPABILITY_IDS)
         val appIntegrity = listOf("app_signer_mismatch", "installer_class", "code_integrity")
         assertEquals(appIntegrity, SignalsCatalog.APP_INTEGRITY_CAPABILITY_IDS)
-        val deviceThreat = listOf("a11y_risk", "overlay", "ime_untrusted", "synthetic_input", "known_malware")
+        val deviceThreat = listOf("a11y_risk", "overlay", "ime_untrusted", "synthetic_input", "known_malware", "sms_app_untrusted")
         assertEquals(deviceThreat, SignalsCatalog.DEVICE_THREAT_CAPABILITY_IDS)
         val screen = listOf("screen_capture", "screen_shared")
         assertEquals(screen, SignalsCatalog.SCREEN_CAPABILITY_IDS)
@@ -54,8 +54,8 @@ class SignalsCatalogTest {
         val nativeHook = listOf("native_hook_indicated")
         assertEquals(nativeHook, SignalsCatalog.NATIVE_HOOK_CAPABILITY_IDS)
         assertEquals(frozen + rasp + appIntegrity + deviceThreat + screen + session + instrumentation + injection + boot + virtual + nativeHook, SignalsCatalog.CAPABILITIES.map { it.capabilityId })
-        assertEquals(29, SignalsCatalog.CAPABILITIES.size)
-        assertEquals("1.26.0", SignalsCatalog.VERSION)
+        assertEquals(30, SignalsCatalog.CAPABILITIES.size)
+        assertEquals("1.28.0", SignalsCatalog.VERSION)
     }
 
     @Test

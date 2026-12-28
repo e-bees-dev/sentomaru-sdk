@@ -20,7 +20,7 @@ class SignalCapability {
 /// `signals_snapshot_test.dart` compares it with the JSON, so a catalog change fails `flutter test` until this follows.
 abstract final class SentomaruSignalsCatalog {
   /// Catalog `version`; sent as the snapshot `catalogVersion`.
-  static const version = '1.26.0';
+  static const version = '1.28.0';
 
   static const capabilities = <SignalCapability>[
     SignalCapability('debug_attached', '1.0.0', 'client_observed'),
@@ -38,6 +38,8 @@ abstract final class SentomaruSignalsCatalog {
     SignalCapability('emulator_indicated', '1.0.0', 'client_observed'),
     SignalCapability('hook_framework_java', '1.0.0', 'client_observed'),
     SignalCapability('app_identity_mismatch', '1.0.0', 'server_verified'),
+    SignalCapability('app_access_risk', '1.0.0', 'server_verified'),
+    SignalCapability('play_protect_risk', '1.0.0', 'server_verified'),
     SignalCapability('app_signer_mismatch', '1.0.0', 'client_observed'),
     SignalCapability('installer_class', '1.0.0', 'client_observed'),
     SignalCapability('code_integrity', '1.0.0', 'client_observed'),
@@ -46,6 +48,7 @@ abstract final class SentomaruSignalsCatalog {
     SignalCapability('ime_untrusted', '1.0.0', 'client_observed'),
     SignalCapability('synthetic_input', '1.1.0', 'client_observed'),
     SignalCapability('known_malware', '1.0.0', 'client_observed'),
+    SignalCapability('sms_app_untrusted', '1.0.0', 'client_observed'),
     SignalCapability('screen_capture', '1.1.0', 'client_observed'),
     SignalCapability('screen_shared', '1.0.0', 'client_observed'),
     SignalCapability('location_mock', '1.0.0', 'client_observed'),
@@ -76,10 +79,13 @@ abstract final class SentomaruSignalsCatalog {
   /// plugin 0.13.0; Android `SignalsCollector.appIntegrityDetectors`).
   static const appIntegrityCapabilityIds = <String>['app_signer_mismatch', 'installer_class', 'code_integrity'];
 
-  /// The D-24 consultive capabilities (catalog 1.8.0; `known_malware` in 1.9.0): collected by the Android SDK by opt-in
+  /// The D-24 consultive capabilities (catalog 1.8.0; `known_malware` in 1.9.0; `sms_app_untrusted` in 1.27.0, #914):
+  /// collected by the Android SDK by opt-in
   /// (`SignalsCollector.deviceThreatDetectors`); the plugin collects them on Android with
   /// `collectSignalsSnapshot(deviceThreat: …)` (plan 44).
-  static const deviceThreatCapabilityIds = <String>['a11y_risk', 'overlay', 'ime_untrusted', 'synthetic_input', 'known_malware'];
+  static const deviceThreatCapabilityIds = <String>[
+    'a11y_risk', 'overlay', 'ime_untrusted', 'synthetic_input', 'known_malware', 'sms_app_untrusted',
+  ];
 
   /// The D-20 consultive screen capabilities (catalog 1.10.0): collected by the Android SDK by opt-in
   /// (`SignalsCollector.screenDetectors`); the plugin collects them with `collectSignalsSnapshot(screen: true)` (Android
@@ -182,7 +188,8 @@ class AppIntegritySignals {
 
 /// Plan 44 (Flutter parity): opt-in for the D-24 device threat capabilities of the catalog in
 /// `SentomaruClient.collectSignalsSnapshot(deviceThreat: …)`, Android only: `a11y_risk`, `overlay`, `ime_untrusted`,
-/// `synthetic_input` and `known_malware`. Client-observed, evadable and consultive: evidence for the server, never a
+/// `synthetic_input`, `known_malware` and `sms_app_untrusted` (the default SMS app, reduced to a fixed result; 1.27.0).
+/// Client-observed, evadable and consultive: evidence for the server, never a
 /// decision in the app.
 ///
 /// [riskyAccessibilityPackages] is the app's own list of accessibility services it treats as risky (empty: every enabled

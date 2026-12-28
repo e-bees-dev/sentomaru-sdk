@@ -11,5 +11,5 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": false
   },
-  "files": ["framework-shapes.d.ts", "consumer.ts"]
+  "files": ["framework-shapes.d.ts", "consumer.ts", "shield.ts"]
 }

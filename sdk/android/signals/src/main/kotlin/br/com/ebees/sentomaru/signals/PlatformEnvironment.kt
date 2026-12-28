@@ -115,7 +115,36 @@ interface PlatformEnvironment {
 
     /** F-08: `AudioManager.getMode()`; throws when the service is unavailable. */
     fun audioMode(context: Context): Int = throw UnsupportedOperationException("not provided")
+
+    // #914 (opt-in device threat group). Same rule: each call answers or throws, and the defaults throw. The package
+    // name returned here never leaves the detector.
+
+    /**
+     * #914: the device can send and receive SMS. False only when it declares neither `FEATURE_TELEPHONY_MESSAGING` (API 33)
+     * nor `FEATURE_TELEPHONY`: an updated device whose vendor partition predates the new flag still has SMS (review M3).
+     */
+    fun hasTelephonyMessaging(context: Context): Boolean = throw UnsupportedOperationException("not provided")
+
+    /**
+     * #914: package of the default SMS app (`Telephony.Sms.getDefaultSmsPackage`, no permission); null = none visible to this
+     * app: none set, a holder not visible to the app, a profile without the SMS role, or a holder missing a required component.
+     */
+    fun defaultSmsPackage(context: Context): String? = throw UnsupportedOperationException("not provided")
+
+    /**
+     * #914: what the detector may know of [packageName]: system app or not, and the installing package (null when the
+     * platform has none or below API 30, where `InstallSourceInfo` does not exist). null = not installed or not visible
+     * to this app (the SDK manifest `<queries>` lists launcher apps and apps that can be the default SMS app).
+     */
+    fun packageFacts(context: Context, packageName: String): PackageFacts? = throw UnsupportedOperationException("not provided")
 }
+
+/**
+ * #914: one installed package, as much as the SMS-app detector may know of it. [system] = `FLAG_SYSTEM` or
+ * `FLAG_UPDATED_SYSTEM_APP`; [installer] = `installingPackageName`, reduced by the detector to a fixed class;
+ * [installerKnown] = the platform answered the install source (false below API 30 or when the lookup failed).
+ */
+data class PackageFacts(val system: Boolean, val installer: String?, val installerKnown: Boolean)
 
 /**
  * F-07: what the last known location says about its own origin, nothing else. [permission] = the app already holds a
@@ -376,4 +405,38 @@ object AndroidPlatformEnvironment : PlatformEnvironment {
     override fun audioMode(context: Context): Int =
         (context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager)?.mode
             ?: throw IllegalStateException("audio service unavailable")
+
+    override fun hasTelephonyMessaging(context: Context): Boolean {
+        val pm = context.packageManager
+        return smsCapable(Build.VERSION.SDK_INT) { pm.hasSystemFeature(it) }
+    }
+
+    /**
+     * #914 review M3: `FEATURE_TELEPHONY_MESSAGING` is declared by the vendor partition, and AOSP only requires it from a vendor
+     * partition of Android 15 on, so a device updated to 13+ may lack it and still send SMS. "No SMS" needs both flags absent.
+     */
+    internal fun smsCapable(sdkInt: Int, hasFeature: (String) -> Boolean): Boolean =
+        (sdkInt >= 33 && hasFeature(PackageManager.FEATURE_TELEPHONY_MESSAGING)) || hasFeature(PackageManager.FEATURE_TELEPHONY)
+
+    override fun defaultSmsPackage(context: Context): String? =
+        android.provider.Telephony.Sms.getDefaultSmsPackage(context)?.takeIf { it.isNotEmpty() }
+
+    @Suppress("DEPRECATION") // getApplicationInfo(String, Int): the ApplicationInfoFlags overload is API 33+
+    override fun packageFacts(context: Context, packageName: String): PackageFacts? {
+        val pm = context.packageManager
+        val info = try {
+            if (Build.VERSION.SDK_INT >= 33) pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0L))
+            else pm.getApplicationInfo(packageName, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return null
+        }
+        val system = (info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return PackageFacts(system, null, installerKnown = false)
+        return try {
+            PackageFacts(system, pm.getInstallSourceInfo(packageName).installingPackageName, installerKnown = true)
+        } catch (e: Exception) {
+            if (e is InterruptedException) Thread.currentThread().interrupt()
+            PackageFacts(system, null, installerKnown = false)
+        }
+    }
 }

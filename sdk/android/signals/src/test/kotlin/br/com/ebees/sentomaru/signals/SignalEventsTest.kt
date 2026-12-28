@@ -84,7 +84,7 @@ class SignalEventsTest {
         assertEquals(
             listOf("debugger", "debuggable_build", "developer_options", "root_artifacts", "emulator", "hook_framework_java",
                 "app_signer", "code_integrity", "installer_class", "accessibility_risk", "overlay", "ime_untrusted",
-                "synthetic_input", "known_malware", "screen_capture", "screen_shared", "location_mock", "call_active", "native_instrumentation", "native_injection", "boot_integrity", "app_virtualized", "native_hook").sorted(),
+                "synthetic_input", "known_malware", "sms_app_untrusted", "screen_capture", "screen_shared", "location_mock", "call_active", "native_instrumentation", "native_injection", "boot_integrity", "app_virtualized", "native_hook").sorted(),
             SignalsCatalog.EVENT_TYPES.values.sorted(),
         )
         // Every allowed code is a fixed lowercase identifier (never free text).

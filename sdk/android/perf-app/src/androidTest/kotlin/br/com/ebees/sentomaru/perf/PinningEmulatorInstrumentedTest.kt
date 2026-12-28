@@ -8,6 +8,7 @@ import android.net.http.UrlRequest
 import android.net.http.UrlResponseInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -19,6 +20,8 @@ import br.com.ebees.sentomaru.hybrid.SentomaruNetworkPins
 import br.com.ebees.sentomaru.hybrid.SentomaruWebViewPinning
 import br.com.ebees.sentomaru.hybrid.SentomaruWebViewPins
 import br.com.ebees.sentomaru.sdk.transport.SentomaruCronetPins
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.time.LocalDate
@@ -66,6 +69,7 @@ class PinningEmulatorInstrumentedTest {
     @Before
     fun start() {
         assertNotNull("-e w228_pin: the SPKI pin of the MITM leaf (run_pinning_emulator.py gives it)", rightPin)
+        awaitDns()
         activity = instrumentation.startActivitySync(Intent(instrumentation.targetContext, BaselineActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
@@ -119,20 +123,39 @@ class PinningEmulatorInstrumentedTest {
     @Test
     fun webViewRightPinLoads() {
         val (text, refused) = webViewLoad(networkPins(rightPin!!, WRONG_B), url("webview-ok"))
-        report("webview-ok", if (text.contains("local ok") && refused == null) "PASS" else "FAIL", "loaded=${text.contains("local ok")} refused=$refused")
+        report("webview-ok", if (text.contains("local ok") && refused == null) "PASS" else "FAIL", "loaded=${text.contains("local ok")} read=${text != "null"} refused=$refused")
         assertNull("refused with the right pin: $refused", refused)
+        assertTrue("the page's text was not read (the script did not run)", text != "null")
         assertTrue("the page did not show the MITM answer", text.contains("local ok"))
     }
 
     @Test
     fun webViewWrongPinIsRefused() {
         val (text, refused) = webViewLoad(networkPins(WRONG_A, WRONG_B), url("webview-bad"))
-        report("webview-bad", if (refused == "pin_mismatch" && !text.contains("local ok")) "REFUSED" else "FAIL", "loaded=${text.contains("local ok")} refused=$refused")
+        report("webview-bad", if (refused == "pin_mismatch" && !text.contains("local ok")) "REFUSED" else "FAIL", "loaded=${text.contains("local ok")} read=${text != "null"} refused=$refused")
         assertEquals("pin_mismatch", refused)
         assertTrue("the page showed the answer with a wrong pin", !text.contains("local ok"))
     }
 
     // ---- helpers
+
+    /**
+     * On 25/12/2026 (run 51758928487) the first HttpEngine request got ERR_NAME_NOT_RESOLVED and the next one resolved. The
+     * hypothesis, not proven, is that the DNS of a freshly wiped AVD lags behind sys.boot_completed. The resolution is no part
+     * of the pin proof. The wait stays well under the runner's limit for one case (60 s, which also covers the 30 s request).
+     */
+    private fun awaitDns() {
+        val end = SystemClock.uptimeMillis() + 20_000
+        while (true) {
+            try {
+                InetAddress.getByName(host)
+                return
+            } catch (e: UnknownHostException) {
+                if (SystemClock.uptimeMillis() > end) throw AssertionError("the AVD did not resolve the lab host in 20 s", e)
+                SystemClock.sleep(1000)
+            }
+        }
+    }
 
     private fun url(case: String) = "https://$host/d07e/$run/$case"
 
@@ -206,13 +229,15 @@ class PinningEmulatorInstrumentedTest {
         var view: WebView? = null
         instrumentation.runOnMainSync {
             val web = WebView(activity)
+            // Off by default in a WebView, and evaluateJavascript then answers null without running: the page's text could never be read.
+            web.settings.javaScriptEnabled = true
             web.webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? =
                     if (request.isForMainFrame) pinning.shouldInterceptRequest(request) else WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), null)
 
                 override fun onPageFinished(v: WebView, finishedUrl: String) {
                     v.evaluateJavascript("document.body ? document.body.innerText : ''") { value ->
-                        text.set(value ?: ""); done.countDown()
+                        text.set(value ?: "null"); done.countDown()
                     }
                 }
             }

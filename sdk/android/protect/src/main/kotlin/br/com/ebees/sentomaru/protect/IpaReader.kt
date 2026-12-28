@@ -66,6 +66,8 @@ data class ProvisioningFacts(
 object IpaReader {
     private const val MAX_PLIST_BYTES = 8 * 1024 * 1024
     private const val MAX_PROFILE_BYTES = 1024 * 1024
+    private const val MAX_PLIST_VISITS = 1_000_000
+    private const val MAX_PLIST_TEXT = 32L * 1024 * 1024
 
     private class Layout(val kind: String, val appPattern: Regex, val prefix: String)
     private val IPA = Layout("ipa", Regex("""\APayload/([^/]+\.app)/"""), "Payload/")
@@ -245,6 +247,9 @@ object IpaReader {
         private val count: Long
         private val top: Long
         private val table: Long
+        /** An object may be referenced many times: a small file can expand without bound, so what is built has a budget. */
+        private var visits = 0
+        private var textBytes = 0L
 
         init {
             if (b.size < 40) throw ProtectException(ErrorCode.INPUT_FORMAT, "truncated binary plist")
@@ -270,6 +275,7 @@ object IpaReader {
         private fun obj(index: Long, depth: Int): Any? {
             if (depth > 32) throw ProtectException(ErrorCode.INPUT_FORMAT, "plist nesting above 32")
             if (index !in 0 until count) throw ProtectException(ErrorCode.INPUT_FORMAT, "malformed binary plist")
+            if (++visits > MAX_PLIST_VISITS) throw ProtectException(ErrorCode.INPUT_FORMAT, "binary plist expands too much")
             var p = uint(table + index * offsetSize, offsetSize)
             val marker = uint(p, 1).toInt()
             p += 1
@@ -287,8 +293,8 @@ object IpaReader {
             return when (kind) {
                 0x0 -> when (marker) { 0x08 -> false; 0x09 -> true; else -> null }
                 0x1 -> uint(p, 1 shl (marker and 0xF))
-                0x5 -> { val len = length(); checkRange(p, len); String(b, p.toInt(), len.toInt(), Charsets.US_ASCII) }
-                0x6 -> { val len = length(); checkRange(p, len * 2); String(b, p.toInt(), (len * 2).toInt(), Charsets.UTF_16BE) }
+                0x5 -> { val len = length(); checkRange(p, len); charge(len); String(b, p.toInt(), len.toInt(), Charsets.US_ASCII) }
+                0x6 -> { val len = length(); checkRange(p, len * 2); charge(len * 2); String(b, p.toInt(), (len * 2).toInt(), Charsets.UTF_16BE) }
                 0xA -> { val len = length(); checkRange(p, len * refSize); (0 until len).map { obj(uint(p + it * refSize, refSize), depth + 1) } }
                 0xD -> {
                     val len = length()
@@ -300,6 +306,11 @@ object IpaReader {
                 }
                 else -> null
             }
+        }
+
+        private fun charge(bytes: Long) {
+            textBytes += bytes
+            if (textBytes > MAX_PLIST_TEXT) throw ProtectException(ErrorCode.INPUT_FORMAT, "binary plist expands too much")
         }
 
         private fun checkRange(at: Long, len: Long) {

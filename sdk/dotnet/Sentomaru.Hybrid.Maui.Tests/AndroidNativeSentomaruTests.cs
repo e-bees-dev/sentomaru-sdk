@@ -47,7 +47,7 @@ public class AndroidNativeSentomaruTests
         ["body"] = new byte[] { 1, 2, 3 }, ["optional"] = new Dictionary<string, string> { ["a"] = "b" }, ["rasp"] = true,
         ["expectedSignerDigests"] = new List<string> { new string('a', 64) }, ["allowPlainFallback"] = false, ["plainStringsKey"] = "k", ["key"] = "asset", ["expectedSessionId"] = "sess-1",
         ["secure"] = false, ["json"] = "{}", ["publicKey"] = new byte[] { 0, 255, 16 },
-        ["session"] = true, ["screen"] = true, ["nativeHook"] = true,
+        ["session"] = true, ["screen"] = true, ["nativeHook"] = true, ["virtualized"] = true,
         ["operationId"] = "op-1", ["reason"] = "Confirmar", ["cancelLabel"] = "Cancelar", ["biometricOnly"] = true,
         ["summary"] = new Dictionary<string, string> { ["kind"] = "operation_approval", ["action"] = "approve", ["subject"] = "x" },
         ["texts"] = new Dictionary<string, object?> { ["title"] = "T" }, ["permit"] = "{}", ["operationDigest"] = new byte[32],

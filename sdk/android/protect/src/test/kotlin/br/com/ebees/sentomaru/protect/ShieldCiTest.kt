@@ -251,6 +251,33 @@ class ShieldCiTest {
         assertTrue(seen.none { it.path.endsWith("/sboms") })
     }
 
+    @Test fun noDependenciesIsDeclaredBetweenTheBuildAndTheSbom() {
+        answers["POST /v1/ebees/ecommerce/hml/shield/source-builds"] = 201 to """{"id":"8a6c1d2e-0000-4000-8000-000000000002"}"""
+        answers["POST /v1/ebees/ecommerce/hml/shield/source-builds/no-dependencies"] = 201 to """{"id":"8a6c1d2e-0000-4000-8000-000000000003"}"""
+        val bundle = file("static-site.tar.gz", "bundle without dependencies")
+        val r = declareSource("web", bundle, "--no-dependencies", "--out", tmp.root.resolve("nodeps.json").path)
+        assertEquals(r.err, 0, r.exit)
+        val calls = seen.filter { it.path.contains("/shield/") }
+        assertEquals(listOf("/v1/ebees/ecommerce/hml/shield/source-builds", "/v1/ebees/ecommerce/hml/shield/source-builds/no-dependencies",
+            "/v1/ebees/ecommerce/hml/shield/sboms"), calls.map { it.path })
+        val body = JsonParser.parseString(String(calls[1].body)).asJsonObject
+        assertEquals(setOf("commit", "artifactDigest"), body.keySet())
+        assertEquals(Declare.sha256(bundle.readBytes()), body.get("artifactDigest").asString)
+        assertEquals("declared", JsonParser.parseString(tmp.root.resolve("nodeps.json").readText()).asJsonObject.get("noDependencies").asString)
+    }
+
+    @Test fun aNoDependenciesRefusalStopsBeforeTheSbomAndTheFlagNeedsSource() {
+        answers["POST /v1/ebees/ecommerce/hml/shield/source-builds"] = 201 to """{"id":"8a6c1d2e-0000-4000-8000-000000000002"}"""
+        answers["POST /v1/ebees/ecommerce/hml/shield/source-builds/no-dependencies"] = 422 to """{"code":"no-dependencies-role-not-eligible"}"""
+        val r = declareSource("web", file("site2.zip"), "--no-dependencies")
+        assertEquals(8, r.exit); assertTrue(r.err, "no-dependencies-role-not-eligible" in r.err)
+        assertTrue(seen.none { it.path.endsWith("/sboms") })
+        seen.clear()
+        assertEquals(2, declare(file("x7.apk"), "--no-dependencies").exit)                              // an app build takes no declaration
+        assertEquals(2, declareSource("web", file("x8.zip"), "--no-dependencies", "--no-dependencies").exit)
+        assertTrue(seen.isEmpty())
+    }
+
     @Test fun sourceUsageRefusesAppOptionsAndBadCommits() {
         assertEquals(2, declareSource("app", file("x1.zip")).exit)
         assertEquals(2, declareSource("web", file("x2.zip"), "--profile-id", "default-android").exit)

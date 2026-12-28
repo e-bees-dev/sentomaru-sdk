@@ -76,6 +76,16 @@ real, ponte nativa real (Android ou iOS), servidor real, `react-native-keychain`
 
 Not a bridge method (the facade stays one method per contract method): a helper over `collectSignalsSnapshot`, like `SignalsHeaderAsync` in the .NET facade. `signalsHeader(sdk, { rasp, expectedSignerDigests })` collects a snapshot and returns the value of `x-sentomaru-signals` in the wire format the server validates (fixed member order, sorted detail keys, printable ASCII, UTC instants, `state` in capitals; over 4096 characters is an error, never cut). `expectedSignerDigests` is the app's expected signing digest(s), passed through unchanged. Pass the value in `optional` of `sign` (`mergeSignalsOptional`) and send it on the request unchanged.
 
+**`rasp: true` needs the `signals-rasp` artifact in the host app.** Declare it in the app module (`android/app/build.gradle`), with the same version as the bridge's `sentomaruSdkVersion` (the bridge already puts the SDK's Maven repository on every project of the build):
+
+```gradle
+dependencies {
+    implementation "br.com.ebees.sentomaru:signals-rasp:1.0.0-rc.6"
+}
+```
+
+Without it the RASP detectors still run, but `root_artifacts` cannot see the root managers (the `<queries>` live only in this artifact): it reports `partial=root_package` (the check did not run), never `NOT_DETECTED`. Do not strip its `<queries>` in the manifest merge (`tools:node="remove"`) while keeping the artifact. The bridge does not depend on it on purpose: it declares `<queries>` for the root-manager packages, so it stays the app's choice. The signed Maven set of 1.0.0-rc.5 does not carry it; the set from the first version after the fix does.
+
 **Sensitive operations and `expectedSignerDigests`.** When the operation is listed in the scope policy's `sensitiveOperations` and the policy cites a client signal that the snapshot does not carry, the server adds the built-in rule `builtin_sensitive_signals` (challenge, priority 0, reason `SIGNALS_MISSING`) and the adapter answers `401 challenge-required` with no `challengeKind`. The three app-integrity signals (`app_signer_mismatch`, `installer_class`, `code_integrity`) enter the snapshot only when the app asks for them, and `app_signer_mismatch` is `NOT_DETECTED` on a healthy app only with the `expectedSignerDigests` list (lowercase hex SHA-256 of the certificate that signs the app; more than one during a rotation). So if the scope policy cites `app_signer_mismatch` (the lab policy's `rule_deny_app_mismatch` does), an app that does not ask for that signal gets `401 challenge-required` on every sensitive operation, even on a healthy device with a valid signature. Operations outside `sensitiveOperations` are not affected; if the policy does not cite these signals the list is optional. Ask the scope owner which signals the policy cites before going to production. Measured on 28/11/2026 on an Android test device: without the list, the lab's two sensitive operations returned `401 challenge-required`; with it, 200.
 
 ## Pinning da chave do servidor no Android (G14, sem prova em aparelho)

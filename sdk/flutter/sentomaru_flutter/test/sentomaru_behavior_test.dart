@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sentomaru_flutter/sentomaru_flutter.dart';
@@ -266,5 +268,59 @@ void main() {
     }
     expect(src.contains('injectedInputDetected'), isFalse);
     expect(src.contains('accessibilityAutomationActive'), isFalse);
+  });
+
+  group('report with the native marks', () {
+    test('the report source sends nothing over the channel and keeps nothing', () {
+      final source = File('lib/src/sentomaru_behavior_report.dart').readAsStringSync();
+      expect(source, contains("invokeMapMethod<String, Object?>('behaviorMarks');")); // no argument
+      for (final banned in ['dart:io', 'print(', 'log(', 'HttpClient', 'SharedPreferences']) {
+        expect(source.contains(banned), isFalse, reason: banned);
+      }
+    });
+
+    const channel = MethodChannel('sentomaru_flutter');
+    void answer(Object? Function()? reply) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, reply == null ? null : (call) async => reply());
+    }
+
+    setUp(TestWidgetsFlutterBinding.ensureInitialized);
+    tearDown(() {
+      answer(null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    test('null while disabled', () async {
+      expect(await SentomaruBehaviorMonitor().report(), isNull);
+    });
+
+    test('Android: a seen mark is sent as true, a mark not seen is left out', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      answer(() => {'injectedInputDetected': true, 'accessibilityAutomationActive': false});
+      final r = (await SentomaruBehaviorMonitor(enabled: true).report())!;
+      expect(r.injectedInput, SentomaruBehaviorMark.seen);
+      expect(r.accessibilityAutomation, SentomaruBehaviorMark.notSeen);
+      expect(r.toJson(), '{"injectedInputDetected":true}');
+    });
+
+    test('an absent key, a failure and iOS are unavailable, never not seen', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      for (final reply in <Object? Function()>[
+        () => <String, Object>{},
+        () => throw PlatformException(code: 'x'),
+      ]) {
+        answer(reply);
+        final r = (await SentomaruBehaviorMonitor(enabled: true).report())!;
+        expect(r.injectedInput, SentomaruBehaviorMark.unavailable);
+        expect(r.accessibilityAutomation, SentomaruBehaviorMark.unavailable);
+        expect(r.toJson(), isNull);
+      }
+      answer(null); // no plugin on the channel
+      expect((await SentomaruBehaviorMonitor(enabled: true).report())!.injectedInput, SentomaruBehaviorMark.unavailable);
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      answer(() => {'injectedInputDetected': true});
+      expect((await SentomaruBehaviorMonitor(enabled: true).report())!.injectedInput, SentomaruBehaviorMark.unavailable);
+    });
   });
 }

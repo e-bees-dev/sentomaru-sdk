@@ -10,7 +10,7 @@ import { type SignalsSnapshot, type SignRequest, SentomaruError } from './types.
 export const SIGNALS_HEADER_NAME = 'x-sentomaru-signals';
 export const SIGNALS_HEADER_MAX = 4096;
 /** contracts/sdk/signals-catalog-v1.json "version" (a test keeps them equal). */
-export const SIGNALS_CATALOG_VERSION = '1.26.0';
+export const SIGNALS_CATALOG_VERSION = '1.28.0';
 
 const WIRE_STATE: Record<string, string> = {
   detected: 'DETECTED', not_detected: 'NOT_DETECTED', unknown: 'UNKNOWN', unsupported: 'UNSUPPORTED', error: 'ERROR',
@@ -76,6 +76,7 @@ export interface SignalsHeaderOptions {
   session?: boolean;
   screen?: boolean;
   deviceThreat?: { riskyAccessibilityPackages?: string[]; knownInputMethodPackages?: string[] };
+  virtualized?: boolean;
 }
 
 interface SnapshotSource { collectSignalsSnapshot(o?: SignalsHeaderOptions): Promise<SignalsSnapshot> }
@@ -86,6 +87,7 @@ export async function signalsHeader(sdk: SnapshotSource, options: SignalsHeaderO
   return buildSignalsHeader(await sdk.collectSignalsSnapshot({
     rasp: options.rasp, expectedSignerDigests: options.expectedSignerDigests,
     session: options.session, screen: options.screen, deviceThreat: options.deviceThreat,
+    virtualized: options.virtualized,
   }));
 }
 

@@ -16,5 +16,8 @@
         <activity android:name=".SdkActivity" android:exported="true" />
         <activity android:name=".MarkedProbeActivity" android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+        <!-- Plano 44 F4-1 (w249 H): opens the SDK's confirmation screen for the A01 to A04 lab cases
+             (verification/run_plano44_lab_tecnicas.py, target confirmacao). Exported only for `am start -n` from the harness. -->
+        <activity android:name=".ConfirmacaoLabActivity" android:exported="true" />
     </application>
 </manifest>

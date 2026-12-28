@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.0.0-rc.5 (pré-release, preparada em 23/12/2026; não publicada)
+## 1.0.0-rc.6 (pré-release, preparada em 27/12/2026; não publicada)
+
+Candidata: **não vai a cliente externo**. Sobe alinhada ao conjunto `1.0.0-rc.6` (podspecs `Sentomaru`, `SentomaruCore`, `SentomaruHybridCore`, `SentomaruCapacitorBridge`, `SentomaruReactNativeBridge` e `EnrollmentBody.swift`). Confirmação protegida F4 (P1 a P7) validada em iPhone físico em 27/12/2026 (registro com o fornecedor).
+
+## 1.0.0-rc.5 (pré-release, 23/12/2026)
 
 Candidata: **não vai a cliente externo**. Os itens abaixo mudaram desde a `1.0.0-rc.4` publicada (20/12/2026); o que não diz o contrário não foi provado em aparelho físico. É a primeira rc com o pacote Swift binário no conjunto (`with_ios`).
 

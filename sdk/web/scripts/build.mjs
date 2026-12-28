@@ -12,7 +12,9 @@ import { integrity } from './sri.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // 1.0.0-rc.4: presence/step-up and opt-in LGPD DOM guard ship next to signer, session, and adapters.
-const FILES = ['sentomaru-web-signer.mjs', 'sentomaru-web-session.mjs', 'sentomaru-web-adapters.mjs', 'sentomaru-web-presence.mjs', 'sentomaru-dom-guard.mjs'];
+const FILES = ['sentomaru-web-signer.mjs', 'sentomaru-web-session.mjs', 'sentomaru-web-adapters.mjs', 'sentomaru-web-presence.mjs', 'sentomaru-dom-guard.mjs',
+  // 1.2.0: createSentomaruShield, its texts and the work of the login challenge (with the optional worker).
+  'sentomaru-web-shield.mjs', 'sentomaru-web-shield-messages.mjs', 'sentomaru-web-work.mjs', 'sentomaru-web-work-worker.mjs'];
 const check = process.argv.includes('--check');
 
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;

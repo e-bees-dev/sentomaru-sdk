@@ -227,9 +227,20 @@ class CoreUnitTest {
             put(Profile.OPERATION_ID_HEADER, "op-0123456789abcdef")
         }
         MessageSigner.sign(FrozenRequest("POST", uri, v2, "{}".toByteArray()), params, sig64)
+        // v3 (plan 44 F4): version, nonce, issuedAt of 10 digits, summaryHash of 43 base64url chars, signature.
+        val goodV3 = "sentomaru-tx-v3." + "A".repeat(22) + ".1793000000." + "C".repeat(43) + "." + "B".repeat(86)
+        val v3 = LinkedHashMap(headers).apply {
+            put(Profile.TX_SIGNATURE_HEADER, goodV3)
+            put(Profile.OPERATION_ID_HEADER, "op-0123456789abcdef")
+        }
+        val signedV3 = MessageSigner.sign(FrozenRequest("POST", uri, v3, "{}".toByteArray()), params, sig64)
+        val baseV3 = String(signedV3.signatureBase(), Charsets.US_ASCII)
+        assertTrue(baseV3, baseV3.indexOf("\"x-sentomaru-tx-signature\": $goodV3\n") > baseV3.indexOf("\"x-sentomaru-operation-id\": "))
         for (bad in listOf("", good + "A", good.replace("v1", "v2"), goodV2.replace(".1793000000.", ".179300000."),
             goodV2.replace(".1793000000.", ".17930000000."), goodV2.replace(".1793000000.", ".17930000a0."), goodV2.replace("v2", "v1"),
-            goodV2.replace("v2", "v3"), "sentomaru-tx-v1." + "A".repeat(21) + "." + "B".repeat(86),
+            goodV2.replace("v2", "v3"), goodV3.replace("C".repeat(43), "C".repeat(42)), goodV3.replace("C".repeat(43), "C".repeat(44)),
+            goodV3.replace('C', '+'), goodV3.replace("v3", "v4"),
+            "sentomaru-tx-v1." + "A".repeat(21) + "." + "B".repeat(86),
             "sentomaru-tx-v1." + "A".repeat(22) + "." + "B".repeat(85), good.replace('A', '+'), "$good ")) {
             val h = LinkedHashMap(headers).apply { put(Profile.TX_SIGNATURE_HEADER, bad) }
             refused("InvalidRequest:HEADER_VALUE", bad) { MessageSigner.sign(FrozenRequest("POST", uri, h, "{}".toByteArray()), params, sig64) }

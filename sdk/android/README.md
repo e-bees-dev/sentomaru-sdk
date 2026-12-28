@@ -279,6 +279,30 @@ override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
   `clear` (NOT_DETECTED: nenhum app **visível** bateu, não "aparelho limpo"), `no_reference` (UNKNOWN: sem lista válida com
   entrada em vigor) ou `partial=packages|certificates` (UNKNOWN). Nunca sai pacote nem hash. O manifesto do SDK declara
   `<queries>` com intent de launcher (cobertura parcial, sem `QUERY_ALL_PACKAGES`); o app pode ampliar no manifesto dele.
+  Desde o catálogo 1.27.0 o manifesto também declara o intent `SENDTO` com `smsto` (ver `sms_app_untrusted`), então os
+  apps de SMS entram na comparação mesmo sem ícone.
+
+- `sms_app_untrusted` (catálogo 1.27.0, #914): o app de SMS padrão (`Telephony.Sms.getDefaultSmsPackage`, sem permissão),
+  papel que o trojan bancário pede para ler e esconder o código enviado por SMS. Usa a mesma lista assinada do
+  `known_malware`. `listed` (DETECTED, com `listVersion`) só quando o pacote está na lista **e** um certificado de assinatura
+  dele bate com a mesma entrada; `system` (NOT_DETECTED, o único: app do sistema fora da lista); `no_default` (UNKNOWN:
+  nenhum app de SMS padrão visível para este app; o Android responde assim também quando o dono do papel não está visível,
+  quando o app roda num perfil sem o papel de SMS, como o de trabalho, e quando falta ao dono um componente do papel); `third_party` (UNKNOWN, nunca DETECTED: muita gente escolhe outro app de SMS; vem com
+  `installer` = `play`, `none`, `other` ou `unknown`, só contexto, e `reference=none` sem lista válida); `partial=package`
+  (UNKNOWN: o nome veio, mas o pacote não pôde ser lido; raro, porque no Android 11+ o dono invisível costuma dar `no_default`)
+  ou `partial=certificates` (também quando a leitura não traz certificado); `no_telephony` (UNSUPPORTED: o aparelho não declara
+  nem `FEATURE_TELEPHONY_MESSAGING` nem `FEATURE_TELEPHONY`). Nunca sai pacote, loja nem certificado. Nada fica guardado no aparelho: a troca do app de SMS aparece ao servidor
+  entre avaliações. Leitor de notificações (outra via de roubo do código) não é coberto. Peso 0, nenhuma regra padrão.
+
+> **Visibilidade herdada pelo app (catálogo 1.27.0).** O manifesto da biblioteca `signals` passa a declarar, além do intent
+> de launcher, `<intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent>`
+> dentro de `<queries>`. Todo app que pode ser o app de SMS padrão atende esse intent, então o trojan que esconde o próprio
+> ícone continua visível. O intent também torna visível qualquer outro app que o atenda, como um mensageiro que não pode ser
+> o app de SMS padrão. Não é permissão nem `QUERY_ALL_PACKAGES`, mas o manifesto mesclado do **seu** app herda essa
+> visibilidade: o seu código (e o `known_malware`) passa a enxergar esses apps. Confira antes de atualizar
+> se a sua declaração ao Google Play sobre visibilidade de pacotes continua certa. Tirar esse intent pelo merge do manifesto
+> não foi testado; sem ele, o app de SMS padrão sem ícone fica invisível e o `sms_app_untrusted` responde `no_default`
+> (`UNKNOWN`), nunca "seguro".
 
 ## Proteção e sinais de tela por opção (catálogo 1.10.0)
 
@@ -336,7 +360,7 @@ val detectors = SignalsCollector.sessionDetectors()   // fora de todas as outras
 - Os dois são declarados pelo app e evadíveis; alimentam `deviceSignals.mockLocation` e `sessionSignals.callActive` da API de Fraude
   (the Sentomaru api contract, "Declared mock location and active call"). Implementados e testados em JVM por duplos; **prova em aparelho pendente**.
 
-Eventos informativos: tipos `accessibility_risk`, `overlay`, `ime_untrusted`, `synthetic_input` e `known_malware`, só com códigos fixos.
+Eventos informativos: tipos `accessibility_risk`, `overlay`, `ime_untrusted`, `synthetic_input`, `known_malware` e `sms_app_untrusted`, só com códigos fixos.
 `budgetMs` provisório: a medição em aparelho (como a dos demais sinais) é um passo à parte, com janela expressa.
 
 ## Integridade do app por opção (catálogo 1.5.0; comparação no servidor desde o 1.6.0)

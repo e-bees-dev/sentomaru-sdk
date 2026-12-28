@@ -310,4 +310,20 @@ final class SentomaruKmpBridgeTests: XCTestCase {
             }
         }
     }
+
+    // Plan 44 (F1-6): asked for, `app_virtualized` is `unsupported` on iOS; not asked, absent.
+    func testVirtualizedIsUnsupportedNeverClean() async throws {
+        let f = await initialized() // held for the test: a bridge released before the reply never calls back
+        for asked in [true, false] {
+            let states: [String] = try await withCheckedThrowingContinuation { done in
+                f.collectSignalsSnapshot(rasp: false, expectedSignerDigests: nil, session: false, screen: false,
+                                                            nativeHook: false, virtualized: asked) { snapshot, error in
+                    if let snapshot { done.resume(returning: snapshot.observations.filter { $0.capabilityId == "app_virtualized" }.map(\.state)) }
+                    else { done.resume(throwing: error ?? CancellationError()) }
+                }
+            }
+            XCTAssertEqual(states, asked ? ["unsupported"] : [])
+        }
+    }
+
 }

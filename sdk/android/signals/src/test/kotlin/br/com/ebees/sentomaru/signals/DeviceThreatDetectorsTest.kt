@@ -22,8 +22,13 @@ class DeviceThreatDetectorsTest {
         var ime: String? = "com.google.android.inputmethod.latin",
         var virtualPointers: Int = 0,
         var failure: Throwable? = null,
+        var sms: String? = null,
     ) : DetectorsTest.FakeEnv() {
         private fun guard() { failure?.let { throw it } }
+        // #914: a third-party default SMS app (no installer); only the collector test below sets it.
+        override fun hasTelephonyMessaging(context: Context): Boolean = sms != null
+        override fun defaultSmsPackage(context: Context): String? = sms
+        override fun packageFacts(context: Context, packageName: String): PackageFacts? = PackageFacts(false, null, installerKnown = true)
         override fun enabledAccessibilityServicePackages(context: Context): List<String> { guard(); return services }
         override fun defaultInputMethodPackage(context: Context): String? { guard(); return ime }
         override fun virtualPointerDeviceCount(): Int { guard(); return virtualPointers }
@@ -196,7 +201,7 @@ class DeviceThreatDetectorsTest {
 
     @Test
     fun theCollectorRunsThemOptInAndEventsCarryOnlyFixedCodes() {
-        val env = ThreatEnv(services = listOf("com.bad.service"), ime = "com.third.party.keyboard", virtualPointers = 1)
+        val env = ThreatEnv(services = listOf("com.bad.service"), ime = "com.third.party.keyboard", virtualPointers = 1, sms = "com.third.party.sms")
         val monitor = ObscuredTouchMonitor().apply { record(true, 1, deviceId = -1) }
         val collector = SignalsCollector(
             clock,
@@ -209,19 +214,22 @@ class DeviceThreatDetectorsTest {
         collector.events = events
         val snapshot = collector.snapshot(context)
         assertEquals(SignalsCatalog.DEVICE_THREAT_CAPABILITY_IDS, snapshot.observations.map { it.capabilityId })
-        // known_malware: no list loaded here, so UNKNOWN no_reference (KnownMalwareTest covers the match).
-        assertTrue(snapshot.observations.filter { it.capabilityId != "known_malware" }.all { it.state == SignalState.DETECTED })
-        assertEquals(SignalState.UNKNOWN, snapshot.observations.single { it.capabilityId == "known_malware" }.state)
+        // known_malware: no list loaded here, so UNKNOWN no_reference (KnownMalwareTest covers the match);
+        // sms_app_untrusted: a third-party SMS app is UNKNOWN, never DETECTED (SmsAppUntrustedTest covers listed).
+        val unknown = setOf("known_malware", "sms_app_untrusted")
+        assertTrue(snapshot.observations.filter { it.capabilityId !in unknown }.all { it.state == SignalState.DETECTED })
+        assertTrue(snapshot.observations.filter { it.capabilityId in unknown }.all { it.state == SignalState.UNKNOWN })
         assertEquals(
             mapOf(
                 "a11y_risk" to listOf("listed"), "overlay" to listOf("obscured"), "ime_untrusted" to listOf("unknown"),
                 "synthetic_input" to listOf("virtual_pointer", "injected_touch"), "known_malware" to listOf("no_reference"),
+                "sms_app_untrusted" to listOf("third_party"),
             ),
             received.associate { it.capabilityId to it.reasonCodes },
         )
-        assertEquals(listOf("accessibility_risk", "overlay", "ime_untrusted", "synthetic_input", "known_malware"), received.map { it.type })
+        assertEquals(listOf("accessibility_risk", "overlay", "ime_untrusted", "synthetic_input", "known_malware", "sms_app_untrusted"), received.map { it.type })
         val text = received.joinToString { it.toString() } + snapshot.toJson()
-        for (name in listOf("com.bad.service", "com.third.party.keyboard", "com.known.keyboard")) assertFalse(name, name in text)
+        for (name in listOf("com.bad.service", "com.third.party.keyboard", "com.known.keyboard", "com.third.party.sms")) assertFalse(name, name in text)
     }
 
     // Revisao cruzada Shield #14 e #15: a read the collector discards must not erase the finding; the counts have a ceiling.

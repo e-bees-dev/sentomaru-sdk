@@ -117,10 +117,10 @@ class SignalsCollector @JvmOverloads constructor(
         )
 
         /**
-         * D-24: sum of the catalog `budgetMs` of the five device threat capabilities. A collection that adds them gives
+         * D-24: sum of the catalog `budgetMs` of the six device threat capabilities (`sms_app_untrusted`, #914, added 3). A collection that adds them gives
          * its deadline this much more. Provisional until measured on a device.
          */
-        const val DEVICE_THREAT_BUDGET_MS = 22L
+        const val DEVICE_THREAT_BUDGET_MS = 25L
 
         /**
          * D-24 device threat detectors (catalog 1.8.0; `known_malware` in 1.9.0), consultive and opt-in: never part of
@@ -128,7 +128,8 @@ class SignalsCollector @JvmOverloads constructor(
          * [riskyAccessibilityPackages] is the app's list for `a11y_risk` (empty: it never gives `listed`),
          * [knownInputMethodPackages] the app's list of keyboards for `ime_untrusted` (empty: UNKNOWN `no_reference`);
          * `overlay` reads [touchMonitor], fed by the app's marked screens; `known_malware` reads [malwareLists] (no
-         * valid list: UNKNOWN `no_reference`). No service, keyboard or package name leaves the detectors. Use with a deadline, e.g. `deadlineMs = RASP_DEADLINE_MS + DEVICE_THREAT_BUDGET_MS`.
+         * valid list: UNKNOWN `no_reference`); `sms_app_untrusted` (#914) reads the default SMS app and the same
+         * [malwareLists]. No service, keyboard or package name leaves the detectors. Use with a deadline, e.g. `deadlineMs = RASP_DEADLINE_MS + DEVICE_THREAT_BUDGET_MS`.
          */
         @JvmStatic
         @JvmOverloads
@@ -145,6 +146,7 @@ class SignalsCollector @JvmOverloads constructor(
             ImeUntrustedDetector(knownInputMethodPackages, clock, env),
             SyntheticInputDetector(clock, env, touchMonitor),
             KnownMalwareDetector(malwareLists, clock, env),
+            SmsAppUntrustedDetector(malwareLists, clock, env),
         )
 
         /**

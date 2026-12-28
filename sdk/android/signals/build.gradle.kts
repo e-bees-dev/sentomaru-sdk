@@ -38,6 +38,10 @@ android {
             val behavior = rootProject.file("../../contracts/sdk/behavior-aggregate-vectors-v1.json")
             test.inputs.file(behavior)
             test.systemProperty("sentomaru.behaviorVectors", behavior.absolutePath)
+            // F3-7 (plano 44): the human-touch-absent cases (the Python parity check reads the same file).
+            val humanTouch = rootProject.file("../../contracts/sdk/human-touch-vectors-v1.json")
+            test.inputs.file(humanTouch)
+            test.systemProperty("sentomaru.humanTouchVectors", humanTouch.absolutePath)
             val vectors = rootProject.file("../../contracts/shield/code-digests-v1-vectors.json")
             test.inputs.file(vectors)
             test.systemProperty("sentomaru.codeDigestVectors", vectors.absolutePath)
